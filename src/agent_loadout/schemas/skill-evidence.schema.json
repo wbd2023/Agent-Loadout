@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://william.local/schemas/skill-evidence-v1.schema.json",
+  "title": "William skill catalog evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "providers", "skills", "candidates"],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "providers": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/provider"
+      }
+    },
+    "skills": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/skillEvidence"
+      }
+    },
+    "candidates": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 2,
+        "items": {
+          "$ref": "#/$defs/candidate"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "provider": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "const": "owned"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "repository", "revision", "checkout"],
+          "properties": {
+            "kind": {
+              "const": "git"
+            },
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "revision": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            "checkout": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        }
+      ]
+    },
+    "skillEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reviewStatus", "reviewedTreeSha256"],
+      "properties": {
+        "reviewStatus": {
+          "enum": ["owned-reviewed", "upstream-exact", "archived-incompatible"]
+        },
+        "reviewedTreeSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "sourcePath": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+        },
+        "formerNames": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "archiveReason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "treeSha256"],
+      "properties": {
+        "provider": {
+          "$ref": "#/$defs/name"
+        },
+        "treeSha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  }
+}

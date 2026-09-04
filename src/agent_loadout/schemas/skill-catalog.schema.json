@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://william.local/schemas/skill-catalog-v3.schema.json",
+  "title": "William skill catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "skills", "activation"],
+  "properties": {
+    "schemaVersion": {
+      "const": 3
+    },
+    "skills": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/skill"
+      }
+    },
+    "activation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shared", "adapters"],
+      "properties": {
+        "shared": {
+          "$ref": "#/$defs/names"
+        },
+        "adapters": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/names"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "names": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "treeSha256", "state"],
+      "properties": {
+        "provider": {
+          "$ref": "#/$defs/name"
+        },
+        "treeSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "state": {
+          "enum": ["active", "archived"]
+        }
+      }
+    }
+  }
+}
