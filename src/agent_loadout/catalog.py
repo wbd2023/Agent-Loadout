@@ -110,7 +110,7 @@ def xdg_path(variable: str, default: Path) -> Path:
     value = os.environ.get(variable)
     if not value:
         return default
-    candidate = Path(value).expanduser()
+    candidate = Path(value)
     return candidate.resolve() if candidate.is_absolute() else default
 
 
@@ -1611,6 +1611,7 @@ def print_plan(result: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.set_defaults(format="text")
     subparsers = parser.add_subparsers(dest="command")
     subparsers.add_parser("validate")
     plan_parser = subparsers.add_parser("plan")
