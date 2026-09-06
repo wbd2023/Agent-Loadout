@@ -38,9 +38,12 @@ Tool configuration, state, and cache follow XDG conventions:
 ```text
 ~/.config/agent-loadout/                  desired catalog and evidence
 ~/.local/state/agent-loadout/catalog.lock persistent advisory-lock inode
-~/.local/state/agent-loadout/publications one guarded rollback generation
+~/.local/state/agent-loadout/publications guarded rollback generations
 ~/.cache/agent-loadout/sources/           re-fetchable pinned Git repositories
 ```
+
+Retain the latest verified recovery generation. The current implementation does not automatically
+prune superseded generations; remove them explicitly after rollback/reapply verification.
 
 Claude's native `~/.claude/skills` directory is a generated materialization of the universal set and
 its Claude adapter. OMP consumes `~/.agents/skills` plus `~/.agents/skill-adapters/omp`.
@@ -57,17 +60,15 @@ does not make a persistent malicious update safe.
 
 ## Installation
 
-From the repository root, install an editable development command:
+From the repository root, install a fixed package snapshot:
 
 ```sh
-uv tool install --editable .
+uv tool install .
 ```
 
-After committing a stable version, replace it with a built snapshot:
-
-```sh
-uv tool install --reinstall .
-```
+Use `uv tool install --editable .` only when intentionally developing the operational command.
+After development, replace it with `uv tool install --reinstall .`; ordinary source edits then no
+longer change the installed CLI.
 
 uv stores the isolated environment in its persistent tool directory and exposes the
 `agent-loadout` console script through its executable directory, normally `~/.local/bin` on Linux.
@@ -88,7 +89,3 @@ python3 -m unittest discover -s tests -v
 
 The implementation uses only the Python standard library. See `docs/` for architecture, placement,
 and update-security rationale.
-
-The current workstation cutover is documented in
-[`docs/migration.md`](docs/migration.md). It copies and verifies configuration, sources, rollback
-state, and locks before retiring the staging publisher.
