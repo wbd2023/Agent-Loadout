@@ -16,8 +16,10 @@ agent-loadout rollback --confirm <transaction-name>
 
 `validate` and `plan` do not modify live state. `apply` stages complete bundles and runtime roots,
 creates a guarded rollback generation, rechecks the preimage, and swaps each discovery root
-atomically. `verify` checks desired documents, source Git objects, installed hashes, runtime links,
-and harness configuration. `rollback` refuses drift and preserves the displaced post-state.
+atomically. Its publication identity includes output-layout version 2. `verify` checks desired
+documents, source Git objects, installed hashes, runtime links, and harness configuration.
+`rollback` refuses drift and preserves the displaced post-state. Legacy layout-version-1 directories
+are supported only while recovering their recorded transactions.
 
 ## Data placement
 
@@ -27,12 +29,15 @@ Agent-authored and active material remains under `~/.agents`:
 ~/.agents/skill-sources/william/skills/  William-owned sources
 ~/.agents/skill-bundles/                 installed provider snapshots
 ~/.agents/skills/                        universal shared catalog
-~/.agents/skill-adapters/                harness-specific additions
+~/.agents/skill-adapters/                generated harness output
 ~/.agents/skill-catalog.json             published desired state
 ~/.agents/skill-evidence.json            published provenance evidence
 ~/.agents/principles/                     authored principles
 ~/.agents/research/                       supporting research
 ```
+
+Shared skill references remain rooted at `~/.agents/research`; generated adapters do not relocate
+that path.
 
 Tool configuration, state, and cache follow XDG conventions:
 
@@ -46,8 +51,15 @@ Tool configuration, state, and cache follow XDG conventions:
 Retain the latest verified recovery generation. The current implementation does not automatically
 prune superseded generations; remove them explicitly after rollback/reapply verification.
 
-Claude's native `~/.claude/skills` directory is a generated materialization of the universal set and
-its Claude adapter. OMP consumes `~/.agents/skills` plus `~/.agents/skill-adapters/omp`.
+The desired catalog has five shared skills, 59 OMP additions, and 12 Claude additions. These are
+logical memberships. OMP already discovers `~/.agents/skills`, so
+`~/.agents/skill-adapters/omp` contains its 59 additions. For Claude's personal discovery,
+`~/.agents/skill-adapters/claude` materializes its effective 17 skills (five shared plus 12
+additions), and `~/.claude/skills` is the single relative symlink
+`../.agents/skill-adapters/claude`.
+
+Claude 2.1.259 was observed discovering the root symlink at startup. Restarting Claude after a
+topology replacement is safest; no watcher retarget behavior is promised.
 
 ## Source safety
 

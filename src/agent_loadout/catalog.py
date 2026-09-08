@@ -24,6 +24,7 @@ NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 REVISION = re.compile(r"^[0-9a-f]{40}$")
 OMP_KEY = "skills.customDirectories"
+LAYOUT_VERSION = 2
 
 
 class CatalogError(Exception):
@@ -135,8 +136,18 @@ def digest(value: Any) -> str:
     return hashlib.sha256(canonical(value)).hexdigest()
 
 
-def publication_id(catalog: dict[str, Any], evidence: dict[str, Any]) -> str:
-    return digest({"catalog": catalog, "evidence": evidence})
+def publication_id(
+    catalog: dict[str, Any],
+    evidence: dict[str, Any],
+    *,
+    layout_version: int = LAYOUT_VERSION,
+) -> str:
+    if type(layout_version) is not int or layout_version not in (1, LAYOUT_VERSION):
+        fail(f"unsupported publication layout: {layout_version}")
+    payload: dict[str, Any] = {"catalog": catalog, "evidence": evidence}
+    if layout_version != 1:
+        payload["layoutVersion"] = layout_version
+    return digest(payload)
 
 
 def schema_bytes(kind: str) -> bytes:
@@ -330,6 +341,58 @@ def copy_effective_tree(source: Path, destination: Path) -> None:
     copy_tree(Path(os.path.realpath(source)), destination)
 
 
+def copy_entry(source: Path, destination: Path) -> None:
+    mode = lstat(source, "copy source").st_mode
+    if stat.S_ISLNK(mode):
+        absent(destination, "copy destination")
+        os.symlink(os.readlink(source), destination)
+        fsync_directory(destination.parent)
+    elif stat.S_ISDIR(mode):
+        copy_tree(source, destination)
+    elif stat.S_ISREG(mode):
+        write_bytes(destination, read_bytes(source, str(source)), stat.S_IMODE(mode))
+    else:
+        fail(f"unsupported copy entry: {source}")
+
+
+def entry_hash(path: Path) -> str:
+    mode = lstat(path, "publication entry").st_mode
+    if stat.S_ISLNK(mode):
+        return digest({
+            "kind": "symlink",
+            "mode": stat.S_IMODE(mode),
+            "target": os.readlink(path),
+        })
+    return tree_hash(path)
+
+
+def claude_discovery_root(paths: Paths) -> Path:
+    mode = lstat(paths.claude, "Claude skills root").st_mode
+    if stat.S_ISDIR(mode):
+        return paths.claude
+    expected = os.path.relpath(paths.adapters / "claude", paths.claude.parent)
+    if not stat.S_ISLNK(mode) or os.readlink(paths.claude) != expected:
+        fail(f"Claude skills root must link exactly to {expected}")
+    real_directory(paths.adapters, "adapter root")
+    root = paths.adapters / "claude"
+    real_directory(root, "Claude adapter")
+    return root
+
+
+def adapter_outputs(
+    catalog: dict[str, Any],
+    *,
+    layout_version: int = LAYOUT_VERSION,
+) -> dict[str, set[str]]:
+    additions = {
+        harness: set(members)
+        for harness, members in catalog["activation"]["adapters"].items()
+    }
+    if layout_version == LAYOUT_VERSION:
+        additions["claude"] |= set(catalog["activation"]["shared"])
+    return additions
+
+
 def remove_owned(path: Path) -> None:
     try:
         mode = os.lstat(path).st_mode
@@ -349,7 +412,7 @@ def relative_link(link: Path, target: Path) -> None:
 
 
 def renameat2(first: Path, second: Path, flags: int) -> None:
-    if os.stat(first).st_dev != os.stat(second.parent).st_dev:
+    if os.lstat(first).st_dev != os.stat(second.parent).st_dev:
         fail(f"refusing cross-filesystem rename: {first} and {second}")
     try:
         operation = ctypes.CDLL(None, use_errno=True).renameat2
@@ -374,20 +437,10 @@ def renameat2(first: Path, second: Path, flags: int) -> None:
 
 def preserve_displaced(source: Path, destination: Path) -> None:
     absent(destination, "displaced publication")
-    if os.stat(source).st_dev == os.stat(destination.parent).st_dev:
+    if os.lstat(source).st_dev == os.stat(destination.parent).st_dev:
         renameat2(source, destination, 1)
         return
-    mode = os.lstat(source).st_mode
-    if stat.S_ISDIR(mode):
-        copy_tree(source, destination)
-    elif stat.S_ISREG(mode):
-        write_bytes(
-            destination,
-            read_bytes(source, str(source)),
-            stat.S_IMODE(mode),
-        )
-    else:
-        fail(f"unsupported displaced publication: {source}")
+    copy_entry(source, destination)
     remove_owned(source)
     fsync_directory(source.parent)
 
@@ -403,13 +456,7 @@ def atomic_publish(staged: Path, live: Path, displaced: Path) -> None:
 
 def restore_publication(backup: Path, live: Path, displaced: Path) -> None:
     staged = live.parent / f".{live.name}.rollback-{uuid.uuid4().hex}"
-    mode = os.lstat(backup).st_mode
-    if stat.S_ISDIR(mode):
-        copy_tree(backup, staged)
-    elif stat.S_ISREG(mode):
-        write_bytes(staged, read_bytes(backup, str(backup)), stat.S_IMODE(mode))
-    else:
-        fail(f"unsupported rollback entry: {backup}")
+    copy_entry(backup, staged)
     atomic_publish(staged, live, displaced)
 
 
@@ -914,12 +961,10 @@ def build_staged(
         fsync_directory(staged["bundles"] / provider)
     fsync_directory(staged["bundles"])
     shared = catalog["activation"]["shared"]
-    adapters = catalog["activation"]["adapters"]
     build_links(staged["shared"], shared, catalog, paths.bundles)
-    for harness, members in adapters.items():
-        build_links(staged["adapters"] / harness, members, catalog, paths.bundles)
-    claude = sorted(set(shared) | set(adapters["claude"]))
-    build_links(staged["claude"], claude, catalog, paths.bundles)
+    for harness, members in adapter_outputs(catalog).items():
+        build_links(staged["adapters"] / harness, sorted(members), catalog, paths.bundles)
+    relative_link(staged["claude"], paths.adapters / "claude")
     fsync_directory(staged["adapters"])
     write_bytes(staged["catalog"], catalog_raw)
     write_bytes(staged["evidence"], evidence_raw)
@@ -1005,6 +1050,8 @@ def validate_live(
     evidence: dict[str, Any],
     catalog_raw: bytes | None = None,
     evidence_raw: bytes | None = None,
+    *,
+    layout_version: int = LAYOUT_VERSION,
 ) -> dict[str, Any]:
     desired_catalog = catalog_raw or read_bytes(paths.catalog, "desired catalog")
     desired_evidence = evidence_raw or read_bytes(paths.evidence, "catalog evidence")
@@ -1045,7 +1092,7 @@ def validate_live(
         if hashes[skill_name] != skill["treeSha256"]:
             fail(f"installed digest mismatch for {skill_name}")
     shared = set(catalog["activation"]["shared"])
-    adapters = {key: set(value) for key, value in catalog["activation"]["adapters"].items()}
+    adapters = adapter_outputs(catalog, layout_version=layout_version)
     if runtime_names(paths.shared, "shared catalog") != shared:
         fail("live shared catalog differs from desired activation")
     if set(os.listdir(paths.adapters)) != set(adapters):
@@ -1058,36 +1105,44 @@ def validate_live(
             validate_runtime_link(root / skill_name, skill_name, catalog, paths.bundles)
     for skill_name in shared:
         validate_runtime_link(paths.shared / skill_name, skill_name, catalog, paths.bundles)
-    claude = shared | adapters["claude"]
-    if runtime_names(paths.claude, "Claude skills") != claude:
-        fail("live Claude skills differ from universal plus Claude adapter")
-    for skill_name in claude:
-        validate_runtime_link(paths.claude / skill_name, skill_name, catalog, paths.bundles)
+    if layout_version == 1:
+        real_directory(paths.claude, "legacy Claude skills")
+        claude = shared | adapters["claude"]
+        if runtime_names(paths.claude, "Claude skills") != claude:
+            fail("live Claude skills differ from universal plus Claude adapter")
+        for skill_name in claude:
+            validate_runtime_link(paths.claude / skill_name, skill_name, catalog, paths.bundles)
+    else:
+        if not paths.claude.is_symlink():
+            fail("Claude skills root must be a symlink to its managed adapter")
+        claude_discovery_root(paths)
     config_raw, configured = omp_config(paths)
     expected_config = [str(paths.adapters / "omp")]
     if configured != expected_config:
         fail(f"OMP {OMP_KEY} differs from {expected_config}")
     return {
-        "publicationId": publication_id(catalog, evidence),
+        **({"layoutVersion": layout_version} if layout_version != 1 else {}),
+        "publicationId": publication_id(catalog, evidence, layout_version=layout_version),
         "catalogSha256": hashlib.sha256(desired_catalog).hexdigest(),
         "evidenceSha256": hashlib.sha256(desired_evidence).hexdigest(),
         "bundleTreeSha256": tree_hash(paths.bundles),
         "skillTreeSha256": hashes,
         "sharedTreeSha256": tree_hash(paths.shared),
         "adapterTreeSha256": tree_hash(paths.adapters),
-        "claudeTreeSha256": tree_hash(paths.claude),
+        "claudeTreeSha256": entry_hash(paths.claude),
         "ompConfigSha256": hashlib.sha256(config_raw).hexdigest(),
         "ompConfig": configured,
     }
 
 
 def preimage(paths: Paths) -> dict[str, Any]:
+    claude_discovery_root(paths)
     config_raw, configured = omp_config(paths)
     state = {
         "bundleTreeSha256": tree_hash(paths.bundles),
         "sharedTreeSha256": tree_hash(paths.shared),
         "adapterTreeSha256": tree_hash(paths.adapters),
-        "claudeTreeSha256": tree_hash(paths.claude),
+        "claudeTreeSha256": entry_hash(paths.claude),
         "catalogSha256": hashlib.sha256(read_bytes(paths.live_catalog, "live catalog")).hexdigest(),
         "ompConfigSha256": hashlib.sha256(config_raw).hexdigest(),
         "ompConfig": configured,
@@ -1130,7 +1185,7 @@ def backup(paths: Paths, before: dict[str, Any], transaction: Path) -> dict[str,
     copy_tree(paths.bundles, transaction / "skill-bundles")
     copy_tree(paths.shared, transaction / "skills")
     copy_tree(paths.adapters, transaction / "skill-adapters")
-    copy_tree(paths.claude, transaction / "claude-skills")
+    copy_entry(paths.claude, transaction / "claude-skills")
     write_bytes(transaction / "skill-catalog.json", read_bytes(paths.live_catalog, "live catalog"))
     if os.path.lexists(paths.live_evidence):
         write_bytes(
@@ -1166,7 +1221,7 @@ def plan(paths: Paths = DEFAULT) -> dict[str, Any]:
     desired_id = publication_id(catalog, evidence)
     current_shared = runtime_names(paths.shared, "shared catalog")
     current_omp = runtime_names(paths.adapters / "omp", "OMP adapter")
-    current_claude = runtime_names(paths.claude, "Claude skills")
+    current_claude = runtime_names(claude_discovery_root(paths), "Claude skills")
     current_active = current_shared | current_omp | current_claude
     desired_shared = set(catalog["activation"]["shared"])
     desired_omp = set(catalog["activation"]["adapters"]["omp"])
@@ -1276,6 +1331,11 @@ def plan(paths: Paths = DEFAULT) -> dict[str, Any]:
         "publicationId": desired_id,
         "changes": {
             "documents": document_updates,
+            "runtimeLayout": (
+                ["Claude: native directory -> managed adapter root symlink"]
+                if not paths.claude.is_symlink()
+                else []
+            ),
             "bundleContent": sorted(content_updates),
             "bundleRemove": bundle_removals,
             "bundleLayout": sorted(immutable_conversions),
@@ -1483,6 +1543,7 @@ def _rollback_last_locked(transaction: Path, paths: Paths) -> dict[str, Any]:
             evidence,
             catalog_raw,
             evidence_raw,
+            layout_version=expected_after.get("layoutVersion", 1),
         )
         != expected_after
     ):

@@ -37,6 +37,8 @@ class FakeOMP:
 
 
 class CatalogLifecycleTest(unittest.TestCase):
+    claude_root_target = "../.agents/skill-adapters/claude"
+
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
@@ -146,6 +148,10 @@ class CatalogLifecycleTest(unittest.TestCase):
         with self.cli_patch():
             return catalog.apply(identity, self.paths, fail_phase)
 
+    def assert_native_claude_root_link(self) -> None:
+        self.assertTrue(self.paths.claude.is_symlink())
+        self.assertEqual(self.claude_root_target, os.readlink(self.paths.claude))
+
     def test_validate_and_plan_are_read_only(self) -> None:
         before = catalog.tree_hash(self.paths.agents)
         with self.cli_patch():
@@ -153,7 +159,7 @@ class CatalogLifecycleTest(unittest.TestCase):
         self.assertEqual(before, catalog.tree_hash(self.paths.agents))
         self.assertEqual(["archived-gamma"], result["changes"]["omp"]["remove"])
         self.assertEqual(["shared-alpha"], result["changes"]["claude"]["add"])
-        self.assertEqual(["extra-beta"], result["changes"]["bundleLayout"])
+        self.assertTrue(result["changes"]["runtimeLayout"])
         self.assertEqual(
             ["skill-catalog schema 2 -> 3", "create skill-evidence.json"],
             result["changes"]["documents"],
@@ -199,12 +205,13 @@ class CatalogLifecycleTest(unittest.TestCase):
             catalog.runtime_names(self.paths.adapters / "omp", "omp"),
         )
         self.assertEqual(
-            {"extra-beta"},
+            {"shared-alpha", "extra-beta"},
             catalog.runtime_names(self.paths.adapters / "claude", "claude"),
         )
+        self.assert_native_claude_root_link()
         self.assertEqual(
-            {"shared-alpha", "extra-beta"},
-            catalog.runtime_names(self.paths.claude, "Claude"),
+            self.paths.adapters / "claude",
+            self.paths.claude.resolve(),
         )
         self.assertTrue(
             (self.paths.bundles / "william" / "skills" / "extra-beta").is_dir()
@@ -250,11 +257,18 @@ class CatalogLifecycleTest(unittest.TestCase):
             ):
                 catalog.verify(self.paths)
 
-    def test_rollback_restores_exact_preimage_and_reapply_works(self) -> None:
+    def test_rollback_restores_first_legacy_claude_directory_and_reapply_works(self) -> None:
         result = self.apply()
+        self.assert_native_claude_root_link()
         with self.cli_patch():
             rolled_back = catalog.rollback_last(result["transaction"], self.paths)
         self.assertEqual("rolled-back", rolled_back["state"])
+        self.assertFalse(self.paths.claude.is_symlink())
+        self.assertTrue(self.paths.claude.is_dir())
+        self.assertEqual(
+            {"extra-beta"},
+            catalog.runtime_names(self.paths.claude, "legacy Claude skills"),
+        )
         self.assertFalse(self.paths.live_evidence.exists())
         self.assertEqual(b'{"schemaVersion":2}\n', self.paths.live_catalog.read_bytes())
         self.assertTrue(
@@ -262,6 +276,124 @@ class CatalogLifecycleTest(unittest.TestCase):
         )
         reapplied = self.apply()
         self.assertNotEqual(result["transaction"], reapplied["transaction"])
+        self.assert_native_claude_root_link()
+
+    def test_second_apply_accepts_linked_claude_root(self) -> None:
+        first = self.apply()
+        self.assert_native_claude_root_link()
+        second = self.apply()
+        self.assertNotEqual(first["transaction"], second["transaction"])
+        self.assertEqual(first["publicationId"], second["publicationId"])
+        self.assert_native_claude_root_link()
+        self.assertEqual(
+            {"shared-alpha", "extra-beta"},
+            catalog.runtime_names(self.paths.adapters / "claude", "Claude adapter"),
+        )
+
+    def test_rollback_from_second_publication_restores_dangling_backup_link(self) -> None:
+        self.apply()
+        second = self.apply()
+        transaction = self.paths.backups / second["transaction"]
+        backup_root = transaction / "claude-skills"
+        self.assertTrue(os.path.lexists(backup_root))
+        self.assertTrue(backup_root.is_symlink())
+        self.assertFalse(backup_root.exists())
+        self.assertEqual(self.claude_root_target, os.readlink(backup_root))
+        with self.cli_patch():
+            rolled_back = catalog.rollback_last(second["transaction"], self.paths)
+        self.assertEqual("rolled-back", rolled_back["state"])
+        self.assert_native_claude_root_link()
+        self.assertEqual(
+            self.paths.adapters / "claude",
+            self.paths.claude.resolve(),
+        )
+
+    def test_validate_live_rejects_wrong_or_escaping_claude_root_link(self) -> None:
+        for target in (
+            "../.agents/skill-adapters/omp",
+            "../../outside",
+        ):
+            with self.subTest(target=target):
+                self.apply()
+                self.paths.claude.unlink()
+                os.symlink(target, self.paths.claude)
+                with self.cli_patch():
+                    with self.assertRaises(catalog.CatalogError):
+                        catalog.validate_live(self.paths, self.desired, self.evidence)
+                self.paths.claude.unlink()
+                os.symlink(self.claude_root_target, self.paths.claude)
+
+    def test_publication_identity_distinguishes_layout_versions(self) -> None:
+        legacy = catalog.publication_id(
+            self.desired,
+            self.evidence,
+            layout_version=1,
+        )
+        current = catalog.publication_id(self.desired, self.evidence)
+        self.assertEqual(
+            catalog.digest({"catalog": self.desired, "evidence": self.evidence}),
+            legacy,
+        )
+        self.assertNotEqual(legacy, current)
+
+    def test_rollback_accepts_legacy_after_manifest(self) -> None:
+        transaction = self.paths.backups / "legacy-after-manifest"
+        with self.cli_patch():
+            before = catalog.preimage(self.paths)
+            manifest = catalog.backup(self.paths, before, transaction)
+        (self.paths.bundles / "william" / "skills" / "extra-beta").unlink()
+        catalog.copy_tree(
+            self.paths.owned / "extra-beta",
+            self.paths.bundles / "william" / "skills" / "extra-beta",
+        )
+        (self.paths.adapters / "omp" / "archived-gamma").unlink()
+        catalog.relative_link(
+            self.paths.claude / "shared-alpha",
+            self.paths.bundles / "william" / "skills" / "shared-alpha",
+        )
+        catalog.replace_bytes(
+            self.paths.live_catalog,
+            catalog.read_bytes(self.paths.catalog, "desired catalog"),
+        )
+        catalog.write_bytes(
+            self.paths.live_evidence,
+            catalog.read_bytes(self.paths.evidence, "catalog evidence"),
+        )
+        catalog.build_links(
+            self.paths.adapters / "claude",
+            self.desired["activation"]["adapters"]["claude"],
+            self.desired,
+            self.paths.bundles,
+        )
+        with self.cli_patch():
+            legacy_after = catalog.validate_live(
+                self.paths,
+                self.desired,
+                self.evidence,
+                layout_version=1,
+            )
+        self.assertNotIn("layoutVersion", legacy_after)
+        catalog.write_bytes(
+            transaction / "published-skill-catalog.json",
+            catalog.read_bytes(self.paths.catalog, "desired catalog"),
+        )
+        catalog.write_bytes(
+            transaction / "published-skill-evidence.json",
+            catalog.read_bytes(self.paths.evidence, "catalog evidence"),
+        )
+        catalog.write_bytes(
+            transaction / "after.json",
+            catalog.canonical({"after": legacy_after}) + b"\n",
+        )
+        catalog.record(transaction, manifest, "complete", state="complete")
+        with self.cli_patch():
+            rolled_back = catalog.rollback_last(transaction.name, self.paths)
+        self.assertEqual("rolled-back", rolled_back["state"])
+        self.assertFalse(self.paths.claude.is_symlink())
+        self.assertEqual(
+            {"extra-beta"},
+            catalog.runtime_names(self.paths.claude, "legacy Claude skills"),
+        )
 
     def test_failure_retains_transaction_and_refuses_rollback(self) -> None:
         with self.assertRaisesRegex(catalog.CatalogError, "recovery retained"):
