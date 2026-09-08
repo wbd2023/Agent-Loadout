@@ -25,10 +25,11 @@ Loadout code, caches, locks, and rollback transactions live elsewhere.
   logical additions.
 - `~/.claude/skills` is the single relative symlink `../.agents/skill-adapters/claude`.
 
-Publication identity includes output-layout version 2. Legacy layout-version-1 directories are
-accepted only to recover the transactions that recorded them. Claude 2.1.259 was observed
-discovering its root symlink at startup; restart after a topology replacement is safest. No watcher
-retarget behavior is promised.
+Publication identity includes output-layout version 2 and tree-hash version 2. Earlier completed
+transactions are accepted only by their guarded rollback path. Use `agent-loadout recover` for
+supported failed/interrupted transactions rather than manually manipulating published files.
+Claude 2.1.259 was observed discovering its root symlink at startup; restart after a topology
+replacement is safest. No watcher retarget behavior is promised.
 
 ## Material kept elsewhere
 

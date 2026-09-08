@@ -8,18 +8,20 @@ artifacts, and runtime catalogs as generated output.
 
 ```text
 agent-loadout validate
+agent-loadout hashes --format json
 agent-loadout plan
 agent-loadout apply --confirm <publication-id>
 agent-loadout verify
 agent-loadout rollback --confirm <transaction-name>
+agent-loadout recover <transaction-name> --confirm <transaction-name>
 ```
 
 `validate` and `plan` do not modify live state. `apply` stages complete bundles and runtime roots,
 creates a guarded rollback generation, rechecks the preimage, and swaps each discovery root
-atomically. Its publication identity includes output-layout version 2. `verify` checks desired
-documents, source Git objects, installed hashes, runtime links, and harness configuration.
-`rollback` refuses drift and preserves the displaced post-state. Legacy layout-version-1 directories
-are supported only while recovering their recorded transactions.
+atomically. Its publication identity includes output-layout version 2 and tree-hash version 2.
+`verify` checks desired documents, source Git objects, installed hashes, runtime links, and harness
+configuration. `rollback` refuses drift and preserves the displaced post-state. Completed
+transactions from the earlier hash/layout formats remain supported for guarded rollback only.
 
 ## Data placement
 
@@ -82,6 +84,44 @@ Fetching discovers candidates but never activates them. Review evidence is bound
 hashes, and publication requires the exact plan identity. A soak period provides detection time but
 does not make a persistent malicious update safe.
 
+## Hash migration from 0.2
+
+Version 0.3 replaces the old tree serialization with structurally framed hashes. All installed
+paths and activation memberships stay the same, but every digest and publication identity changes.
+The catalog and evidence schemas remain at versions 3 and 1.
+
+`agent-loadout hashes --format json` is a read-only report over the selected owned and pinned Git
+sources. Unlike `validate`, it can report the new hashes while the configuration still contains
+old digests. It does not edit configuration, approve content, or publish anything.
+
+Before the first publication with 0.3:
+
+1. Verify the existing installation with 0.2 and preserve its recovery transaction.
+2. Compare the selected source identities and contents against the reviewed pre-upgrade state.
+3. Generate the new hash report.
+4. Update each catalog `treeSha256` and matching evidence `reviewedTreeSha256` together, under the
+   lifecycle lock, without changing providers, revisions, source paths, or activation.
+5. Validate and review the plan, then apply its exact new publication identity.
+6. Verify the resulting installation and exercise guarded rollback and reapplication.
+
+Do not replace digests merely to silence a mismatch. A hash-format migration is not permission to
+approve unrelated source changes.
+
+## Recovery
+
+`rollback` restores the latest completed transaction only when its recorded post-state still
+matches. It reads the transaction's published documents, so editing the next desired configuration
+does not disable rollback.
+
+`recover` restores a retained failed or interrupted transaction. It requires the exact transaction
+name both as its argument and in `--confirm`. Recovery validates the backup and accepts only the
+recorded failed state or a valid interrupted-operation prefix; unrelated live changes are refused.
+Interrupted restoration can be resumed from its durable journal. Failed legacy transactions
+without the required journal/hash format are rejected rather than guessed at.
+
+Retain the original transaction and displaced entries on failure. Do not edit its journal, delete
+its backup, or use manual file replacement to bypass recovery guards.
+
 ## Installation
 
 From the repository root, install a fixed package snapshot:
@@ -108,8 +148,10 @@ agent-loadout schema evidence
 ## Development
 
 ```sh
-python3 -m unittest discover -s tests -v
+uv run python -m unittest discover -s tests -v
 ```
 
-The implementation uses only the Python standard library. See `docs/` for architecture, placement,
-and update-security rationale.
+The implementation uses only the Python standard library. It is divided into document/model,
+filesystem/integrity, source, runtime/planner, staging/transaction, manager, and CLI modules under
+`src/agent_loadout`. The old monolithic `catalog.py` entry point is removed; use the installed
+`agent-loadout` command. See `docs/` for architecture, placement, and update-security rationale.
