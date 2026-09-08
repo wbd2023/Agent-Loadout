@@ -61,6 +61,17 @@ additions), and `~/.claude/skills` is the single relative symlink
 Claude 2.1.259 was observed discovering the root symlink at startup. Restarting Claude after a
 topology replacement is safest; no watcher retarget behavior is promised.
 
+### Shared discovery checks
+
+- Codex CLI 0.114.0: a fresh app-server `skills/list` request from `/tmp` returned all five shared
+  skills enabled in user scope, with no discovery errors. Its two bundled system skills were
+  separate from the shared catalog.
+- Gemini CLI 0.57.0: `gemini skills list` from an empty, untrusted directory returned all five shared
+  skills enabled at `~/.agents/skills`. No additional adapter or trust-setting change was needed.
+
+These checks exercise native discovery, not model-trigger selection or skill execution. Gemini
+0.1.4 lacks Agent Skills support; use a compatible client rather than changing the catalog layout.
+
 ## Source safety
 
 Agent Loadout reads third-party skills from pinned Git object trees with replacement objects disabled
