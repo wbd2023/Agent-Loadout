@@ -52,7 +52,7 @@ manifest.
   handling, realpath deduplication, and `skill://` resolution: OMP discovery is one level under a
   skills root, names are deduplicated first-wins, custom directories override default providers, and
   assets resolve relative to the discovered skill directory.
-- `~/.agents/principles/research/cross-harness-instruction-loading.md`, "Reusable skills and rules":
+- `~/.agents/research/cross-harness-instruction-loading.md`, "Reusable skills and rules":
   Codex expects user skills directly under `$HOME/.agents/skills`; Claude expects
   `~/.claude/skills`; Gemini recognizes Agent Skills and the `.agents/skills` alias in documented
   scope; OMP and OpenCode have `.agents/skills` providers; Claude and OMP also support

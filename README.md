@@ -30,7 +30,8 @@ Agent-authored and active material remains under `~/.agents`:
 ~/.agents/skill-adapters/                harness-specific additions
 ~/.agents/skill-catalog.json             published desired state
 ~/.agents/skill-evidence.json            published provenance evidence
-~/.agents/principles/                     authored principles and research
+~/.agents/principles/                     authored principles
+~/.agents/research/                       supporting research
 ```
 
 Tool configuration, state, and cache follow XDG conventions:

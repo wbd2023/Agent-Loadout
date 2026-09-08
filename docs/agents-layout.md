@@ -5,8 +5,8 @@ Loadout code, caches, locks, and rollback transactions live elsewhere.
 
 ## Authored material
 
-- `principles/` is William-authored guidance. Supporting research belongs under
-  `principles/research/`.
+- `principles/` is William-authored guidance.
+- `research/` contains supporting research and reference material.
 - `skill-sources/william/skills/` is the authoritative source for William-owned skills. Publish
   changes through Agent Loadout.
 - `skill-catalog.json` is Agent Loadout's published desired state. Edit the XDG configuration copy
