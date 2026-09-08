@@ -11,7 +11,6 @@ from .filesystem import (
     write_bytes,
 )
 from .integrity import TREE_HASH_VERSION
-from .legacy import legacy_snapshot
 from .model import PublicationDocuments, canonical_json
 from .paths import DEFAULT_PATHS, LoadoutPaths
 from .planner import PublicationPlan, build_plan
@@ -93,14 +92,6 @@ class LoadoutManager:
             if transaction.name != transaction_name:
                 raise LoadoutError("transaction name is invalid")
 
-            tree_hash_version = transaction.manifest.tree_hash_version
-            if tree_hash_version is None:
-                raise LoadoutError("recovery of legacy transactions with v1 hashes is unsupported")
-            if tree_hash_version != TREE_HASH_VERSION:
-                raise LoadoutError(
-                    f"unsupported transaction tree hash version: {tree_hash_version}"
-                )
-
             operation = transaction.manifest.restore_operation
             if operation is None:
                 if transaction.manifest.state not in {
@@ -134,7 +125,6 @@ class LoadoutManager:
                 transaction,
                 operation,
                 expected_start=start,
-                tree_hash_version=tree_hash_version,
             )
 
     def _apply_locked(
@@ -233,10 +223,6 @@ class LoadoutManager:
             ) from exc
 
     def _rollback(self, transaction: PublicationTransaction) -> dict[str, object]:
-        tree_hash_version = transaction.manifest.tree_hash_version
-        if tree_hash_version not in (None, TREE_HASH_VERSION):
-            raise LoadoutError(f"unsupported transaction tree hash version: {tree_hash_version}")
-
         documents = read_documents(
             transaction.path / "published-skill-catalog.json",
             transaction.path / "published-skill-evidence.json",
@@ -247,17 +233,17 @@ class LoadoutManager:
         expected = after_document.get("after")
         if type(expected) is not dict:
             raise LoadoutError("after manifest is malformed")
-        layout_version = expected.get("layoutVersion", 1)
-        if type(layout_version) is not int:
-            raise LoadoutError("after manifest layoutVersion is malformed")
+        layout_version = expected.get("layoutVersion")
+        if type(layout_version) is not int or layout_version != 2:
+            raise LoadoutError("after manifest layoutVersion must be 2")
+        tree_hash_version = expected.get("treeHashVersion")
+        if type(tree_hash_version) is not int or tree_hash_version != TREE_HASH_VERSION:
+            raise LoadoutError(f"after manifest treeHashVersion must be {TREE_HASH_VERSION}")
 
-        verification_tree_hash_version = 1 if tree_hash_version is None else tree_hash_version
         actual = self.runtime.verify(
             documents,
             catalog_bytes=documents.catalog_bytes,
             evidence_bytes=documents.evidence_bytes,
-            layout_version=layout_version,
-            tree_hash_version=verification_tree_hash_version,
         ).to_dict()
         if actual != expected:
             raise LoadoutError("rollback refused: live post-state changed")
@@ -268,12 +254,6 @@ class LoadoutManager:
             transaction,
             RestoreOperation.ROLLBACK,
             expected_start=LiveSnapshot.from_dict({"liveEvidence": True, **expected}),
-            snapshot=(
-                (lambda: legacy_snapshot(self.paths, self.runtime))
-                if tree_hash_version is None
-                else None
-            ),
-            tree_hash_version=verification_tree_hash_version,
         )
 
     def _require_snapshot(self, expected: LiveSnapshot, message: str) -> None:

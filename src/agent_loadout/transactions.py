@@ -6,7 +6,7 @@ import os
 import stat
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
@@ -31,7 +31,6 @@ from .filesystem import (
     write_bytes,
 )
 from .integrity import TREE_HASH_VERSION
-from .legacy import legacy_entry_hash, legacy_tree_hash
 from .model import canonical_json
 from .paths import LoadoutPaths
 from .runtime import LiveSnapshot, LoadoutRuntime
@@ -80,13 +79,13 @@ class HistoryEntry:
 @dataclass(slots=True)
 class TransactionManifest:
     transaction: str
-    publication_id: str | None
+    publication_id: str
     created_at: int
     created_at_ns: int
     state: TransactionState
     phase: str
     before: LiveSnapshot
-    tree_hash_version: int | None = None
+    tree_hash_version: int
     target: LiveSnapshot | None = None
     failed_state: LiveSnapshot | None = None
     error: str | None = None
@@ -120,14 +119,13 @@ class TransactionManifest:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, object]) -> TransactionManifest:
+        tree_hash_version = value.get("treeHashVersion")
+        if type(tree_hash_version) is not int:
+            raise LoadoutError("transaction manifest treeHashVersion must be an integer")
+        if tree_hash_version != TREE_HASH_VERSION:
+            raise LoadoutError(f"transaction manifest treeHashVersion must be {TREE_HASH_VERSION}")
         try:
             transaction = _string(value, "transaction")
-            publication_id = value.get("publicationId")
-            if publication_id is not None and type(publication_id) is not str:
-                raise TypeError("publicationId")
-            tree_hash_version = value.get("treeHashVersion")
-            if tree_hash_version is not None and type(tree_hash_version) is not int:
-                raise TypeError("treeHashVersion")
             history_value = value.get("history", [])
             if type(history_value) is not list:
                 raise TypeError("history")
@@ -139,7 +137,7 @@ class TransactionManifest:
                 raise TypeError("error")
             return cls(
                 transaction=transaction,
-                publication_id=publication_id,
+                publication_id=_string(value, "publicationId"),
                 created_at=_integer(value, "createdAt"),
                 created_at_ns=_integer(value, "createdAtNs"),
                 tree_hash_version=tree_hash_version,
@@ -163,17 +161,15 @@ class TransactionManifest:
     def to_dict(self) -> dict[str, object]:
         value: dict[str, object] = {
             "transaction": self.transaction,
+            "publicationId": self.publication_id,
             "createdAt": self.created_at,
             "createdAtNs": self.created_at_ns,
+            "treeHashVersion": self.tree_hash_version,
             "state": self.state.value,
             "phase": self.phase,
             "history": [entry.to_dict() for entry in self.history],
             "before": self.before.to_dict(),
         }
-        if self.publication_id is not None:
-            value["publicationId"] = self.publication_id
-        if self.tree_hash_version is not None:
-            value["treeHashVersion"] = self.tree_hash_version
         if self.target is not None:
             value["target"] = self.target.to_dict()
         if self.failed_state is not None:
@@ -503,17 +499,7 @@ def _replace_surface(current: LiveSnapshot, target: LiveSnapshot, surface: str) 
 def validate_restore_backups(
     paths: LoadoutPaths,
     transaction: PublicationTransaction,
-    tree_hash_version: int,
 ) -> None:
-    if tree_hash_version == 1:
-        tree = legacy_tree_hash
-        entry = legacy_entry_hash
-    elif tree_hash_version == TREE_HASH_VERSION:
-        tree = tree_hash
-        entry = entry_hash
-    else:
-        raise LoadoutError(f"unsupported transaction tree hash version: {tree_hash_version}")
-
     try:
         evidence = transaction.path / "skill-evidence.json"
         has_evidence = os.path.lexists(evidence)
@@ -521,10 +507,10 @@ def validate_restore_backups(
             raise LoadoutError("backup evidence presence differs from preimage")
 
         actual = LiveSnapshot(
-            bundle_tree_sha256=tree(transaction.path / "skill-bundles"),
-            shared_tree_sha256=tree(transaction.path / "skills"),
-            adapter_tree_sha256=tree(transaction.path / "skill-adapters"),
-            claude_tree_sha256=entry(transaction.path / "claude-skills"),
+            bundle_tree_sha256=tree_hash(transaction.path / "skill-bundles"),
+            shared_tree_sha256=tree_hash(transaction.path / "skills"),
+            adapter_tree_sha256=tree_hash(transaction.path / "skill-adapters"),
+            claude_tree_sha256=entry_hash(transaction.path / "claude-skills"),
             catalog_sha256=_sha256(transaction.path / "skill-catalog.json", "backup catalog"),
             evidence_sha256=(_sha256(evidence, "backup evidence") if has_evidence else None),
             omp_config_sha256=_sha256(transaction.path / "omp-config.yml", "backup OMP config"),
@@ -544,15 +530,13 @@ def restore_preimage(
     operation: RestoreOperation,
     *,
     expected_start: LiveSnapshot,
-    snapshot: Callable[[], LiveSnapshot] | None = None,
-    tree_hash_version: int = TREE_HASH_VERSION,
 ) -> dict[str, object]:
-    validate_restore_backups(paths, transaction, tree_hash_version)
+    validate_restore_backups(paths, transaction)
 
     token = uuid.uuid4().hex
     post = transaction.path / f"{operation.value}-post-state-{token}"
     config_stage = paths.omp_config.parent / f".config.catalog-{operation.value}-{token}.yml"
-    observed = snapshot() if snapshot is not None else runtime.snapshot()
+    observed = runtime.snapshot()
     if observed != expected_start:
         raise LoadoutError("restore refused: live state changed during backup preflight")
     transaction.begin_restore(operation, observed, transaction.manifest.before, post, config_stage)
@@ -613,7 +597,7 @@ def restore_preimage(
         )
         atomic_publish(config_stage, paths.omp_config, post / "omp-config.yml")
 
-        observed = snapshot() if snapshot is not None else runtime.snapshot()
+        observed = runtime.snapshot()
         if observed != transaction.manifest.before:
             raise LoadoutError(f"{operation.value} failed to restore the exact preimage")
 
@@ -627,7 +611,7 @@ def restore_preimage(
     except Exception as exc:
         detail = str(exc)
         try:
-            failed_state = snapshot() if snapshot is not None else runtime.snapshot()
+            failed_state = runtime.snapshot()
             transaction.restore_failed(operation, detail, failed_state)
         except Exception as metadata_error:
             detail = f"{detail}; transaction metadata update failed: {metadata_error}"

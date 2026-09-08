@@ -126,23 +126,13 @@ def canonical_json(value: object) -> bytes:
     ).encode()
 
 
-def publication_id(
-    catalog: JsonObject,
-    evidence: JsonObject,
-    *,
-    layout_version: int = LAYOUT_VERSION,
-    tree_hash_version: int = TREE_HASH_VERSION,
-) -> str:
-    if type(layout_version) is not int or layout_version not in (1, LAYOUT_VERSION):
-        raise LoadoutError(f"unsupported publication layout: {layout_version}")
-    if type(tree_hash_version) is not int or tree_hash_version not in (1, TREE_HASH_VERSION):
-        raise LoadoutError(f"unsupported tree hash version: {tree_hash_version}")
-
-    payload: JsonObject = {"catalog": catalog, "evidence": evidence}
-    if layout_version != 1:
-        payload["layoutVersion"] = layout_version
-    if tree_hash_version != 1:
-        payload["treeHashVersion"] = tree_hash_version
+def publication_id(catalog: JsonObject, evidence: JsonObject) -> str:
+    payload: JsonObject = {
+        "layoutVersion": LAYOUT_VERSION,
+        "treeHashVersion": TREE_HASH_VERSION,
+        "catalog": catalog,
+        "evidence": evidence,
+    }
     return hashlib.sha256(canonical_json(payload)).hexdigest()
 
 

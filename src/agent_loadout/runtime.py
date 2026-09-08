@@ -19,24 +19,17 @@ from .filesystem import (
     tree_hash,
 )
 from .integrity import TREE_HASH_VERSION
-from .legacy import legacy_entry_hash, legacy_tree_hash
 from .model import LAYOUT_VERSION, NAME_PATTERN, Catalog, PublicationDocuments, publication_id
 from .paths import LoadoutPaths
 
 OMP_KEY = "skills.customDirectories"
 
 
-def adapter_members(
-    catalog: Catalog,
-    *,
-    layout_version: int = LAYOUT_VERSION,
-) -> Mapping[str, frozenset[str]]:
+def adapter_members(catalog: Catalog) -> Mapping[str, frozenset[str]]:
     members: dict[str, set[str]] = {
         "omp": set(catalog.activation.omp),
-        "claude": set(catalog.activation.claude),
+        "claude": set(catalog.activation.claude) | set(catalog.activation.shared),
     }
-    if layout_version == LAYOUT_VERSION:
-        members["claude"].update(catalog.activation.shared)
     return {name: frozenset(values) for name, values in members.items()}
 
 
@@ -106,11 +99,11 @@ class Verification:
     claude_tree_sha256: str
     omp_config_sha256: str
     omp_config: tuple[str, ...]
-    layout_version: int = LAYOUT_VERSION
-    tree_hash_version: int = TREE_HASH_VERSION
 
     def to_dict(self) -> dict[str, object]:
-        result: dict[str, object] = {
+        return {
+            "layoutVersion": LAYOUT_VERSION,
+            "treeHashVersion": TREE_HASH_VERSION,
             "publicationId": self.publication_id,
             "catalogSha256": self.catalog_sha256,
             "evidenceSha256": self.evidence_sha256,
@@ -122,11 +115,6 @@ class Verification:
             "ompConfigSha256": self.omp_config_sha256,
             "ompConfig": list(self.omp_config),
         }
-        if self.layout_version != 1:
-            result = {"layoutVersion": self.layout_version, **result}
-        if self.tree_hash_version != 1:
-            result = {"treeHashVersion": self.tree_hash_version, **result}
-        return result
 
 
 class OmpConfig:
@@ -177,9 +165,6 @@ class LoadoutRuntime:
 
     def claude_root(self) -> Path:
         mode = stat_entry(self.paths.claude, "Claude skills root").st_mode
-        if stat.S_ISDIR(mode):
-            return self.paths.claude
-
         expected = os.path.relpath(self.paths.adapters / "claude", self.paths.claude.parent)
         if not stat.S_ISLNK(mode) or os.readlink(self.paths.claude) != expected:
             raise LoadoutError(f"Claude skills root must link exactly to {expected}")
@@ -229,17 +214,8 @@ class LoadoutRuntime:
         *,
         catalog_bytes: bytes | None = None,
         evidence_bytes: bytes | None = None,
-        layout_version: int = LAYOUT_VERSION,
-        tree_hash_version: int = TREE_HASH_VERSION,
     ) -> Verification:
-        identity = publication_id(
-            documents.catalog_value,
-            documents.evidence_value,
-            layout_version=layout_version,
-            tree_hash_version=tree_hash_version,
-        )
-        hash_tree = legacy_tree_hash if tree_hash_version == 1 else tree_hash
-        hash_entry = legacy_entry_hash if tree_hash_version == 1 else entry_hash
+        identity = publication_id(documents.catalog_value, documents.evidence_value)
         catalog_raw = catalog_bytes if catalog_bytes is not None else documents.catalog_bytes
         evidence_raw = evidence_bytes if evidence_bytes is not None else documents.evidence_bytes
         catalog = documents.catalog
@@ -278,12 +254,12 @@ class LoadoutRuntime:
 
             if frontmatter_name(root) != skill.name:
                 raise LoadoutError(f"installed frontmatter mismatch for {skill.name}")
-            hashes[skill.name] = hash_tree(root)
+            hashes[skill.name] = tree_hash(root)
             if hashes[skill.name] != skill.tree_sha256:
                 raise LoadoutError(f"installed digest mismatch for {skill.name}")
 
         shared = frozenset(catalog.activation.shared)
-        adapters = adapter_members(catalog, layout_version=layout_version)
+        adapters = adapter_members(catalog)
         if self.names(self.paths.shared, "shared catalog") != shared:
             raise LoadoutError("live shared catalog differs from desired activation")
         require_directory(self.paths.adapters, "adapter root")
@@ -300,17 +276,7 @@ class LoadoutRuntime:
         for skill_name in shared:
             self._validate_link(self.paths.shared / skill_name, skill_name, catalog)
 
-        if layout_version == 1:
-            require_directory(self.paths.claude, "legacy Claude skills")
-            claude = shared | adapters["claude"]
-            if self.names(self.paths.claude, "Claude skills") != claude:
-                raise LoadoutError("live Claude skills differ from universal plus Claude adapter")
-            for skill_name in claude:
-                self._validate_link(self.paths.claude / skill_name, skill_name, catalog)
-        else:
-            if not self.paths.claude.is_symlink():
-                raise LoadoutError("Claude skills root must be a symlink to its managed adapter")
-            self.claude_root()
+        self.claude_root()
 
         config_raw, configured = self.omp.read()
         expected_config = (str(self.paths.adapters / "omp"),)
@@ -321,15 +287,13 @@ class LoadoutRuntime:
             publication_id=identity,
             catalog_sha256=hashlib.sha256(catalog_raw).hexdigest(),
             evidence_sha256=hashlib.sha256(evidence_raw).hexdigest(),
-            bundle_tree_sha256=hash_tree(self.paths.bundles),
+            bundle_tree_sha256=tree_hash(self.paths.bundles),
             skill_tree_sha256=hashes,
-            shared_tree_sha256=hash_tree(self.paths.shared),
-            adapter_tree_sha256=hash_tree(self.paths.adapters),
-            claude_tree_sha256=hash_entry(self.paths.claude),
+            shared_tree_sha256=tree_hash(self.paths.shared),
+            adapter_tree_sha256=tree_hash(self.paths.adapters),
+            claude_tree_sha256=entry_hash(self.paths.claude),
             omp_config_sha256=hashlib.sha256(config_raw).hexdigest(),
             omp_config=configured,
-            layout_version=layout_version,
-            tree_hash_version=tree_hash_version,
         )
 
     def _validate_link(self, link: Path, skill_name: str, catalog: Catalog) -> None:

@@ -32,12 +32,12 @@ publication.
 A soak period reduces exposure to quickly detected compromises. It does not prevent a persistent
 malicious revision from eventually becoming old enough; content review remains required.
 
-## Digest framing and migration
+## Digest framing
 
 Tree-hash version 2 distinguishes file contents, directory structure, modes, and symlink targets
-with explicit node framing. The publication identity also records the hash version.
-`agent-loadout hashes` reports new digests without modifying review evidence; the paired catalog
-and evidence migration procedure is documented in the repository README.
+with explicit node framing. The publication identity records that fixed hash version.
+`agent-loadout hashes` reports current digests without modifying review evidence, configuration, or
+published runtime state.
 
 The CLI does not schedule upstream fetches or enforce a soak period itself. Those are review/update
 policy steps; do not infer approval from a successful digest calculation.

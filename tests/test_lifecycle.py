@@ -8,19 +8,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agent_loadout import manager as manager_module
-from agent_loadout.documents import read_documents
 from agent_loadout.errors import LoadoutError
-from agent_loadout.filesystem import copy_tree, relative_link, tree_hash, write_bytes
-from agent_loadout.legacy import legacy_snapshot, legacy_tree_hash
+from agent_loadout.filesystem import copy_tree, tree_hash
 from agent_loadout.manager import LoadoutManager
-from agent_loadout.model import publication_id
 from agent_loadout.paths import LoadoutPaths
 from agent_loadout.staging import PublicationSurface
-from agent_loadout.transactions import (
-    LifecycleLock,
-    PublicationTransaction,
-    backup_live_state,
-)
+from agent_loadout.transactions import LifecycleLock
 from tests.support import build_environment, write_json
 
 
@@ -62,15 +55,6 @@ class LifecycleTests(unittest.TestCase):
             "reviewedTreeSha256": digest,
             **({"archiveReason": "retired"} if state == "archived" else {}),
         }
-
-    @staticmethod
-    def _native_claude_root(paths: LoadoutPaths) -> None:
-        paths.claude.unlink()
-        paths.claude.mkdir()
-        relative_link(
-            paths.claude / "demo",
-            paths.bundles / "william" / "skills" / "demo",
-        )
 
     def test_plan_reports_candidate_evidence_changes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -187,7 +171,7 @@ class LifecycleTests(unittest.TestCase):
                     self.assertEqual(manager.runtime.snapshot(), before)
                     manager.verify()
 
-    def test_verify_rejects_unexpected_provider_and_wrong_claude_link(self) -> None:
+    def test_verify_rejects_unexpected_provider(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             paths, bin_dir = build_environment(Path(directory))
             manager = LoadoutManager(paths)
@@ -200,12 +184,27 @@ class LifecycleTests(unittest.TestCase):
                 with self.assertRaisesRegex(LoadoutError, "must be a real directory"):
                     manager.verify()
 
-                provider.unlink()
-                external.rename(provider)
+    def test_apply_rejects_nonmanaged_claude_roots_before_creating_transaction(self) -> None:
+        for name, replace in (
+            ("real directory", lambda paths: paths.claude.mkdir()),
+            (
+                "wrong symlink",
+                lambda paths: os.symlink("../.agents/skill-adapters/omp", paths.claude),
+            ),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                paths, bin_dir = build_environment(Path(directory))
                 paths.claude.unlink()
-                os.symlink("../.agents/skill-adapters/omp", paths.claude)
-                with self.assertRaisesRegex(LoadoutError, "must link exactly"):
-                    manager.verify()
+                replace(paths)
+                manager = LoadoutManager(paths)
+
+                with (
+                    patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.environ['PATH']}"}),
+                    self.assertRaises(LoadoutError),
+                ):
+                    manager.apply(manager.documents().publication_id)
+
+                self.assertFalse(paths.transactions.exists())
 
     def test_apply_requires_exact_confirmation_expected_omp_and_exclusive_lock(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -282,101 +281,36 @@ class LifecycleTests(unittest.TestCase):
                     manager.rollback_last(transaction)
                 self.assertEqual(paths.live_catalog.read_bytes(), b"{}\n")
 
-    def test_rollback_restores_native_claude_directory_and_second_apply_link_backup(self) -> None:
+    def test_repeat_publication_and_rollback_preserve_managed_claude_root(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             paths, bin_dir = build_environment(Path(directory))
-            self._native_claude_root(paths)
             manager = LoadoutManager(paths)
             with patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.environ['PATH']}"}):
                 before = manager.runtime.snapshot()
                 first = manager.apply(manager.documents().publication_id)
-                first_transaction = first["transaction"]
-                self.assertIsInstance(first_transaction, str)
-                self.assertTrue(paths.claude.is_symlink())
-                manager.rollback_last(first_transaction)
-                self.assertTrue(paths.claude.is_dir())
-                self.assertEqual(
-                    manager.runtime.names(paths.claude, "legacy Claude"),
-                    frozenset({"demo"}),
-                )
-                self.assertEqual(manager.runtime.snapshot(), before)
-
-                first = manager.apply(manager.documents().publication_id)
-                second = manager.apply(manager.documents().publication_id)
                 first_name = first["transaction"]
-                second_name = second["transaction"]
                 self.assertIsInstance(first_name, str)
+                self.assertTrue(paths.claude.is_symlink())
+                self.assertEqual(os.readlink(paths.claude), "../.agents/skill-adapters/claude")
+
+                manager.rollback_last(first_name)
+                self.assertEqual(manager.runtime.snapshot(), before)
+                self.assertTrue(paths.claude.is_symlink())
+                self.assertEqual(os.readlink(paths.claude), "../.agents/skill-adapters/claude")
+
+                manager.apply(manager.documents().publication_id)
+                second = manager.apply(manager.documents().publication_id)
+                second_name = second["transaction"]
                 self.assertIsInstance(second_name, str)
-                self.assertNotEqual(first_name, second_name)
                 backup = paths.transactions / second_name / "claude-skills"
                 self.assertTrue(os.path.lexists(backup))
                 self.assertTrue(backup.is_symlink())
                 self.assertFalse(backup.exists())
                 manager.rollback_last(second_name)
 
+                self.assertEqual(manager.runtime.snapshot(), before)
             self.assertTrue(paths.claude.is_symlink())
             self.assertEqual(os.readlink(paths.claude), "../.agents/skill-adapters/claude")
-
-    def test_legacy_complete_transaction_verifies_historical_hashes_exactly(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            paths, bin_dir = build_environment(Path(directory))
-            self._native_claude_root(paths)
-            (paths.adapters / "claude" / "demo").unlink()
-            catalog, evidence = self._documents(paths)
-            digest = legacy_tree_hash(paths.owned / "demo")
-            catalog["skills"]["demo"]["treeSha256"] = digest
-            evidence["skills"]["demo"]["reviewedTreeSha256"] = digest
-            self._write_documents(paths, catalog, evidence)
-            write_json(paths.live_catalog, catalog)
-            write_json(paths.live_evidence, evidence)
-            manager = LoadoutManager(paths)
-
-            with patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.environ['PATH']}"}):
-                documents = read_documents(
-                    paths.catalog,
-                    paths.evidence,
-                    catalog_description="legacy catalog",
-                    evidence_description="legacy evidence",
-                )
-                before = legacy_snapshot(paths, manager.runtime)
-                legacy_id = publication_id(
-                    catalog,
-                    evidence,
-                    layout_version=1,
-                    tree_hash_version=1,
-                )
-                transaction = PublicationTransaction.create(paths, legacy_id, before)
-                backup_live_state(paths, transaction)
-                write_bytes(
-                    transaction.path / "published-skill-catalog.json",
-                    documents.catalog_bytes,
-                )
-                write_bytes(
-                    transaction.path / "published-skill-evidence.json",
-                    documents.evidence_bytes,
-                )
-                verification = manager.runtime.verify(
-                    documents,
-                    catalog_bytes=documents.catalog_bytes,
-                    evidence_bytes=documents.evidence_bytes,
-                    layout_version=1,
-                    tree_hash_version=1,
-                ).to_dict()
-                self.assertEqual(verification["publicationId"], legacy_id)
-                self.assertNotIn("layoutVersion", verification)
-                self.assertNotIn("treeHashVersion", verification)
-                write_bytes(
-                    transaction.path / "after.json",
-                    (json.dumps({"after": verification}, sort_keys=True) + "\n").encode(),
-                )
-                transaction.manifest.tree_hash_version = None
-                transaction.complete()
-
-                result = manager.rollback_last(transaction.name)
-                restored = legacy_snapshot(paths, manager.runtime)
-
-            self.assertEqual(result["state"], "rolled-back")
-            self.assertEqual(restored, before)
 
     def test_document_validation_preserves_activation_review_and_archive_invariants(self) -> None:
         cases = (
