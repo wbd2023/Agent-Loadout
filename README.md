@@ -132,3 +132,6 @@ The implementation uses only the Python standard library. It is divided into doc
 filesystem/integrity, source, runtime/planner, staging/transaction, manager, and CLI modules under
 `src/agent_loadout`. Use the installed `agent-loadout` command. See `docs/` for architecture,
 placement, and update-security rationale.
+
+See the [domain glossary](CONTEXT.md) for the project-specific language used in design and
+implementation discussions.
