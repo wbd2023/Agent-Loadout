@@ -129,6 +129,18 @@ Recording a question does not select an answer.
 - **Validation note:** This direction is accepted provisionally and must be reassessed against the
   concrete target architecture and implementation complexity before resolution.
 
+### AL-D011: Importing current Review labels
+
+- **Status:** open
+- **Question:** May the exact Skill hashes recorded by v0.4.0 be imported as approved Reviews through
+  one explicit baseline confirmation, or must some or all third-party Skills be reviewed again?
+- **Context:** The current data has five `owned-reviewed`, 59 `upstream-exact`, and one
+  `archived-incompatible` record. `upstream-exact` proves equality with pinned Git content but does
+  not independently prove that a human reviewed and approved the content.
+- **Constraint:** Migration must not silently reinterpret provenance equality as trust. Any imported
+  approvals must remain bound to the exact recorded tree-hash version and hash, and future revisions
+  must follow the normal assisted Review workflow.
+
 ## Findings
 
 ### AL-001: Recovery does not validate persisted transaction identity
