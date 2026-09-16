@@ -135,3 +135,6 @@ placement, and update-security rationale.
 
 See the [domain glossary](CONTEXT.md) for the project-specific language used in design and
 implementation discussions.
+
+The [rewrite plan](docs/rewrite-plan.md) specifies the proposed replacement architecture and clean
+migration. It does not describe the current v0.4.0 runtime.

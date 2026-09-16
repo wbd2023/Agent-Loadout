@@ -131,15 +131,79 @@ Recording a question does not select an answer.
 
 ### AL-D011: Importing current Review labels
 
-- **Status:** open
-- **Question:** May the exact Skill hashes recorded by v0.4.0 be imported as approved Reviews through
-  one explicit baseline confirmation, or must some or all third-party Skills be reviewed again?
-- **Context:** The current data has five `owned-reviewed`, 59 `upstream-exact`, and one
-  `archived-incompatible` record. `upstream-exact` proves equality with pinned Git content but does
-  not independently prove that a human reviewed and approved the content.
-- **Constraint:** Migration must not silently reinterpret provenance equality as trust. Any imported
-  approvals must remain bound to the exact recorded tree-hash version and hash, and future revisions
-  must follow the normal assisted Review workflow.
+- **Status:** accepted
+- **Decision:** One explicit migration confirmation approves the exact v0.4.0 Skill hashes as the
+  starting Review baseline. Imported records identify baseline commit `b8cc66b`, original source
+  commit `08f9bd0`, tree-hash version, exact hash, and baseline-import method; they do not claim that
+  a historical file-by-file Review occurred.
+- **Consequence:** The import is a one-time migration path. Every future changed hash and every new
+  third-party Skill must use the normal assisted Review workflow.
+
+### AL-D012: Persisted member naming
+
+- **Status:** accepted
+- **Decision:** Every member name in new Agent Loadout JSON documents uses `snake_case`. Domain
+  identifiers such as Provider and Skill names remain kebab-case.
+- **Consequence:** JSON documents, schemas, Python fields, validation paths, and documentation use the
+  same spelling. Existing v0.4.0 camelCase documents are migrated rather than preserved.
+
+### AL-D013: Review authority
+
+- **Status:** accepted
+- **Decision:** Review authority contains immutable exact approval facts and sticky exact-tree
+  revocations only. Rejections remain in preparation history. Plans bind only the approvals required
+  by their target Library and recheck relevant revocations rather than binding a whole-file authority
+  identity.
+- **Consequence:** Manual desired selections without matching approval cannot publish, unrelated
+  Review activity does not stale Plans, and no event replay, stored sequence, or last-write-wins
+  machinery is required.
+
+### AL-D014: First-observed update state
+
+- **Status:** accepted
+- **Decision:** Agent Loadout records the first successful observation of each exact normalized Git
+  origin and commit, preserves it across retries and cache replacement, starts a new soak for a real
+  origin change, and enforces current per-Source soak policy before Review approval. A persisted
+  nondecreasing clock floor makes backward local-clock movement fail closed.
+- **Consequence:** Observation state affects preparation and approval of new third-party content, not
+  already approved generations or saved Plans. Missing state after bootstrap restarts affected soak
+  periods rather than fabricating age. The design remains provisional until clock, retry, and policy
+  boundary tests demonstrate that its implementation stays proportionate.
+
+### AL-D015: Exact saved Plan contract
+
+- **Status:** accepted
+- **Decision:** A saved Plan is one deterministic semantic transition containing typed intent, exact
+  before-state references and external fingerprints, one intent-specific target, only relevant
+  desired/Source/approval requirements, and bound format and lifecycle-semantics versions. Displayed
+  changes and low-level operations are derived rather than persisted as parallel authorities.
+- **Consequence:** Apply reconstructs and exactly matches the saved Plan under the lifecycle lock.
+  Each execution receives a unique attempt and journal; the journal alone stores the derived
+  operation program and write-ahead progress. A Publication identifies the successful attempt, and
+  retrying a safely restored Plan creates a new attempt.
+
+### AL-D016: Immutable Generation contract
+
+- **Status:** accepted
+- **Decision:** A Generation contains one canonical descriptor, real Library payloads keyed by clean
+  Skill name, and generation-local relative Views. Its ID derives from descriptor semantics and
+  versioned Skill tree hashes. It contains no approval IDs or execution history.
+- **Consequence:** Integrity verification is complete and offline; current authorization is checked
+  separately. Publication descriptors preserve the exact approval IDs that authorized their target.
+  Generations are staged and verified privately, installed by no-replace rename, never modified in
+  place, and pruned only through an atomic move to managed trash followed by resumable cleanup.
+
+### AL-D017: Publication commit point
+
+- **Status:** accepted
+- **Decision:** Each successful attempt creates one immutable Publication wrapper containing its
+  descriptor and a link to the selected Generation Views. One atomic `current` selector chooses that
+  wrapper and is both the live runtime selector and the Publication-history head; there is no
+  separate head pointer.
+- **Consequence:** Durable `current` replacement is the sole commit point. A crash before it is
+  uncommitted and restores the exact before-state; a crash after it is committed and Recovery only
+  verifies and settles bookkeeping. Normal Publication does not mutate stable discovery roots or the
+  owned OMP setting.
 
 ## Findings
 
@@ -294,7 +358,7 @@ Recording a question does not select an answer.
 
 ### AL-012: Provider conflates supplier identity with Source configuration
 
-- **Status:** open
+- **Status:** accepted
 - **Area:** domain model and locality
 - **Locations:** `src/agent_loadout/model.py`, `OwnedProvider` and `GitProvider`; and
   `src/agent_loadout/sources.py`, `SkillSources`
@@ -303,8 +367,10 @@ Recording a question does not select an answer.
   root.
 - **Risk:** Attribution, retrieval mechanism, revision selection, and cache placement cannot vary
   independently or be reasoned about using their domain meanings.
-- **Proposed resolution:** Keep Provider as supplier identity and move repository, revision, path,
-  and retrieval details under Source during architecture design.
+- **Decision:** Desired schema version 1 supports exactly one Source per Provider and keys `sources`
+  directly by Provider ID, with no separate Provider object, Source ID, or duplicated Provider field.
+  Library selections name Provider; Reviews and generations retain complete resolved provenance.
+  Multiple scoped Sources remain a documented future schema migration if a concrete need appears.
 
 ### AL-013: Review status combines unrelated concerns
 
@@ -420,6 +486,8 @@ Recording a question does not select an answer.
   retargeted chain. Claude's existing single-root symlink behavior is separately documented, and
   OMP's discovery documentation describes ordinary directory scanning and realpath deduplication,
   but the proposed topology remains an empirical gate for those Harnesses.
+- **Superseded by:** AL-CHECK-004 exercises the final wrapper topology on all four installed
+  Harnesses.
 
 ### AL-CHECK-003: Setting-only OMP configuration
 
@@ -429,3 +497,29 @@ Recording a question does not select an answer.
   skills.customDirectories` preserved an unrelated `theme.dark` value.
 - **Caveat:** Reset produced an explicit empty array rather than removing the YAML key. The setting's
   semantic value is restored, but exact key absence is not available through the tested CLI.
+
+### AL-CHECK-004: Final Publication-wrapper discovery
+
+- **Result:** passed at documented reload boundaries
+- **Evidence:** In one isolated home, the complete stable-root -> `current` -> immutable Publication
+  wrapper -> immutable generation View chain discovered the selected Skill in Gemini CLI 0.57.0,
+  Codex CLI 0.114.0, OMP 18.2.0, and Claude Code 2.1.263. After atomic `current` retargeting, Gemini
+  and a force-reloaded Codex app-server discovered the replacement. Fresh OMP RPC sessions exposed
+  the matching `skill:<name>` command before and after retargeting. Fresh Claude invocations loaded
+  one user Skill and recognized the matching command before failing on an intentionally invalid API
+  key.
+- **Boundary:** OMP and Claude refresh was verified through fresh processes, not live-session
+  retargeting. That matches the documented reload or restart guarantee.
+
+### AL-CHECK-005: Selector commit and interrupted OMP initialization
+
+- **Result:** passed with a power-loss limitation
+- **Evidence:** OMP accepted its owned custom directory while `current` was absent, started normally
+  with no discovered custom Skill, and reset the setting to `[]` without changing unrelated
+  `theme.dark`. A durable Publication wrapper installed before selector replacement remained
+  uncommitted; after atomic selector replacement and parent-directory synchronization, `current`
+  selected the new wrapper while the old generation View remained intact. Five hundred concurrent
+  selector replacements exposed only complete old or new link targets and no missing target.
+- **Limit:** User-space execution validates rename visibility and explicit directory synchronization,
+  not survival of an actual kernel or power loss. Implementation still requires failure injection
+  around every durable operation and platform-specific filesystem acceptance.
