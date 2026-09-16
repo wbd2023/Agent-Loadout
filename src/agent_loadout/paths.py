@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 
-def _xdg_directory(variable: str, fallback: Path) -> Path:
-    value = os.environ.get(variable)
-    if not value:
+def _xdg_path(environment: Mapping[str, str], variable: str, fallback: Path) -> Path:
+    value = environment.get(variable)
+    if value is None:
         return fallback
 
-    path = Path(value)
+    path = Path(value).expanduser()
     return path.resolve() if path.is_absolute() else fallback
 
 
@@ -22,18 +23,15 @@ class LoadoutPaths:
     cache_home: Path
 
     @classmethod
-    def from_environment(cls) -> LoadoutPaths:
-        home = Path(os.environ.get("HOME", str(Path.home()))).expanduser().resolve()
+    def from_environment(cls, environment: Mapping[str, str] | None = None) -> LoadoutPaths:
+        values = os.environ if environment is None else environment
+        home = Path(values.get("HOME", str(Path.home()))).expanduser().resolve()
         return cls(
             home=home,
-            config_home=_xdg_directory("XDG_CONFIG_HOME", home / ".config"),
-            state_home=_xdg_directory("XDG_STATE_HOME", home / ".local" / "state"),
-            cache_home=_xdg_directory("XDG_CACHE_HOME", home / ".cache"),
+            config_home=_xdg_path(values, "XDG_CONFIG_HOME", home / ".config"),
+            state_home=_xdg_path(values, "XDG_STATE_HOME", home / ".local" / "state"),
+            cache_home=_xdg_path(values, "XDG_CACHE_HOME", home / ".cache"),
         )
-
-    @property
-    def agents(self) -> Path:
-        return self.home / ".agents"
 
     @property
     def config(self) -> Path:
@@ -48,56 +46,61 @@ class LoadoutPaths:
         return self.cache_home / "agent-loadout"
 
     @property
-    def catalog(self) -> Path:
-        return self.config / "skill-catalog.json"
+    def desired(self) -> Path:
+        return self.config / "desired.json"
 
     @property
-    def evidence(self) -> Path:
-        return self.config / "skill-evidence.json"
+    def reviews(self) -> Path:
+        return self.state / "reviews.json"
 
     @property
-    def owned(self) -> Path:
-        return self.agents / "skill-sources" / "william" / "skills"
+    def observations(self) -> Path:
+        return self.state / "observations.json"
 
     @property
-    def bundles(self) -> Path:
-        return self.agents / "skill-bundles"
+    def preparations(self) -> Path:
+        return self.state / "preparations"
 
     @property
-    def shared(self) -> Path:
-        return self.agents / "skills"
+    def plans(self) -> Path:
+        return self.state / "plans"
 
     @property
-    def adapters(self) -> Path:
-        return self.agents / "skill-adapters"
+    def journals(self) -> Path:
+        return self.state / "journals"
 
     @property
-    def sources(self) -> Path:
+    def lock(self) -> Path:
+        return self.state / "lifecycle.lock"
+
+    @property
+    def source_cache(self) -> Path:
         return self.cache / "sources"
 
     @property
-    def live_catalog(self) -> Path:
-        return self.agents / "skill-catalog.json"
+    def runtime(self) -> Path:
+        return self.home / ".agents" / "agent-loadout"
 
     @property
-    def live_evidence(self) -> Path:
-        return self.agents / "skill-evidence.json"
+    def generations(self) -> Path:
+        return self.runtime / "generations"
 
     @property
-    def claude(self) -> Path:
+    def publications(self) -> Path:
+        return self.runtime / "publications"
+
+    @property
+    def current(self) -> Path:
+        return self.runtime / "current"
+
+    @property
+    def shared_skills(self) -> Path:
+        return self.home / ".agents" / "skills"
+
+    @property
+    def claude_skills(self) -> Path:
         return self.home / ".claude" / "skills"
 
     @property
     def omp_config(self) -> Path:
         return self.home / ".omp" / "agent" / "config.yml"
-
-    @property
-    def transactions(self) -> Path:
-        return self.state / "publications"
-
-    @property
-    def lock(self) -> Path:
-        return self.state / "catalog.lock"
-
-
-DEFAULT_PATHS = LoadoutPaths.from_environment()

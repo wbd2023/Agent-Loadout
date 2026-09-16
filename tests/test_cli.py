@@ -2,76 +2,56 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from agent_loadout import cli
-from agent_loadout.paths import LoadoutPaths
-from agent_loadout.planner import ActivationDelta, PlanChanges, PlanExpected, PublicationPlan
+from tests.test_application import _write_foundation
 
 
-class PathsAndCliTests(unittest.TestCase):
-    def test_relative_xdg_values_use_defaults_and_absolute_values_are_resolved(self) -> None:
-        with patch.dict(
-            os.environ,
-            {"HOME": "/home/test", "XDG_CONFIG_HOME": "relative/config"},
-            clear=True,
-        ):
-            self.assertEqual(
-                LoadoutPaths.from_environment().config_home,
-                Path("/home/test/.config"),
-            )
-
+class FoundationCliTests(unittest.TestCase):
+    def test_validate_reports_foundation_status_as_json(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with patch.dict(
-                os.environ,
-                {"HOME": "/home/test", "XDG_CONFIG_HOME": str(root)},
-                clear=True,
-            ):
-                self.assertEqual(LoadoutPaths.from_environment().config_home, root.resolve())
-
-    def test_schemas_are_readable_package_resources(self) -> None:
-        for kind in ("catalog", "evidence"):
-            schema = json.loads(cli.schema_bytes(kind))
-            self.assertEqual(
-                schema["$schema"],
-                "https://json-schema.org/draft/2020-12/schema",
-            )
-
-    def test_default_cli_prints_a_plan(self) -> None:
-        plan = PublicationPlan(
-            publication_id="test-publication",
-            changes=PlanChanges(
-                (),
-                (),
-                (),
-                (),
-                (),
-                (),
-                (),
-                (),
-                (),
-                ActivationDelta((), ()),
-                ActivationDelta((), ()),
-                ActivationDelta((), ()),
-            ),
-            expected=PlanExpected(1, 0, 1, 1, 1),
-            backup="/transaction",
-            handoff="restart",
-        )
-        manager = MagicMock()
-        manager.plan.return_value = plan
-        output = io.StringIO()
-        with patch.object(cli, "LoadoutManager", return_value=manager), patch("sys.stdout", output):
-            result = cli.main([])
+            paths = _write_foundation(root)
+            environment = {
+                "HOME": str(paths.home),
+                "XDG_CONFIG_HOME": str(paths.config_home),
+                "XDG_STATE_HOME": str(paths.state_home),
+                "XDG_CACHE_HOME": str(paths.cache_home),
+            }
+            stdout = io.StringIO()
+            with patch.dict("os.environ", environment, clear=True), patch("sys.stdout", stdout):
+                result = cli.main(["validate", "--format", "json"])
 
         self.assertEqual(result, 0)
-        self.assertIn("Publication: test-publication", output.getvalue())
-        self.assertIn("Rollback: /transaction", output.getvalue())
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(report["library"], 1)
+        self.assertEqual(report["approvals"], 1)
+
+    def test_no_subcommand_defaults_to_text_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            paths = _write_foundation(Path(directory))
+            environment = {
+                "HOME": str(paths.home),
+                "XDG_CONFIG_HOME": str(paths.config_home),
+                "XDG_STATE_HOME": str(paths.state_home),
+                "XDG_CACHE_HOME": str(paths.cache_home),
+            }
+            stdout = io.StringIO()
+            with patch.dict("os.environ", environment, clear=True), patch("sys.stdout", stdout):
+                result = cli.main([])
+
+        self.assertEqual(result, 0)
+        self.assertIn("valid desired state", stdout.getvalue())
+
+    def test_packaged_schemas_are_readable(self) -> None:
+        for kind in ("desired", "reviews", "observations"):
+            with self.subTest(kind=kind):
+                schema = json.loads(cli.schema_bytes(kind))
+                self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
 
 
 if __name__ == "__main__":

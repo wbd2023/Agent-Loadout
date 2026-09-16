@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Loadout review authority v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "approvals", "revocations"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "approvals": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/approval"}
+    },
+    "revocations": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/revocation"}
+    }
+  },
+  "$defs": {
+    "clean_name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?![\\s\\S])"
+    },
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"},
+    "git_revision": {"type": "string", "pattern": "^[0-9a-f]{40}$(?![\\s\\S])"},
+    "utc_timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{0,5}[1-9])?Z$(?![\\s\\S])"
+    },
+    "tree": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tree_hash_version", "tree_sha256"],
+      "properties": {
+        "tree_hash_version": {"const": 2},
+        "tree_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "relative_path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!\\.\\.?(?:/|$))(?![\\s\\S]*/\\.\\.?(?:/|$))(?![\\s\\S]*//)(?![\\s\\S]*\\\\)(?![\\s\\S]*[\\u0000-\\u001F\\u007F])(?![\\s\\S]*/$)[\\s\\S]+$(?![\\s\\S])"
+    },
+    "absolute_path": {
+      "type": "string",
+      "pattern": "^/(?!/)(?!\\.\\.?(?:/|$))(?![\\s\\S]*/\\.\\.?(?:/|$))(?![\\s\\S]*//)(?![\\s\\S]*\\\\)(?![\\s\\S]*[\\u0000-\\u001F\\u007F])(?![\\s\\S]*/$)[\\s\\S]+$(?![\\s\\S])"
+    },
+    "repository": {
+      "type": "string",
+      "pattern": "^https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*/(?!\\.\\.?(?:/|$))(?![\\s\\S]*/\\.\\.?(?:/|$))[^/\\s%?#\\\\\\u0000-\\u001F\\u007F]+(?:/[^/\\s%?#\\\\\\u0000-\\u001F\\u007F]+)*$(?![\\s\\S])"
+    },
+    "directory_provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "root", "path"],
+      "properties": {
+        "kind": {"const": "directory"},
+        "root": {"$ref": "#/$defs/absolute_path"},
+        "path": {"$ref": "#/$defs/relative_path"}
+      }
+    },
+    "git_provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "repository", "revision", "path"],
+      "properties": {
+        "kind": {"const": "git"},
+        "repository": {"$ref": "#/$defs/repository"},
+        "revision": {"$ref": "#/$defs/git_revision"},
+        "path": {"$ref": "#/$defs/relative_path"}
+      }
+    },
+    "approval": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "provider", "tree", "provenance", "basis", "recorded_at", "preparation_id"],
+          "properties": {
+            "name": {"$ref": "#/$defs/clean_name"},
+            "provider": {"$ref": "#/$defs/clean_name"},
+            "tree": {"$ref": "#/$defs/tree"},
+            "provenance": {"oneOf": [{"$ref": "#/$defs/directory_provenance"}, {"$ref": "#/$defs/git_provenance"}]},
+            "basis": {"const": "assisted_review"},
+            "recorded_at": {"$ref": "#/$defs/utc_timestamp"},
+            "preparation_id": {"$ref": "#/$defs/sha256"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "provider", "tree", "provenance", "basis", "recorded_at"],
+          "properties": {
+            "name": {"$ref": "#/$defs/clean_name"},
+            "provider": {"$ref": "#/$defs/clean_name"},
+            "tree": {"$ref": "#/$defs/tree"},
+            "provenance": {"oneOf": [{"$ref": "#/$defs/directory_provenance"}, {"$ref": "#/$defs/git_provenance"}]},
+            "basis": {"const": "owned_review"},
+            "recorded_at": {"$ref": "#/$defs/utc_timestamp"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "provider", "tree", "provenance", "basis", "recorded_at", "baseline_import_id"],
+          "properties": {
+            "name": {"$ref": "#/$defs/clean_name"},
+            "provider": {"$ref": "#/$defs/clean_name"},
+            "tree": {"$ref": "#/$defs/tree"},
+            "provenance": {"oneOf": [{"$ref": "#/$defs/directory_provenance"}, {"$ref": "#/$defs/git_provenance"}]},
+            "basis": {"const": "baseline_import"},
+            "recorded_at": {"$ref": "#/$defs/utc_timestamp"},
+            "baseline_import_id": {"$ref": "#/$defs/sha256"}
+          }
+        }
+      ]
+    },
+    "revocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tree", "reason", "recorded_at"],
+      "properties": {
+        "tree": {"$ref": "#/$defs/tree"},
+        "reason": {"type": "string", "pattern": "[\\s\\S]*\\S[\\s\\S]*"},
+        "recorded_at": {"$ref": "#/$defs/utc_timestamp"}
+      }
+    }
+  }
+}
