@@ -4,11 +4,12 @@
 
 This document defines the proposed replacement architecture and clean migration from the current
 v0.4.0 implementation. It is implementation guidance, not a description of the current runtime.
-`CONTEXT.md` remains authoritative for domain language, and `docs/audit.md` remains authoritative for
-accepted product decisions and unresolved findings.
+`CONTEXT.md` remains authoritative for domain language, `docs/audit.md` remains authoritative for
+accepted product decisions and unresolved findings, and the LikeC4 sources under `architecture/`
+remain authoritative for modeled architecture relationships and generated views.
 
-No source implementation should change until this design is accepted. The three explicit migration
-inputs at the end block real-home cutover, not isolated implementation.
+The design is accepted for implementation in the `rewrite` worktree. The explicit migration inputs
+at the end block real-home cutover, not isolated implementation.
 
 ## Goal
 

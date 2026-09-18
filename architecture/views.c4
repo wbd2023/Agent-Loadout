@@ -1,0 +1,74 @@
+views {
+  view application of agent_loadout {
+    title 'Application responsibilities'
+    description 'Ownership and dependencies inside the Agent Loadout application.'
+    include *
+  }
+
+  view persistence of agent_loadout {
+    title 'Persistence and generated state'
+    description 'Authoritative records, durable workflow state, and immutable generated state.'
+    include william
+    include agent_loadout.application
+    include agent_loadout.updates
+    include agent_loadout.reviews
+    include agent_loadout.inspector
+    include agent_loadout.planner
+    include agent_loadout.applier
+    include agent_loadout.desired
+    include agent_loadout.trust
+    include agent_loadout.observations
+    include agent_loadout.preparations
+    include agent_loadout.plans
+    include agent_loadout.journals
+    include agent_loadout.generations
+    include agent_loadout.publications
+
+  }
+
+  dynamic view update_workflow {
+    title 'Prepare and approve a third-party update'
+    description 'From an explicitly requested Git revision to a content-bound approval.'
+    william -> agent_loadout.cli 'Requests exact revision'
+    agent_loadout.cli -> agent_loadout.application 'Starts preparation'
+    agent_loadout.application -> agent_loadout.updates 'Prepares update'
+    agent_loadout.updates -> agent_loadout.sources 'Reads exact contents'
+    agent_loadout.sources -> upstreams.git 'Fetches pinned objects'
+    agent_loadout.updates -> agent_loadout.observations 'Checks first observation and soak'
+    agent_loadout.updates -> agent_loadout.preparations 'Writes complete Review material'
+    william -> agent_loadout.reviews 'Approves exact reviewed content'
+    agent_loadout.reviews -> agent_loadout.trust 'Records approval'
+  }
+
+  dynamic view publication_workflow {
+    title 'Plan and publish an exact transition'
+    description 'From desired state through exact planning to one committed Publication.'
+    william -> agent_loadout.desired 'Accepts desired state'
+    william -> agent_loadout.cli 'Requests Plan'
+    agent_loadout.cli -> agent_loadout.application 'Plans transition'
+    agent_loadout.application -> agent_loadout.inspector 'Observes current state'
+    agent_loadout.application -> agent_loadout.planner 'Compiles exact Plan'
+    agent_loadout.planner -> agent_loadout.trust 'Requires exact approvals'
+    agent_loadout.planner -> agent_loadout.plans 'Saves deterministic Plan'
+    william -> agent_loadout.cli 'Confirms Plan ID'
+    agent_loadout.application -> agent_loadout.applier 'Applies saved Plan'
+    agent_loadout.applier -> agent_loadout.journals 'Records durable progress'
+    agent_loadout.applier -> agent_loadout.generations 'Installs generation'
+    agent_loadout.applier -> agent_loadout.publications 'Commits Publication'
+    harnesses -> agent_loadout.generations 'Discovers selected Skills'
+  }
+
+  dynamic view recovery_workflow {
+    title 'Resolve an interrupted attempt'
+    description 'Distinguishes pre-commit restoration, post-commit settlement, and safe Recovery.'
+    william -> agent_loadout.cli 'Requests Recovery Plan'
+    agent_loadout.application -> agent_loadout.inspector 'Inspects journaled state'
+    agent_loadout.inspector -> agent_loadout.journals 'Reads exact progress'
+    agent_loadout.application -> agent_loadout.planner 'Plans required resolution'
+    agent_loadout.planner -> agent_loadout.trust 'Checks current revocations'
+    william -> agent_loadout.cli 'Confirms Recovery Plan'
+    agent_loadout.application -> agent_loadout.applier 'Applies journaled resolution'
+    agent_loadout.applier -> agent_loadout.generations 'Restores, installs safe target, or verifies commit'
+    agent_loadout.applier -> agent_loadout.journals 'Settles interrupted attempt'
+  }
+}

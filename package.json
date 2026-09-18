@@ -1,0 +1,16 @@
+{
+  "name": "agent-loadout-architecture",
+  "private": true,
+  "engines": {
+    "node": ">=22.22.3"
+  },
+  "scripts": {
+    "architecture:dev": "likec4 serve",
+    "architecture:check": "likec4 validate && likec4 format --check",
+    "architecture:format": "likec4 format",
+    "architecture:build": "likec4 build -o .likec4-dist"
+  },
+  "devDependencies": {
+    "likec4": "1.59.3"
+  }
+}

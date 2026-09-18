@@ -1,0 +1,9 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "agent-loadout",
+  "title": "Agent Loadout Architecture",
+  "metadata": {
+    "owner": "william",
+    "domain": "agent-skill-management"
+  }
+}

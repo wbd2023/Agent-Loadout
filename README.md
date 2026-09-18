@@ -42,13 +42,29 @@ Relative XDG directory values are ignored in favor of the standard directories b
 
 ## Development
 
-The package requires Python 3.12 and uses only the standard library.
+The Python runtime requires Python 3.12 and uses only the standard library.
 
 ```sh
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 uvx ruff check .
 uvx ruff format --check .
 ```
+
+## Architecture model
+
+The hand-authored LikeC4 model under [`architecture/`](architecture/) is the authoritative source for
+architecture relationships and generated views. Domain language remains in `CONTEXT.md`; decisions
+and rationale remain in [`docs/adr/`](docs/adr/).
+
+Install the pinned development toolchain and validate the model:
+
+```sh
+npm install
+npm run architecture:check
+```
+
+Use `npm run architecture:dev` for local interactive preview. Static-site output from
+`npm run architecture:build` is generated under `.likec4-dist/` and is not committed.
 
 Architecture decisions and open findings are recorded in [the audit ledger](docs/audit.md). The
 historical architecture documents describe the v0.4 implementation until the replacement is

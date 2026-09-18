@@ -1,0 +1,65 @@
+model {
+  william = actor 'William'
+
+  upstreams = system 'Skill Sources' {
+    owned = component 'Owned directories'
+    git = component 'Pinned Git repositories'
+  }
+
+  harnesses = system 'Agent Harnesses' {
+    codex = component 'Codex'
+    gemini = component 'Gemini'
+    omp = component 'OMP'
+    claude = component 'Claude Code'
+  }
+
+  agent_loadout = system 'Agent Loadout' {
+    cli = component 'CLI'
+    application = component 'Application'
+    updates = component 'Update preparation'
+    reviews = component 'Review authority'
+    sources = component 'Source acquisition'
+    inspector = component 'Inspector'
+    planner = component 'Planner'
+    applier = component 'Plan applier'
+    generations = component 'Generation store'
+
+    desired = storage 'Desired configuration'
+    trust = storage 'Approvals and revocations'
+    observations = storage 'First-observed state'
+    preparations = storage 'Review material'
+    plans = storage 'Saved Plans'
+    journals = storage 'Attempt journals'
+    publications = storage 'Publications'
+  }
+
+  william -> agent_loadout.cli 'Operates and confirms changes'
+  william -> agent_loadout.desired 'Owns desired state'
+
+  agent_loadout.cli -> agent_loadout.application 'Invokes use cases'
+  agent_loadout.application -> agent_loadout.updates 'Prepares updates'
+  agent_loadout.application -> agent_loadout.inspector 'Inspects current state'
+  agent_loadout.application -> agent_loadout.planner 'Plans exact transitions'
+  agent_loadout.application -> agent_loadout.applier 'Applies saved Plans'
+
+  agent_loadout.updates -> agent_loadout.sources 'Reads exact contents'
+  agent_loadout.updates -> agent_loadout.observations 'Records first observation'
+  agent_loadout.updates -> agent_loadout.preparations 'Writes Review material'
+  agent_loadout.reviews -> agent_loadout.trust 'Records trust decisions'
+
+  agent_loadout.sources -> upstreams.owned 'Inspects'
+  agent_loadout.sources -> upstreams.git 'Reads pinned objects'
+
+  agent_loadout.planner -> agent_loadout.desired 'Reads relevant intent'
+  agent_loadout.planner -> agent_loadout.trust 'Requires exact approvals'
+  agent_loadout.planner -> agent_loadout.plans 'Produces immutable Plan'
+  agent_loadout.inspector -> agent_loadout.generations 'Verifies current generation'
+  agent_loadout.inspector -> agent_loadout.publications 'Reads current Publication'
+
+  agent_loadout.applier -> agent_loadout.plans 'Loads confirmed Plan'
+  agent_loadout.applier -> agent_loadout.journals 'Records attempt progress'
+  agent_loadout.applier -> agent_loadout.generations 'Installs immutable generation'
+  agent_loadout.applier -> agent_loadout.publications 'Commits Publication'
+
+  harnesses -> agent_loadout.generations 'Discovers selected Skill views'
+}
