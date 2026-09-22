@@ -5,6 +5,7 @@ specification {
   element module
   element store
   element path
+  element setting
 
   relationship calls
   relationship reads
@@ -13,6 +14,9 @@ specification {
   relationship discovers
   relationship selects
   relationship acquires
+  relationship located_at
+  relationship resolves_to
+  relationship pins
 
   tag human_owned
   tag current_authority
@@ -27,4 +31,5 @@ specification {
   tag portable
   tag machine_local
   tag standard_path
+  tag integration_contract
 }

@@ -19,7 +19,7 @@ model {
 
   agent_loadout = system 'Agent Loadout' {
     cli = module 'CLI'
-    application = module 'Lifecycle application'
+    application = module 'Application coordinator'
     domain = module 'Domain model' {
       #pure
     }
@@ -27,7 +27,7 @@ model {
       #pure
     }
     configuration = module 'Configuration'
-    path_resolution = module 'Installation paths'
+    path_resolution = module 'Location and path resolution'
     updates = module 'Update preparation'
     reviews = module 'Review management'
     source_acquisition = module 'Source acquisition'

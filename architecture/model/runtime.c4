@@ -16,19 +16,20 @@ model {
   agent_loadout.applier .writes agent_loadout.current 'Sole Publication commit point'
   agent_loadout.applier .writes agent_loadout.trash
 
-  agent_loadout.publications .references agent_loadout.generations 'Selects one immutable generation'
-  agent_loadout.publications.wrapper_views .references agent_loadout.generations.shared_view
-  agent_loadout.publications.wrapper_views .references agent_loadout.generations.omp_view
-  agent_loadout.publications.wrapper_views .references agent_loadout.generations.claude_view
-  agent_loadout.generations.shared_view .references agent_loadout.generations.library
-  agent_loadout.generations.omp_view .references agent_loadout.generations.library
-  agent_loadout.generations.claude_view .references agent_loadout.generations.library
-  agent_loadout.plans .references agent_loadout.generations 'Pins required generations while executable'
-  agent_loadout.journals .references agent_loadout.generations 'Pins generations while unresolved'
+  agent_loadout.publications .selects agent_loadout.generations 'Selects one immutable generation'
+  agent_loadout.publications .references agent_loadout.review_authority 'Retains exact approval witnesses'
+  agent_loadout.publications.views_link .resolves_to agent_loadout.generations.shared_view
+  agent_loadout.publications.views_link .resolves_to agent_loadout.generations.omp_view
+  agent_loadout.publications.views_link .resolves_to agent_loadout.generations.claude_view
+  agent_loadout.generations.shared_view .resolves_to agent_loadout.generations.library
+  agent_loadout.generations.omp_view .resolves_to agent_loadout.generations.library
+  agent_loadout.generations.claude_view .resolves_to agent_loadout.generations.library
+  agent_loadout.plans .pins agent_loadout.generations 'Pins required generations while executable'
+  agent_loadout.journals .pins agent_loadout.generations 'Pins generations while unresolved'
   agent_loadout.current .selects agent_loadout.publications 'Sole durable commit point'
-  agent_loadout.shared_root .references agent_loadout.current 'Resolves current/views/shared'
-  agent_loadout.claude_root .references agent_loadout.current 'Resolves current/views/claude'
-  agent_loadout.omp_setting .references agent_loadout.current 'Selects current OMP additions View'
+  agent_loadout.shared_root .resolves_to agent_loadout.current 'Resolves current/views/shared'
+  agent_loadout.claude_root .resolves_to agent_loadout.current 'Resolves current/views/claude'
+  agent_loadout.omp_setting .resolves_to agent_loadout.current 'Selects current OMP additions View'
 
   harnesses.codex .discovers agent_loadout.shared_root
   harnesses.gemini .discovers agent_loadout.shared_root

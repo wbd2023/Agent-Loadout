@@ -838,13 +838,15 @@ exact Plan; it is not a generic rule engine, command bus, or plugin framework.
 cli
  |
  v
-lifecycle application seam
+application coordinator
  |-- config
  |-- reviews
  |-- updates -> sources
  |-- planning
  |-- generations
+ |-- inspector
  |-- Harness topology and OMP setting
+ |-- applier
  +-- filesystem, integrity, paths
 ```
 
@@ -859,9 +861,13 @@ Target modules are:
 - `updates.py`: first-observed state, preparation, soak enforcement, and complete Review material
 - `planning.py`: pure typed intents, semantic before/target Plans, derived changes, and construction
 - `generations.py`: immutable generation materialization and verification
+- `inspector.py`: coherent managed-state observation, fingerprints, Generation and Publication
+  integrity checks, journal inspection, and Harness-topology verification without mutation policy
 - `harnesses.py`: fixed discovery topology and concrete OMP setting adapter
-- `lifecycle.py`: application interface, locking, Plan storage/application, journal, Publication,
-  Rollback, Recovery, and retention
+- `application.py`: use-case coordination, authoritative loading, locking, re-observation, exact Plan
+  reconstruction, Plan persistence, status assembly, and calls into the Planner and Applier
+- `applier.py`: private journaled attempt execution, Generation and Publication installation,
+  selector commit, restoration, settlement, revoked-content removal, and pruning
 - `filesystem.py`, `integrity.py`, `paths.py`, `errors.py`, `cli.py`: focused supporting modules
 
 Current `manager.py`, `planner.py`, `staging.py`, `runtime.py`, `transactions.py`, and

@@ -14,6 +14,8 @@ views {
     agent_loadout.application -> agent_loadout.planner 'Reconstructs exact Recovery Plan'
     agent_loadout.application -> agent_loadout.reviews 'Reauthorizes before-state'
     agent_loadout.application -> agent_loadout.applier 'Applies restoration'
+    agent_loadout.applier -> agent_loadout.current 'Restores journaled selector state'
+    agent_loadout.applier -> agent_loadout.harness_integration 'Restores journaled Harness integration state'
     agent_loadout.applier -> agent_loadout.journals 'Marks source attempt resolved'
   }
 
@@ -27,6 +29,7 @@ views {
     agent_loadout.inspector -> agent_loadout.current 'Verifies selected wrapper'
     agent_loadout.inspector -> agent_loadout.publications 'Verifies committed descriptor'
     agent_loadout.inspector -> agent_loadout.generations 'Verifies selected generation'
+    agent_loadout.inspector -> agent_loadout.harness_integration 'Verifies roots and OMP setting'
     agent_loadout.application -> agent_loadout.reviews 'Reports current authorization without undo'
     agent_loadout.application -> agent_loadout.applier 'Settles committed attempt'
     agent_loadout.applier -> agent_loadout.journals 'Acknowledges committed outcome'
@@ -41,6 +44,7 @@ views {
     agent_loadout.application -> agent_loadout.planner 'Builds predecessor minus revoked Skills'
     agent_loadout.application -> agent_loadout.plans 'Persists safe Recovery Plan'
     operator -> agent_loadout.cli 'Confirms safe Plan ID'
+    agent_loadout.application -> agent_loadout.generation_management 'Stages safe generation outside lock'
     agent_loadout.application -> agent_loadout.lock 'Acquires persistent inode'
     agent_loadout.application -> agent_loadout.inspector 'Re-observes interrupted state'
     agent_loadout.application -> agent_loadout.planner 'Reconstructs exact safe Plan'

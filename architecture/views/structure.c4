@@ -33,9 +33,10 @@ views {
     include agent_loadout.applier
     include agent_loadout.desired
     include agent_loadout.locations
-    include agent_loadout.trust
+    include agent_loadout.review_authority
     include agent_loadout.observations
     include agent_loadout.preparations
+    include agent_loadout.baseline_receipt
     include agent_loadout.plans
     include agent_loadout.journals
     include agent_loadout.source_cache
@@ -80,7 +81,7 @@ views {
     include agent_loadout.omp_setting
     include agent_loadout.current
     include agent_loadout.publications
-    include agent_loadout.publications.wrapper_views
+    include agent_loadout.publications.views_link
     include agent_loadout.generations
     include agent_loadout.generations.shared_view
     include agent_loadout.generations.omp_view
