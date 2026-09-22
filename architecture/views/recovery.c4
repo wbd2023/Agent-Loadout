@@ -1,0 +1,55 @@
+views {
+  dynamic view recovery_before_commit {
+    title 'Recovery before Publication commit'
+    description 'An uncommitted attempt reuses the locked exact Plan pipeline to restore the journaled before-state.'
+    operator -> agent_loadout.cli 'Requests Recovery Plan'
+    agent_loadout.cli -> agent_loadout.application 'Invokes Recovery planning'
+    agent_loadout.application -> agent_loadout.inspector 'Inspects journal and runtime'
+    agent_loadout.inspector -> agent_loadout.journals 'Reads exact progress'
+    agent_loadout.application -> agent_loadout.planner 'Plans exact restoration'
+    agent_loadout.application -> agent_loadout.plans 'Persists Recovery Plan'
+    operator -> agent_loadout.cli 'Confirms Recovery Plan'
+    agent_loadout.application -> agent_loadout.lock 'Acquires persistent inode'
+    agent_loadout.application -> agent_loadout.inspector 'Re-observes interrupted state'
+    agent_loadout.application -> agent_loadout.planner 'Reconstructs exact Recovery Plan'
+    agent_loadout.application -> agent_loadout.reviews 'Reauthorizes before-state'
+    agent_loadout.application -> agent_loadout.applier 'Applies restoration'
+    agent_loadout.applier -> agent_loadout.journals 'Marks source attempt resolved'
+  }
+
+  dynamic view recovery_after_commit {
+    title 'Recovery after Publication commit'
+    description 'A durable current selection is committed; Recovery verifies integrity and settles without restoring its predecessor.'
+    operator -> agent_loadout.cli 'Requests committed-attempt settlement'
+    agent_loadout.cli -> agent_loadout.application 'Invokes committed-attempt settlement'
+    agent_loadout.application -> agent_loadout.lock 'Acquires persistent inode'
+    agent_loadout.application -> agent_loadout.inspector 'Inspects journal and current'
+    agent_loadout.inspector -> agent_loadout.current 'Verifies selected wrapper'
+    agent_loadout.inspector -> agent_loadout.publications 'Verifies committed descriptor'
+    agent_loadout.inspector -> agent_loadout.generations 'Verifies selected generation'
+    agent_loadout.application -> agent_loadout.reviews 'Reports current authorization without undo'
+    agent_loadout.application -> agent_loadout.applier 'Settles committed attempt'
+    agent_loadout.applier -> agent_loadout.journals 'Acknowledges committed outcome'
+  }
+
+  dynamic view recovery_revoked_predecessor {
+    title 'Safe Recovery with a revoked predecessor'
+    description 'A revoked before-state uses the locked exact Plan pipeline for a separately confirmed safe target.'
+    operator -> agent_loadout.cli 'Requests Recovery excluding revoked content'
+    agent_loadout.cli -> agent_loadout.application 'Invokes safe Recovery planning'
+    agent_loadout.application -> agent_loadout.inspector 'Reads interrupted state'
+    agent_loadout.application -> agent_loadout.planner 'Builds predecessor minus revoked Skills'
+    agent_loadout.application -> agent_loadout.plans 'Persists safe Recovery Plan'
+    operator -> agent_loadout.cli 'Confirms safe Plan ID'
+    agent_loadout.application -> agent_loadout.lock 'Acquires persistent inode'
+    agent_loadout.application -> agent_loadout.inspector 'Re-observes interrupted state'
+    agent_loadout.application -> agent_loadout.planner 'Reconstructs exact safe Plan'
+    agent_loadout.application -> agent_loadout.reviews 'Reauthorizes reduced Library'
+    agent_loadout.application -> agent_loadout.applier 'Hands off validated safe Plan'
+    agent_loadout.applier -> agent_loadout.journals 'Records Recovery attempt'
+    agent_loadout.applier -> agent_loadout.generation_management 'Installs safe generation'
+    agent_loadout.applier -> agent_loadout.publications 'Installs safe wrapper'
+    agent_loadout.applier -> agent_loadout.current 'Atomically commits safe Recovery'
+    agent_loadout.applier -> agent_loadout.journals 'Resolves source attempt'
+  }
+}

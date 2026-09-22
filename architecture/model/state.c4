@@ -1,0 +1,87 @@
+model {
+  extend agent_loadout {
+    desired = store 'desired.json' {
+      #human_owned #current_authority #portable
+    }
+    locations = store 'locations.json' {
+      #human_owned #current_authority #machine_local
+    }
+    trust = store 'reviews.json' {
+      #current_authority #mutable #machine_local
+    }
+    observations = store 'observations.json' {
+      #mutable #machine_local
+    }
+    preparations = store 'Review material' {
+      #immutable #machine_local
+    }
+    plans = store 'Saved Plans' {
+      #immutable #machine_local
+    }
+    journals = store 'Attempt journals' {
+      #mutable #machine_local
+    }
+    source_cache = store 'Source cache' {
+      #generated #non_authoritative #machine_local
+    }
+    generations = store 'Immutable Generations' {
+      #immutable
+      library = path 'Library Skill files'
+      shared_view = path 'Shared View'
+      omp_view = path 'OMP additions View'
+      claude_view = path 'Claude effective View'
+    }
+    publications = store 'Immutable Publication wrappers' {
+      #immutable
+      wrapper_views = path 'Views selector'
+    }
+    trash = store 'Managed generation trash' {
+      #generated #non_authoritative
+    }
+    current = path 'current selector' {
+      #mutable #commit_point
+    }
+
+    config_root = path '$XDG_CONFIG_HOME/agent-loadout' {
+      #standard_path
+    }
+    state_root = path '$XDG_STATE_HOME/agent-loadout' {
+      #standard_path
+    }
+    cache_root = path '$XDG_CACHE_HOME/agent-loadout' {
+      #standard_path
+    }
+    runtime_root = path '$HOME/.agents/agent-loadout' {
+      #standard_path
+    }
+    shared_root = path '$HOME/.agents/skills' {
+      #generated #standard_path
+    }
+    claude_root = path '$HOME/.claude/skills' {
+      #generated #standard_path
+    }
+    omp_setting = path 'OMP additions discovery setting' {
+      #mutable #standard_path
+    }
+    lock = path 'catalog.lock' {
+      #mutable #standard_path
+    }
+  }
+
+  operator .writes agent_loadout.desired 'Owns portable policy'
+  operator .writes agent_loadout.locations 'Binds Directory Providers on this machine'
+
+  agent_loadout.desired .references agent_loadout.config_root
+  agent_loadout.locations .references agent_loadout.config_root
+  agent_loadout.trust .references agent_loadout.state_root
+  agent_loadout.observations .references agent_loadout.state_root
+  agent_loadout.preparations .references agent_loadout.state_root
+  agent_loadout.plans .references agent_loadout.state_root
+  agent_loadout.journals .references agent_loadout.state_root
+  agent_loadout.lock .references agent_loadout.state_root
+  agent_loadout.source_cache .references agent_loadout.cache_root
+  agent_loadout.generations .references agent_loadout.runtime_root
+  agent_loadout.publications .references agent_loadout.runtime_root
+  agent_loadout.trash .references agent_loadout.runtime_root
+  agent_loadout.current .references agent_loadout.runtime_root
+}

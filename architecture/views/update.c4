@@ -1,0 +1,39 @@
+views {
+  dynamic view update_and_review {
+    title 'Update preparation and Review'
+    description 'How an explicitly requested Source revision becomes a content-bound approval and proposed desired change.'
+    operator -> agent_loadout.cli 'Requests exact revision or Directory inspection'
+    agent_loadout.cli -> agent_loadout.application 'Starts preparation'
+    agent_loadout.application -> agent_loadout.configuration 'Loads policy and machine bindings'
+    agent_loadout.application -> agent_loadout.updates 'Coordinates update'
+    agent_loadout.updates -> agent_loadout.source_acquisition 'Reads exact contents'
+    alt {
+      when 'Directory Source' {
+        agent_loadout.source_acquisition -> sources.directories 'Reads resolved Directory root'
+      }
+      when 'Git Source' {
+        agent_loadout.source_acquisition -> sources.git 'Fetches pinned objects'
+      }
+    }
+    agent_loadout.application -> agent_loadout.lock 'Acquires before authority persistence'
+    agent_loadout.application -> agent_loadout.updates 'Revalidates Source result and clock'
+    alt {
+      when 'Directory Source' {
+        agent_loadout.updates -> agent_loadout.preparations 'Writes Directory Review material'
+      }
+      when 'Git Source' {
+        agent_loadout.updates -> agent_loadout.observations 'Records first observation and checks soak'
+        agent_loadout.updates -> agent_loadout.preparations 'Writes Git Review material'
+      }
+    }
+    operator -> agent_loadout.cli 'Approves exact reviewed content'
+    agent_loadout.cli -> agent_loadout.application 'Requests approval'
+    agent_loadout.application -> agent_loadout.lock 'Acquires before Review persistence'
+    agent_loadout.application -> agent_loadout.configuration 'Reloads policy and bindings'
+    agent_loadout.application -> agent_loadout.updates 'Rechecks eligibility and provenance'
+    agent_loadout.application -> agent_loadout.reviews 'Records eligible decision'
+    agent_loadout.reviews -> agent_loadout.trust 'Adds approval or revocation'
+    operator -> agent_loadout.desired 'Accepts proposed portable policy when changed'
+    operator -> agent_loadout.locations 'Accepts proposed Directory binding when changed'
+  }
+}

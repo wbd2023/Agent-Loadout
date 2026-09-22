@@ -1,0 +1,90 @@
+views {
+  view application_dependencies of agent_loadout {
+    title 'Application dependencies'
+    description 'Module ownership and dependency direction for future implementation review.'
+    include agent_loadout.cli
+    include agent_loadout.application
+    include agent_loadout.domain
+    include agent_loadout.records
+    include agent_loadout.configuration
+    include agent_loadout.path_resolution
+    include agent_loadout.updates
+    include agent_loadout.reviews
+    include agent_loadout.source_acquisition
+    include agent_loadout.inspector
+    include agent_loadout.planner
+    include agent_loadout.generation_management
+    include agent_loadout.harness_integration
+    include agent_loadout.applier
+  }
+
+  view state_authority_and_retention of agent_loadout {
+    title 'State authority and retention'
+    description 'Human policy, machine bindings, current authority, mutable workflow state, immutable history, and disposable output.'
+    include operator
+    include agent_loadout.application
+    include agent_loadout.configuration
+    include agent_loadout.updates
+    include agent_loadout.reviews
+    include agent_loadout.inspector
+    include agent_loadout.planner
+    include agent_loadout.generation_management
+    include agent_loadout.harness_integration
+    include agent_loadout.applier
+    include agent_loadout.desired
+    include agent_loadout.locations
+    include agent_loadout.trust
+    include agent_loadout.observations
+    include agent_loadout.preparations
+    include agent_loadout.plans
+    include agent_loadout.journals
+    include agent_loadout.source_cache
+    include agent_loadout.generations
+    include agent_loadout.publications
+    include agent_loadout.current
+    include agent_loadout.trash
+    include agent_loadout.lock
+  }
+
+  view configuration_and_locations {
+    title 'Portable policy and machine locations'
+    description 'Which inputs are portable, machine-local, environment-derived, or fixed integration contracts.'
+    include operator
+    include environment
+    include sources.directories
+    include sources.git
+    include agent_loadout.configuration
+    include agent_loadout.path_resolution
+    include agent_loadout.source_acquisition
+    include agent_loadout.desired
+    include agent_loadout.locations
+    include agent_loadout.config_root
+    include agent_loadout.state_root
+    include agent_loadout.cache_root
+    include agent_loadout.runtime_root
+    include agent_loadout.shared_root
+    include agent_loadout.claude_root
+    include agent_loadout.omp_setting
+    include agent_loadout.lock
+  }
+
+  view harness_discovery {
+    title 'Harness discovery and Publication selection'
+    description 'Exact runtime chain from stable Harness roots through current and immutable Publication and Generation state.'
+    include harnesses.codex
+    include harnesses.gemini
+    include harnesses.omp
+    include harnesses.claude
+    include agent_loadout.shared_root
+    include agent_loadout.claude_root
+    include agent_loadout.omp_setting
+    include agent_loadout.current
+    include agent_loadout.publications
+    include agent_loadout.publications.wrapper_views
+    include agent_loadout.generations
+    include agent_loadout.generations.shared_view
+    include agent_loadout.generations.omp_view
+    include agent_loadout.generations.claude_view
+    include agent_loadout.generations.library
+  }
+}

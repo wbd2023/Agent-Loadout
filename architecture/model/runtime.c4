@@ -1,0 +1,38 @@
+model {
+  agent_loadout.harness_integration .reads agent_loadout.shared_root
+  agent_loadout.harness_integration .reads agent_loadout.claude_root
+  agent_loadout.harness_integration .reads agent_loadout.omp_setting 'Reads OMP discovery configuration'
+  agent_loadout.harness_integration .writes agent_loadout.shared_root 'Installs or restores owned link'
+  agent_loadout.harness_integration .writes agent_loadout.claude_root 'Installs or restores owned link'
+  agent_loadout.harness_integration .writes agent_loadout.omp_setting 'Compare-and-sets owned discovery roots'
+
+  agent_loadout.generation_management .calls agent_loadout.source_acquisition
+  agent_loadout.generation_management .writes agent_loadout.generations
+  agent_loadout.applier .reads agent_loadout.plans
+  agent_loadout.applier .writes agent_loadout.journals
+  agent_loadout.applier .references agent_loadout.generation_management
+  agent_loadout.applier .references agent_loadout.harness_integration
+  agent_loadout.applier .writes agent_loadout.publications
+  agent_loadout.applier .writes agent_loadout.current 'Sole Publication commit point'
+  agent_loadout.applier .writes agent_loadout.trash
+
+  agent_loadout.publications .references agent_loadout.generations 'Selects one immutable generation'
+  agent_loadout.publications.wrapper_views .references agent_loadout.generations.shared_view
+  agent_loadout.publications.wrapper_views .references agent_loadout.generations.omp_view
+  agent_loadout.publications.wrapper_views .references agent_loadout.generations.claude_view
+  agent_loadout.generations.shared_view .references agent_loadout.generations.library
+  agent_loadout.generations.omp_view .references agent_loadout.generations.library
+  agent_loadout.generations.claude_view .references agent_loadout.generations.library
+  agent_loadout.plans .references agent_loadout.generations 'Pins required generations while executable'
+  agent_loadout.journals .references agent_loadout.generations 'Pins generations while unresolved'
+  agent_loadout.current .selects agent_loadout.publications 'Sole durable commit point'
+  agent_loadout.shared_root .references agent_loadout.current 'Resolves current/views/shared'
+  agent_loadout.claude_root .references agent_loadout.current 'Resolves current/views/claude'
+  agent_loadout.omp_setting .references agent_loadout.current 'Selects current OMP additions View'
+
+  harnesses.codex .discovers agent_loadout.shared_root
+  harnesses.gemini .discovers agent_loadout.shared_root
+  harnesses.omp .discovers agent_loadout.shared_root
+  harnesses.omp .discovers agent_loadout.omp_setting 'Adds OMP-specific Skills'
+  harnesses.claude .discovers agent_loadout.claude_root
+}

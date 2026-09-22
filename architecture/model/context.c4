@@ -1,0 +1,45 @@
+model {
+  operator = actor 'Operator' {
+    #human_gate
+  }
+
+  environment = external 'HOME and XDG environment'
+
+  sources = system 'Skill Sources' {
+    directories = external 'Configured Directory Sources'
+    git = external 'Pinned Git repositories'
+  }
+
+  harnesses = system 'Agent Harnesses' {
+    codex = external 'Codex'
+    gemini = external 'Gemini'
+    omp = external 'OMP'
+    claude = external 'Claude Code'
+  }
+
+  agent_loadout = system 'Agent Loadout' {
+    cli = module 'CLI'
+    application = module 'Lifecycle application'
+    domain = module 'Domain model' {
+      #pure
+    }
+    records = module 'Strict records' {
+      #pure
+    }
+    configuration = module 'Configuration'
+    path_resolution = module 'Installation paths'
+    updates = module 'Update preparation'
+    reviews = module 'Review management'
+    source_acquisition = module 'Source acquisition'
+    inspector = module 'Inspector'
+    planner = module 'Planner' {
+      #pure
+    }
+    generation_management = module 'Generation management'
+    harness_integration = module 'Harness integration'
+    applier = module 'Plan applier'
+  }
+
+  operator .calls agent_loadout.cli 'Operates and confirms changes'
+  agent_loadout.cli .calls agent_loadout.application 'Invokes use cases'
+}
