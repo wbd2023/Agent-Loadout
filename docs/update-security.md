@@ -1,5 +1,8 @@
 # Update Security
 
+> **Status:** Current v0.4 security behavior and migration evidence. The accepted rewrite security
+> contract is maintained in `docs/rewrite-plan.md`, `docs/adr/`, and the LikeC4 model.
+
 ## Trust model
 
 A fetched repository is an untrusted candidate. A pinned Git revision identifies bytes but does not

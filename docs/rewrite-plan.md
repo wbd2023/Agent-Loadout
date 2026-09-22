@@ -2,14 +2,15 @@
 
 ## Status
 
-This document defines the proposed replacement architecture and clean migration from the current
-v0.4.0 implementation. It is implementation guidance, not a description of the current runtime.
+This document defines the accepted target architecture and clean migration from the current v0.4.0
+implementation. It is implementation guidance, not a description of the current runtime.
 `CONTEXT.md` remains authoritative for domain language, `docs/audit.md` remains authoritative for
 accepted product decisions and unresolved findings, and the LikeC4 sources under `architecture/`
 remain authoritative for modeled architecture relationships and generated views.
 
-The design is accepted for implementation in the `rewrite` worktree. The explicit migration inputs
-at the end block real-home cutover, not isolated implementation.
+The `rewrite` worktree is intentionally design-only. Python implementation begins only after the
+permanent domain, configuration, ownership, persistence, runtime, and failure/recovery models are
+complete and reviewed. The explicit migration inputs at the end block real-home cutover.
 
 ## Goal
 
@@ -56,13 +57,14 @@ Agent Loadout does not guarantee:
 
 ### Desired configuration
 
-The sole human-owned desired document is:
+Agent Loadout has two human-owned configuration documents with no precedence stack:
 
 ```text
 $XDG_CONFIG_HOME/agent-loadout/desired.json
+$XDG_CONFIG_HOME/agent-loadout/locations.json
 ```
 
-It has schema version 1 and exactly these top-level fields:
+`desired.json` is portable policy:
 
 ```json
 {
@@ -70,6 +72,15 @@ It has schema version 1 and exactly these top-level fields:
   "sources": {},
   "library": {},
   "loadout": {}
+}
+```
+
+`locations.json` is machine-local acquisition binding:
+
+```json
+{
+  "schema_version": 1,
+  "directory_roots": {}
 }
 ```
 
@@ -84,15 +95,25 @@ content. Desired schema version 1 supports exactly one configured Source per Pro
 map is therefore keyed directly by Provider ID; there is no separate Provider object, Source ID, or
 duplicated Provider field inside a Source.
 
-A directory Source is:
+A directory Source is portable policy and contains no machine path:
 
 ```json
 {
   "sources": {
-    "william": {
-      "kind": "directory",
-      "root": "/absolute/path/to/skill-root"
+    "local-provider": {
+      "kind": "directory"
     }
+  }
+}
+```
+
+The same Provider is resolved on one machine through `locations.json`:
+
+```json
+{
+  "schema_version": 1,
+  "directory_roots": {
+    "local-provider": "/absolute/path/to/skill-root"
   }
 }
 ```
@@ -117,19 +138,25 @@ Source; the implementation supplies no silent default. Git Source definitions do
 moving selected revision or a user-selected cache path.
 
 Provider and Source remain distinct concepts even though their schema-v1 address is shared. The
-Provider identifies accountability; the Source value describes current acquisition. A configured
-Source change never rewrites the resolved provenance stored in Reviews, Plans, generations, or
-Publications.
+Provider identifies accountability; desired Source policy describes acquisition kind; machine-local
+locations finish resolving Directory acquisition. A configuration change never rewrites resolved
+provenance stored in Reviews, Plans, generations, or Publications.
 
-Source invariants are:
+Source and location invariants are:
 
 - Provider IDs are globally unique clean names.
-- Directory roots are absolute real directories when inspected.
+- `directory_roots` contains exactly the configured Directory Providers and no Git or unknown keys.
+- `locations.json` may be absent only when desired policy contains no Directory Sources.
+- Directory roots are normalized absolute real directories when inspected.
+- There is no fallback search, path template, Provider-name-derived path, environment overlay, or
+  precedence stack for Directory roots.
 - Git origins use a narrowly normalized credential-free HTTPS URL.
 - Git Skill roots are normalized, unique, non-overlapping relative POSIX paths.
 - Cache placement, Git configuration URL rewrites, and working-tree state are not desired fields.
 - A Library selection names its Provider; the configured Source kind determines the valid selection
   fields.
+- A desired-based Plan binds only the relevant resolved Directory roots. Changing an unrelated root
+  does not stale it.
 
 ##### Git Source relocation
 
@@ -164,6 +191,17 @@ mirrors, rewritten history, path moves, Provider changes, unavailable old origin
 retained generations, and internal cache relocation. It must state which cases require content
 Review, provenance-only Review, a new soak, or no action.
 
+##### Directory Source relocation
+
+Changing a Directory Provider's absolute root changes resolved provenance but not portable desired
+policy. The new root is inspected independently. If the selected Skill trees are unchanged, assisted
+preparation reports an empty content diff and requires a focused provenance-only Review of the new
+exact `{root, path, tree}` subject. There is no Git soak.
+
+Old approvals and generations retain their original roots and remain historical truth. Planning
+stales any unexecuted Plan that depends on the changed root. Rollback and Recovery of intact retained
+generations do not require the current Directory root or Source availability.
+
 ##### Deferred scoped Sources
 
 Schema version 1 deliberately does not support several simultaneous Sources for one Provider. If a
@@ -186,9 +224,11 @@ real Provider later needs multiple repositories, a schema-version migration may 
 }
 ```
 
-Library selections would then add a scope such as `"source": "experiments"`. Immutable Review and
-generation provenance already stores resolved origins, so this future migration would not rewrite
-history. Version 1 reserves no speculative scope, alias, mirror, or repository-identity fields.
+Library selections would then add a scope such as `"source": "experiments"`. For scoped Directory
+Sources, `locations.json` would migrate in the same schema change to Provider -> scope -> absolute
+root. Immutable Review and generation provenance already stores resolved origins, so this future
+migration would not rewrite history. Version 1 reserves no speculative scope, alias, mirror, or
+repository-identity fields.
 
 #### Library
 
@@ -253,9 +293,13 @@ These are concrete supported Harnesses, not a generic adapter configuration lang
 
 #### Desired identity
 
-`desired_id` is a domain-separated SHA-256 hash of normalized semantic JSON. It excludes whitespace,
-key order, and the generated trailing newline. Unused Source configuration does not change a
-generation, but changing desired semantics stales a saved desired-based Plan.
+`desired_id` is a domain-separated SHA-256 hash of normalized portable policy. `locations_id` is a
+separate domain-separated hash of normalized machine-local bindings. Both exclude whitespace, key
+order, and the generated trailing newline.
+
+Unused Source policy does not change a generation. A desired-based Plan binds the desired semantics
+and only the resolved Directory root entries its target uses; unrelated machine-location changes do
+not stale it. Changing relevant policy or a relevant root stales the saved Plan.
 
 ### Reviews
 
@@ -282,10 +326,15 @@ An approval binds:
 
 - clean Skill name and Provider
 - tree-hash version and exact tree hash
-- resolved Source provenance, including exact Git revision where applicable
+- resolved Source provenance: `{root, path}` for Directory Sources or
+  `{repository, revision, path}` for Git Sources
 - basis: `assisted_review`, `owned_review`, or `baseline_import`
 - preparation ID for assisted approval or baseline import ID for migration approval
 - UTC recorded time
+
+Portable desired policy does not make trust portable. A Directory approval is bound to the resolved
+machine root. Moving or recreating that Source on another machine requires exact inspection and a new
+approval, even when the tree is unchanged; the resulting Review may be provenance-only.
 
 A revocation binds:
 
@@ -369,24 +418,33 @@ $XDG_STATE_HOME/agent-loadout/preparations/<preparation-id>/
   material/
 ```
 
-A preparation records:
+Every preparation records:
 
-- exact Source definition and requested full Git commit ID
-- observation and configured soak interval
+- Source kind, Provider, selected path, and exact current and proposed resolved provenance
 - complete before and after Skill inventories
 - every added, removed, changed, renamed, and colliding clean name
 - complete file entry manifests including type, mode, length, and digest
 - full safe textual diffs and inspectable binary identities and bodies
 - explicit rename decisions rather than inferred authority
-- for Source relocation, the old and new normalized origins, affected Library names, and proof of
-  equal or changed commit, path, tree, file, and mode identities
+- for relocation, old and new Git origins or Directory roots, affected Library names, and proof of
+  equal or changed path, tree, file, and mode identities
 - one hash binding all Review material
 
-Preparation does not edit desired configuration, approve content, create a Plan, or publish. Review
-approval is unavailable until the current configured wait has elapsed. Approval records trust and
-emits complete canonical replacement entries for the affected Library names; it does not rewrite the
-human-owned desired file. Planning accepts the update only after the user applies those exact
-semantic changes to `desired.json`.
+A Git preparation additionally records the explicitly requested full commit ID, first-observation
+record, and current soak interval. A Directory preparation records the exact resolved root and has no
+Git revision, observation, or soak requirement.
+
+Preparation does not edit human configuration, approve content, create a Plan, or publish. Git
+approval is unavailable until the current configured wait has elapsed; Directory approval has no
+soak gate. Approval records exact trust and emits complete canonical proposed changes:
+
+- content or Git provenance changes propose affected `desired.json` entries
+- Directory root changes propose affected `locations.json` entries
+- a change affecting both proposes both documents
+
+Planning accepts the update only after the operator applies every exact proposed semantic change to
+the owning human configuration document. A root-only Directory relocation leaves `desired.json`
+unchanged and proceeds through the new exact approval plus the relevant `locations.json` binding.
 
 Git preparation disables replacement objects and refs, hooks, filters, text conversion, external
 diff, submodule execution, and checkout execution. It accepts only an explicitly requested full
@@ -455,9 +513,38 @@ An observed fingerprint includes:
 - complete Publication descriptor and selected generation verification
 - generated discovery-root link texts and topology
 - semantic OMP `skills.customDirectories` array only
+- resolved installation state root and persistent lock identity
+- relevant resolved Directory root bindings for desired-based Plans
 - unresolved journal ID
 
 Unrelated OMP settings, YAML bytes, and desired JSON formatting are not observed state.
+
+## Location ownership
+
+Agent Loadout does not expose a generic installation-path framework.
+
+Configurable machine input is limited to Directory Provider roots in `locations.json`. Tool and
+consumer paths derive from established environment or integration contracts:
+
+| Path or value                         | Owner                                                      |
+| ------------------------------------- | ---------------------------------------------------------- |
+| `$XDG_CONFIG_HOME/agent-loadout`      | standard-derived human configuration                       |
+| `$XDG_STATE_HOME/agent-loadout`       | standard-derived private authority and lifecycle state     |
+| `$XDG_CACHE_HOME/agent-loadout`       | standard-derived disposable Source cache                   |
+| `$HOME/.agents/agent-loadout`         | versioned Agent Loadout runtime geometry                   |
+| `$HOME/.agents/skills`                | supported shared Agent Skills discovery root               |
+| `$HOME/.claude/skills`                | supported personal Claude discovery root                   |
+| OMP `skills.customDirectories`        | one setting owned through OMP's native CLI                 |
+| `catalog.lock`                        | persistent inode in the resolved state root                |
+
+Relative XDG values are not interpreted as path templates. Changing the resolved state root of an
+existing installation is a separate state migration and must not silently create a second Review
+authority or lock for the same runtime. Staging occurs beside each final destination; cross-filesystem
+rename is never assumed between unrelated roots.
+
+Authored Directory roots may live anywhere and need not follow a `~/.agents/skill-sources/<provider>`
+layout. Research, principles, project-local Skills, upstream checkouts, and the Agent Loadout
+repository are outside the generated runtime unless explicitly modeled for another purpose.
 
 ## Immutable generations
 
@@ -764,9 +851,11 @@ lifecycle application seam
 Target modules are:
 
 - `model.py`: pure frozen domain values and invariants
-- `config.py`: strict desired document parser and canonical semantics
+- `records.py`: strict JSON primitives, canonical encoding, and derived identities
+- `config.py`: strict desired and locations document parsing, cross-validation, and canonical
+  semantics
 - `reviews.py`: exact approval and sticky revocation authority with strict atomic persistence
-- `sources.py`: directory and pinned-Git acquisition
+- `sources.py`: Directory and pinned-Git acquisition from explicit resolved inputs
 - `updates.py`: first-observed state, preparation, soak enforcement, and complete Review material
 - `planning.py`: pure typed intents, semantic before/target Plans, derived changes, and construction
 - `generations.py`: immutable generation materialization and verification
@@ -828,6 +917,7 @@ Before source implementation changes affect the installed tool, capture and veri
 - equality among selected Sources, installed bodies, and live documents
 - current Loadout membership and discovery topology
 - existing transaction, generated roots, lock inode, Claude root, and semantic OMP array
+- every resolved Directory Provider root and the exact state-root/catalog.lock binding
 
 Commits `b8cc66b` and `08f9bd0` identify code and documentation history only. They do not contain the
 external deployed Skill inventory and cannot establish Review subjects.
@@ -879,10 +969,11 @@ A one-shot migration executable builds an immutable receipt containing:
 - imported Review records
 - unresolved legacy alternatives
 - generated desired ID
+- generated locations ID and resolved Directory root map
 - complete migration backup inventory
 - exact confirmation Plan ID
 
-William confirms that exact subject list once. Imported Reviews use `baseline_import` and state that
+The operator confirms that exact subject list once. Imported Reviews use `baseline_import` and state
 this is a new starting trust decision, not evidence of historical file-by-file Review. Every new or
 changed third-party hash uses normal preparation afterward.
 
@@ -901,7 +992,8 @@ Build and verify the complete first generation and Publication wrapper. The conf
 then journals every operation that:
 
 - moves old generated roots and old live documents out of discovery
-- installs the new desired and private state authority
+- installs converted portable desired policy and machine-local Directory bindings
+- installs private trust, observation, Plan, journal, and receipt state under the preserved state root
 - installs stable shared and Claude roots while `current` is absent
 - changes only the owned OMP array
 - creates and synchronizes `current` last as the sole migration commit point

@@ -1,5 +1,8 @@
 # Shared Skill Discovery Architecture
 
+> **Status:** Historical discovery and migration design. It does not describe the accepted rewrite
+> target; use `architecture/`, `docs/rewrite-plan.md`, and `docs/adr/` for that design.
+
 ## Current architecture and behaviour
 
 The current global installation conflates two different concerns under `~/.agents/skills`:

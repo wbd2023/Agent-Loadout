@@ -1,10 +1,12 @@
 model {
-  william = actor 'William' {
+  operator = actor 'Operator' {
     #human_gate
   }
 
+  environment = external 'HOME and XDG environment'
+
   sources = system 'Skill Sources' {
-    owned = external 'Owned directories'
+    directories = external 'Configured Directory Sources'
     git = external 'Pinned Git repositories'
   }
 
@@ -16,69 +18,53 @@ model {
   }
 
   agent_loadout = system 'Agent Loadout' {
-    cli = module 'CLI' {
-      #partial
-    }
-    application = module 'Lifecycle application' {
-      #partial
-    }
+    cli = module 'CLI'
+    application = module 'Lifecycle application'
     domain = module 'Domain model' {
-      #implemented #pure
+      #pure
     }
     records = module 'Strict records' {
-      #implemented #pure
+      #pure
     }
-    configuration = module 'Desired configuration' {
-      #implemented #pure
-    }
-    updates = module 'Update preparation' {
-      #partial
-    }
-    reviews = module 'Review management' {
-      #partial
-    }
-    source_acquisition = module 'Source acquisition' {
-      #planned
-    }
-    inspector = module 'Inspector' {
-      #planned
-    }
+    configuration = module 'Configuration'
+    path_resolution = module 'Installation paths'
+    updates = module 'Update preparation'
+    reviews = module 'Review management'
+    source_acquisition = module 'Source acquisition'
+    inspector = module 'Inspector'
     planner = module 'Planner' {
-      #planned #pure
+      #pure
     }
-    generation_management = module 'Generation management' {
-      #planned
-    }
-    harness_integration = module 'Harness integration' {
-      #planned
-    }
-    applier = module 'Plan applier' {
-      #planned
-    }
+    generation_management = module 'Generation management'
+    harness_integration = module 'Harness integration'
+    applier = module 'Plan applier'
     migration = module 'v0.4 migrator' {
-      #partial #migration_only
+      #migration_only
     }
 
     desired = store 'desired.json' {
-      #human_owned #current_authority
+      #human_owned #current_authority #portable
+    }
+    locations = store 'locations.json' {
+      #human_owned #current_authority #machine_local
     }
     trust = store 'reviews.json' {
-      #current_authority #mutable
+      #current_authority #mutable #machine_local
     }
     observations = store 'observations.json' {
-      #mutable
+      #mutable #machine_local
     }
     preparations = store 'Review material' {
-      #immutable
+      #immutable #machine_local
     }
     plans = store 'Saved Plans' {
-      #immutable
+      #immutable #machine_local
     }
     journals = store 'Attempt journals' {
-      #mutable
+      #mutable #machine_local
     }
     source_cache = store 'Source cache' {
-      #generated #non_authoritative
+      #generated #non_authoritative #machine_local
     }
     generations = store 'Immutable Generations' {
       #immutable
@@ -97,15 +83,32 @@ model {
     current = path 'current selector' {
       #mutable #commit_point
     }
-    shared_root = path '~/.agents/skills' {
-      #generated
+
+    config_root = path '$XDG_CONFIG_HOME/agent-loadout' {
+      #standard_path
     }
-    claude_root = path '~/.claude/skills' {
-      #generated
+    state_root = path '$XDG_STATE_HOME/agent-loadout' {
+      #standard_path
+    }
+    cache_root = path '$XDG_CACHE_HOME/agent-loadout' {
+      #standard_path
+    }
+    runtime_root = path '$HOME/.agents/agent-loadout' {
+      #standard_path
+    }
+    shared_root = path '$HOME/.agents/skills' {
+      #generated #standard_path
+    }
+    claude_root = path '$HOME/.claude/skills' {
+      #generated #standard_path
     }
     omp_setting = path 'OMP customDirectories setting' {
-      #mutable
+      #mutable #standard_path
     }
+    lock = path 'catalog.lock' {
+      #mutable #standard_path
+    }
+
     migration_receipt = store 'Migration receipt' {
       #immutable #migration_only
     }
@@ -114,9 +117,6 @@ model {
     }
     migration_journal = store 'Migration journal' {
       #mutable #migration_only
-    }
-    lock = path 'catalog.lock' {
-      #mutable
     }
   }
 
@@ -127,11 +127,13 @@ model {
     transactions = store 'Rollback transactions'
   }
 
-  william .calls agent_loadout.cli 'Operates and confirms changes'
-  william .writes agent_loadout.desired 'Owns desired state'
+  operator .calls agent_loadout.cli 'Operates and confirms changes'
+  operator .writes agent_loadout.desired 'Owns portable policy'
+  operator .writes agent_loadout.locations 'Binds Directory Providers on this machine'
 
   agent_loadout.cli .calls agent_loadout.application 'Invokes use cases'
-  agent_loadout.application .calls agent_loadout.configuration 'Loads desired state'
+  agent_loadout.application .calls agent_loadout.configuration 'Loads validated configuration'
+  agent_loadout.application .calls agent_loadout.path_resolution 'Resolves installation paths'
   agent_loadout.application .calls agent_loadout.updates 'Prepares updates'
   agent_loadout.application .calls agent_loadout.reviews 'Records Review decisions'
   agent_loadout.application .calls agent_loadout.source_acquisition 'Reads exact contents'
@@ -142,8 +144,12 @@ model {
   agent_loadout.application .calls agent_loadout.applier 'Applies saved Plans'
 
   agent_loadout.configuration .reads agent_loadout.desired
+  agent_loadout.configuration .reads agent_loadout.locations
   agent_loadout.configuration .references agent_loadout.domain
   agent_loadout.configuration .references agent_loadout.records
+  agent_loadout.path_resolution .reads environment
+  agent_loadout.path_resolution .references agent_loadout.domain
+
   agent_loadout.updates .calls agent_loadout.source_acquisition
   agent_loadout.updates .writes agent_loadout.observations
   agent_loadout.updates .writes agent_loadout.preparations
@@ -153,12 +159,13 @@ model {
   agent_loadout.updates .references agent_loadout.records
   agent_loadout.reviews .references agent_loadout.domain
   agent_loadout.reviews .references agent_loadout.records
-  agent_loadout.source_acquisition .reads sources.owned
-  agent_loadout.source_acquisition .reads sources.git
+  agent_loadout.source_acquisition .reads sources.directories 'Uses resolved Directory roots'
+  agent_loadout.source_acquisition .reads sources.git 'Reads requested immutable objects'
   agent_loadout.source_acquisition .writes agent_loadout.source_cache
   agent_loadout.source_acquisition .references agent_loadout.domain
 
   agent_loadout.application .reads agent_loadout.desired
+  agent_loadout.application .reads agent_loadout.locations
   agent_loadout.application .reads agent_loadout.trust
   agent_loadout.application .reads agent_loadout.observations
   agent_loadout.application .writes agent_loadout.plans
@@ -178,6 +185,20 @@ model {
   agent_loadout.harness_integration .writes agent_loadout.claude_root 'Installs or restores owned link'
   agent_loadout.harness_integration .writes agent_loadout.omp_setting 'Compare-and-sets owned array'
   agent_loadout.applier .references agent_loadout.domain
+
+  agent_loadout.desired .references agent_loadout.config_root
+  agent_loadout.locations .references agent_loadout.config_root
+  agent_loadout.trust .references agent_loadout.state_root
+  agent_loadout.observations .references agent_loadout.state_root
+  agent_loadout.preparations .references agent_loadout.state_root
+  agent_loadout.plans .references agent_loadout.state_root
+  agent_loadout.journals .references agent_loadout.state_root
+  agent_loadout.lock .references agent_loadout.state_root
+  agent_loadout.source_cache .references agent_loadout.cache_root
+  agent_loadout.generations .references agent_loadout.runtime_root
+  agent_loadout.publications .references agent_loadout.runtime_root
+  agent_loadout.trash .references agent_loadout.runtime_root
+  agent_loadout.current .references agent_loadout.runtime_root
 
   agent_loadout.generation_management .calls agent_loadout.source_acquisition
   agent_loadout.generation_management .writes agent_loadout.generations
@@ -213,8 +234,9 @@ model {
   agent_loadout.migration .writes agent_loadout.migration_backup
   agent_loadout.migration .writes agent_loadout.migration_journal
   agent_loadout.migration .writes agent_loadout.desired
+  agent_loadout.migration .writes agent_loadout.locations
   agent_loadout.migration .writes agent_loadout.trust
   agent_loadout.migration .writes agent_loadout.observations
   agent_loadout.migration .reads agent_loadout.migration_backup 'Restores old layout before commit'
-  agent_loadout.migration .references agent_loadout.lock 'Preserves the existing inode'
+  agent_loadout.migration .references agent_loadout.lock 'Preserves catalog.lock path and inode'
 }

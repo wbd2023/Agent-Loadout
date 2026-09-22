@@ -22,8 +22,8 @@ specification {
   tag pure
   tag human_gate
   tag commit_point
-  tag partial
   tag migration_only
-  tag implemented
-  tag planned
+  tag portable
+  tag machine_local
+  tag standard_path
 }

@@ -205,6 +205,29 @@ Recording a question does not select an answer.
   verifies and settles bookkeeping. Normal Publication does not mutate stable discovery roots or the
   owned OMP setting.
 
+### AL-D018: Architecture-first rewrite
+
+- **Status:** accepted
+- **Decision:** The rewrite branch contains no Python implementation until the permanent domain,
+  configuration, ownership, persistence, runtime, and failure/recovery models are complete and
+  reviewed in LikeC4 and prose.
+- **Consequence:** The discarded foundation remains recoverable from Git history but is not retained
+  as scaffolding. The `current` worktree remains the runnable v0.4 reference. Implementation begins
+  as a clean cutover from the accepted architecture rather than incrementally preserving old module
+  or schema shapes.
+
+### AL-D019: Portable policy and machine-local Directory roots
+
+- **Status:** accepted
+- **Decision:** `desired.json` contains portable Provider, Source-kind, Library, and Loadout policy.
+  A separate machine-local `locations.json` maps every configured Directory Provider to one
+  normalized absolute root. Git origins remain in desired policy.
+- **Consequence:** Code never derives Source paths from personal Provider names. Directory Reviews
+  and Generation provenance retain the exact resolved root; moving roots requires provenance
+  approval. XDG placement, generated runtime geometry, shared and Claude discovery roots, the OMP
+  setting, and `catalog.lock` remain standard or versioned integration contracts rather than generic
+  user-configurable paths.
+
 ## Findings
 
 ### AL-001: Recovery does not validate persisted transaction identity
@@ -470,18 +493,17 @@ Recording a question does not select an answer.
 
 ### AL-020: Rewrite lock path abandons the migration lock inode
 
-- **Status:** open
+- **Status:** resolved
 - **Area:** concurrency and migration safety
-- **Locations:** `src/agent_loadout/paths.py`, `LoadoutPaths.lock`; and the v0.4
-  `~/.local/state/agent-loadout/catalog.lock`
-- **Observation:** The partial rewrite names `lifecycle.lock`, while the accepted migration contract
-  requires old and new publishers to coordinate through the existing persistent `catalog.lock`
-  inode.
+- **Former location:** deleted partial foundation `src/agent_loadout/paths.py`, `LoadoutPaths.lock`
+- **Observation:** The discarded foundation named `lifecycle.lock`, while the accepted migration
+  contract requires old and new publishers to coordinate through the existing persistent
+  `~/.local/state/agent-loadout/catalog.lock` inode.
 - **Risk:** If old and replacement CLIs use different lock paths, both can publish concurrently
   during or after migration.
-- **Proposed resolution:** The replacement lifecycle and one-shot migrator must preserve and use the
-  existing `catalog.lock` path and inode. If the partial Python foundation is deleted, carry this
-  invariant into the new implementation rather than preserving its current path helper.
+- **Resolution:** The partial Python implementation was deleted. The target model and rewrite plan
+  preserve `catalog.lock` as a fixed lifecycle invariant for the one-shot migration and permanent
+  replacement. Future implementation must use the existing path and inode.
 
 ## Baseline checks
 
