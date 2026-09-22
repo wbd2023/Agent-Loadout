@@ -169,11 +169,12 @@ model {
   agent_loadout.application .reads agent_loadout.trust
   agent_loadout.application .reads agent_loadout.observations
   agent_loadout.application .writes agent_loadout.plans
-  agent_loadout.application .writes agent_loadout.lock 'Acquires persistent inode'
+  agent_loadout.application .acquires agent_loadout.lock 'Serializes authority and lifecycle writes'
   agent_loadout.inspector .reads agent_loadout.current
   agent_loadout.inspector .reads agent_loadout.publications
   agent_loadout.inspector .reads agent_loadout.generations
   agent_loadout.inspector .reads agent_loadout.journals
+  agent_loadout.inspector .reads agent_loadout.migration_backup 'Retains until explicit migration retirement'
   agent_loadout.planner .references agent_loadout.domain 'Consumes validated values'
   agent_loadout.inspector .references agent_loadout.domain
   agent_loadout.generation_management .references agent_loadout.domain
@@ -210,16 +211,19 @@ model {
   agent_loadout.applier .writes agent_loadout.current 'Sole Publication commit point'
   agent_loadout.applier .writes agent_loadout.trash
 
+  agent_loadout.publications .references agent_loadout.generations 'Selects one immutable generation'
   agent_loadout.publications.wrapper_views .references agent_loadout.generations.shared_view
   agent_loadout.publications.wrapper_views .references agent_loadout.generations.omp_view
   agent_loadout.publications.wrapper_views .references agent_loadout.generations.claude_view
   agent_loadout.generations.shared_view .references agent_loadout.generations.library
   agent_loadout.generations.omp_view .references agent_loadout.generations.library
   agent_loadout.generations.claude_view .references agent_loadout.generations.library
-  agent_loadout.current .selects agent_loadout.publications
-  agent_loadout.shared_root .references agent_loadout.current
-  agent_loadout.claude_root .references agent_loadout.current
-  agent_loadout.omp_setting .references agent_loadout.current
+  agent_loadout.plans .references agent_loadout.generations 'Pins required generations while executable'
+  agent_loadout.journals .references agent_loadout.generations 'Pins generations while unresolved'
+  agent_loadout.current .selects agent_loadout.publications 'Sole durable commit point'
+  agent_loadout.shared_root .references agent_loadout.current 'Resolves current/views/shared'
+  agent_loadout.claude_root .references agent_loadout.current 'Resolves current/views/claude'
+  agent_loadout.omp_setting .references agent_loadout.current 'Contains absolute current/views/omp path'
 
   harnesses.codex .discovers agent_loadout.shared_root
   harnesses.gemini .discovers agent_loadout.shared_root
@@ -238,5 +242,5 @@ model {
   agent_loadout.migration .writes agent_loadout.trust
   agent_loadout.migration .writes agent_loadout.observations
   agent_loadout.migration .reads agent_loadout.migration_backup 'Restores old layout before commit'
-  agent_loadout.migration .references agent_loadout.lock 'Preserves catalog.lock path and inode'
+  agent_loadout.migration .acquires agent_loadout.lock 'Preserves catalog.lock path and inode'
 }

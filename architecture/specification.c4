@@ -12,6 +12,7 @@ specification {
   relationship references
   relationship discovers
   relationship selects
+  relationship acquires
 
   tag human_owned
   tag current_authority
