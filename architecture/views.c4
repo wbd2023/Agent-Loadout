@@ -1,19 +1,33 @@
 views {
-  view application of agent_loadout {
-    title 'Application responsibilities'
-    description 'Ownership and dependencies inside the Agent Loadout application.'
-    include *
+  view application_dependencies of agent_loadout {
+    title 'Application dependencies'
+    description 'Module ownership and dependency direction for maintainers reviewing implementation structure.'
+    include agent_loadout.cli
+    include agent_loadout.application
+    include agent_loadout.domain
+    include agent_loadout.records
+    include agent_loadout.configuration
+    include agent_loadout.updates
+    include agent_loadout.reviews
+    include agent_loadout.source_acquisition
+    include agent_loadout.inspector
+    include agent_loadout.planner
+    include agent_loadout.generation_management
+    include agent_loadout.harness_integration
+    include agent_loadout.applier
   }
 
-  view persistence of agent_loadout {
-    title 'Persistence and generated state'
-    description 'Authoritative records, durable workflow state, and immutable generated state.'
+  view state_authority_and_retention of agent_loadout {
+    title 'State authority and retention'
+    description 'Who owns human intent, current trust, mutable workflow state, immutable history, and disposable output.'
     include william
     include agent_loadout.application
     include agent_loadout.updates
     include agent_loadout.reviews
     include agent_loadout.inspector
     include agent_loadout.planner
+    include agent_loadout.generation_management
+    include agent_loadout.harness_integration
     include agent_loadout.applier
     include agent_loadout.desired
     include agent_loadout.trust
@@ -21,54 +35,170 @@ views {
     include agent_loadout.preparations
     include agent_loadout.plans
     include agent_loadout.journals
+    include agent_loadout.source_cache
     include agent_loadout.generations
     include agent_loadout.publications
-
+    include agent_loadout.current
+    include agent_loadout.trash
+    include agent_loadout.lock
+    include agent_loadout.shared_root
+    include agent_loadout.claude_root
+    include agent_loadout.omp_setting
   }
 
-  dynamic view update_workflow {
-    title 'Prepare and approve a third-party update'
-    description 'From an explicitly requested Git revision to a content-bound approval.'
+  view harness_discovery {
+    title 'Harness discovery and Publication selection'
+    description 'Exact runtime chain from stable Harness roots through current and immutable Publication and Generation state.'
+    include harnesses.codex
+    include harnesses.gemini
+    include harnesses.omp
+    include harnesses.claude
+    include agent_loadout.shared_root
+    include agent_loadout.claude_root
+    include agent_loadout.omp_setting
+    include agent_loadout.current
+    include agent_loadout.publications
+    include agent_loadout.publications.wrapper_views
+    include agent_loadout.generations
+    include agent_loadout.generations.shared_view
+    include agent_loadout.generations.omp_view
+    include agent_loadout.generations.claude_view
+    include agent_loadout.generations.library
+  }
+
+  dynamic view update_and_review {
+    title 'Update preparation and Review'
+    description 'How an explicitly requested Source revision becomes a content-bound approval and proposed desired change.'
     william -> agent_loadout.cli 'Requests exact revision'
     agent_loadout.cli -> agent_loadout.application 'Starts preparation'
-    agent_loadout.application -> agent_loadout.updates 'Prepares update'
-    agent_loadout.updates -> agent_loadout.sources 'Reads exact contents'
-    agent_loadout.sources -> upstreams.git 'Fetches pinned objects'
+    agent_loadout.application -> agent_loadout.updates 'Coordinates update'
+    agent_loadout.updates -> agent_loadout.source_acquisition 'Reads exact contents'
+    agent_loadout.source_acquisition -> sources.git 'Fetches pinned objects'
     agent_loadout.updates -> agent_loadout.observations 'Checks first observation and soak'
     agent_loadout.updates -> agent_loadout.preparations 'Writes complete Review material'
-    william -> agent_loadout.reviews 'Approves exact reviewed content'
-    agent_loadout.reviews -> agent_loadout.trust 'Records approval'
+    william -> agent_loadout.cli 'Approves exact reviewed content'
+    agent_loadout.cli -> agent_loadout.application 'Requests approval'
+    agent_loadout.application -> agent_loadout.configuration 'Reloads current Source policy'
+    agent_loadout.application -> agent_loadout.updates 'Rechecks clock floor and current soak'
+    agent_loadout.updates -> agent_loadout.observations 'Reads current observation state'
+    agent_loadout.application -> agent_loadout.reviews 'Records decision after eligibility'
+    agent_loadout.reviews -> agent_loadout.trust 'Adds approval or revocation'
+    william -> agent_loadout.desired 'Accepts proposed desired change'
   }
 
-  dynamic view publication_workflow {
-    title 'Plan and publish an exact transition'
-    description 'From desired state through exact planning to one committed Publication.'
-    william -> agent_loadout.desired 'Accepts desired state'
+  dynamic view plan_and_commit {
+    title 'Exact planning and Publication commit'
+    description 'How observed state and current authority produce one confirmed Plan and atomic current selection.'
     william -> agent_loadout.cli 'Requests Plan'
-    agent_loadout.cli -> agent_loadout.application 'Plans transition'
-    agent_loadout.application -> agent_loadout.inspector 'Observes current state'
-    agent_loadout.application -> agent_loadout.planner 'Compiles exact Plan'
-    agent_loadout.planner -> agent_loadout.trust 'Requires exact approvals'
-    agent_loadout.planner -> agent_loadout.plans 'Saves deterministic Plan'
-    william -> agent_loadout.cli 'Confirms Plan ID'
-    agent_loadout.application -> agent_loadout.applier 'Applies saved Plan'
-    agent_loadout.applier -> agent_loadout.journals 'Records durable progress'
-    agent_loadout.applier -> agent_loadout.generations 'Installs generation'
-    agent_loadout.applier -> agent_loadout.publications 'Commits Publication'
-    harnesses -> agent_loadout.generations 'Discovers selected Skills'
+    agent_loadout.cli -> agent_loadout.application 'Invokes planning use case'
+    agent_loadout.application -> agent_loadout.inspector 'Observes exact before-state'
+    agent_loadout.application -> agent_loadout.planner 'Passes validated immutable values'
+    agent_loadout.planner -> agent_loadout.application 'Returns semantic Plan'
+    agent_loadout.application -> agent_loadout.plans 'Persists deterministic Plan'
+    william -> agent_loadout.cli 'Confirms exact Plan ID'
+    agent_loadout.application -> agent_loadout.lock 'Acquires persistent lifecycle lock'
+    agent_loadout.application -> agent_loadout.inspector 'Re-observes mutable state under lock'
+    agent_loadout.application -> agent_loadout.planner 'Reconstructs exact semantic Plan'
+    agent_loadout.planner -> agent_loadout.application 'Returns matching Plan'
+    agent_loadout.application -> agent_loadout.reviews 'Rechecks approvals and revocations'
+    agent_loadout.application -> agent_loadout.applier 'Hands off validated Plan'
+    agent_loadout.applier -> agent_loadout.journals 'Records write-ahead progress'
+    agent_loadout.applier -> agent_loadout.generation_management 'Installs verified generation'
+    agent_loadout.applier -> agent_loadout.publications 'Installs immutable wrapper'
+    agent_loadout.applier -> agent_loadout.current 'Atomically commits Publication'
   }
 
-  dynamic view recovery_workflow {
-    title 'Resolve an interrupted attempt'
-    description 'Distinguishes pre-commit restoration, post-commit settlement, and safe Recovery.'
+  dynamic view rollback {
+    title 'Rollback to the immediate predecessor'
+    description 'Rollback is a new exact Plan and Publication selecting a retained authorized generation.'
+    william -> agent_loadout.cli 'Requests Rollback Plan'
+    agent_loadout.application -> agent_loadout.inspector 'Reads current and predecessor'
+    agent_loadout.application -> agent_loadout.planner 'Plans predecessor selection'
+    agent_loadout.planner -> agent_loadout.application 'Returns exact Rollback Plan'
+    agent_loadout.application -> agent_loadout.plans 'Persists Plan'
+    william -> agent_loadout.cli 'Confirms Plan ID'
+    agent_loadout.application -> agent_loadout.applier 'Applies Rollback'
+    agent_loadout.applier -> agent_loadout.current 'Commits new wrapper selecting retained generation'
+  }
+
+  dynamic view recovery_before_commit {
+    title 'Recovery before Publication commit'
+    description 'An uncommitted attempt restores the exact before-state from journal evidence.'
     william -> agent_loadout.cli 'Requests Recovery Plan'
-    agent_loadout.application -> agent_loadout.inspector 'Inspects journaled state'
+    agent_loadout.application -> agent_loadout.inspector 'Inspects journal and runtime'
     agent_loadout.inspector -> agent_loadout.journals 'Reads exact progress'
-    agent_loadout.application -> agent_loadout.planner 'Plans required resolution'
-    agent_loadout.planner -> agent_loadout.trust 'Checks current revocations'
+    agent_loadout.application -> agent_loadout.planner 'Plans exact restoration'
     william -> agent_loadout.cli 'Confirms Recovery Plan'
-    agent_loadout.application -> agent_loadout.applier 'Applies journaled resolution'
-    agent_loadout.applier -> agent_loadout.generations 'Restores, installs safe target, or verifies commit'
-    agent_loadout.applier -> agent_loadout.journals 'Settles interrupted attempt'
+    agent_loadout.application -> agent_loadout.applier 'Applies restoration'
+    agent_loadout.applier -> agent_loadout.journals 'Marks source attempt resolved'
+  }
+
+  dynamic view recovery_after_commit {
+    title 'Recovery after Publication commit'
+    description 'A durable current selection is committed; Recovery verifies and settles without restoring its predecessor.'
+    agent_loadout.application -> agent_loadout.inspector 'Inspects journal and current'
+    agent_loadout.inspector -> agent_loadout.current 'Verifies selected wrapper'
+    agent_loadout.inspector -> agent_loadout.generations 'Verifies selected generation'
+    agent_loadout.application -> agent_loadout.applier 'Settles committed attempt'
+    agent_loadout.applier -> agent_loadout.journals 'Acknowledges committed outcome'
+  }
+
+  dynamic view recovery_revoked_predecessor {
+    title 'Safe Recovery with a revoked predecessor'
+    description 'A newly revoked before-state requires a separately shown and confirmed safe target.'
+    william -> agent_loadout.cli 'Requests Recovery excluding revoked content'
+    agent_loadout.application -> agent_loadout.inspector 'Reads interrupted state'
+    agent_loadout.application -> agent_loadout.planner 'Builds predecessor minus revoked Skills'
+    agent_loadout.planner -> agent_loadout.application 'Returns exact safe Recovery Plan'
+    william -> agent_loadout.cli 'Confirms safe Plan ID'
+    agent_loadout.application -> agent_loadout.applier 'Installs safe generation and Publication'
+    agent_loadout.applier -> agent_loadout.current 'Commits safe Recovery'
+    agent_loadout.applier -> agent_loadout.journals 'Resolves source attempt'
+  }
+
+  view implementation_status of agent_loadout {
+    title 'Rewrite implementation status'
+    description 'Temporary view distinguishing implemented, partial, and planned responsibilities.'
+    group 'Implemented foundation' {
+      include agent_loadout.domain
+      include agent_loadout.records
+      include agent_loadout.configuration
+    }
+    group 'Partial foundation' {
+      include agent_loadout.cli
+      include agent_loadout.application
+      include agent_loadout.updates
+      include agent_loadout.reviews
+      include agent_loadout.migration
+    }
+    group 'Planned rewrite' {
+      include agent_loadout.source_acquisition
+      include agent_loadout.inspector
+      include agent_loadout.planner
+      include agent_loadout.generation_management
+      include agent_loadout.harness_integration
+      include agent_loadout.applier
+    }
+  }
+
+  dynamic view migration_cutover {
+    title 'Temporary v0.4 cutover'
+    description 'One-shot migration journals old-layout recovery, preserves the existing lock inode, and creates current last.'
+    william -> agent_loadout.cli 'Confirms migration Plan'
+    agent_loadout.migration -> agent_loadout.lock 'Acquires existing inode'
+    agent_loadout.migration -> agent_loadout.migration_journal 'Journals every mutation'
+    agent_loadout.migration -> legacy.catalog 'Reads deployed subjects'
+    agent_loadout.migration -> legacy.runtime 'Reads old generated state'
+    agent_loadout.migration -> legacy.transactions 'Reads rollback evidence'
+    agent_loadout.migration -> agent_loadout.migration_backup 'Preserves old roots and OMP value'
+    agent_loadout.migration -> agent_loadout.migration_receipt 'Records exact migration inputs'
+    agent_loadout.migration -> agent_loadout.desired 'Writes converted intent'
+    agent_loadout.migration -> agent_loadout.trust 'Imports exact baseline approvals'
+    agent_loadout.migration -> agent_loadout.observations 'Initializes empty observation state'
+    agent_loadout.application -> agent_loadout.generation_management 'Builds first generation'
+    agent_loadout.application -> agent_loadout.harness_integration 'Installs stable roots and OMP setting'
+    agent_loadout.applier -> agent_loadout.publications 'Installs first wrapper'
+    agent_loadout.applier -> agent_loadout.current 'Creates current last and commits migration'
+    agent_loadout.migration -> agent_loadout.migration_journal 'Settles committed cutover'
   }
 }

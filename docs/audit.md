@@ -468,6 +468,21 @@ Recording a question does not select an answer.
   build each Harness view against one explicit generation, so publishing a new generation cannot
   retarget an old view.
 
+### AL-020: Rewrite lock path abandons the migration lock inode
+
+- **Status:** open
+- **Area:** concurrency and migration safety
+- **Locations:** `src/agent_loadout/paths.py`, `LoadoutPaths.lock`; and the v0.4
+  `~/.local/state/agent-loadout/catalog.lock`
+- **Observation:** The partial rewrite names `lifecycle.lock`, while the accepted migration contract
+  requires old and new publishers to coordinate through the existing persistent `catalog.lock`
+  inode.
+- **Risk:** If old and replacement CLIs use different lock paths, both can publish concurrently
+  during or after migration.
+- **Proposed resolution:** The replacement lifecycle and one-shot migrator must preserve and use the
+  existing `catalog.lock` path and inode. If the partial Python foundation is deleted, carry this
+  invariant into the new implementation rather than preserving its current path helper.
+
 ## Baseline checks
 
 ### AL-CHECK-001: Repository formatting

@@ -1,6 +1,29 @@
 specification {
   element actor
   element system
-  element component
-  element storage
+  element external
+  element module
+  element store
+  element path
+
+  relationship calls
+  relationship reads
+  relationship writes
+  relationship references
+  relationship discovers
+  relationship selects
+
+  tag human_owned
+  tag current_authority
+  tag immutable
+  tag mutable
+  tag generated
+  tag non_authoritative
+  tag pure
+  tag human_gate
+  tag commit_point
+  tag partial
+  tag migration_only
+  tag implemented
+  tag planned
 }
