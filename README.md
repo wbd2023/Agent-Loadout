@@ -1,6 +1,7 @@
 # Agent Loadout
 
-Agent Loadout will maintain a trusted Library of reviewed agent Skills and one cross-Harness Loadout.
+Agent Loadout will maintain a trusted Library of reviewed agent Skills and one cross-Harness
+Loadout.
 See the [domain glossary](CONTEXT.md) for the project-specific language.
 
 ## Rewrite status
@@ -21,19 +22,21 @@ Authoritative design artifacts:
 
 ## Architecture model
 
-The hand-authored LikeC4 model under [`architecture/`](architecture/) is the authoritative source for
-architecture relationships and generated views. It does not replace domain language, decision
+The hand-authored LikeC4 model under [`architecture/`](architecture/) is the authoritative source
+for architecture relationships and generated views. It does not replace domain language, decision
 rationale, prose invariants, or future executable verification.
 
-Install the pinned toolchain and validate the model:
+From the root of this `rewrite` worktree, with Node >=22.22.3 and Corepack available, install
+the pinned toolchain and validate the architecture model and Markdown:
 
 ```sh
-npm install
-npm run architecture:check
+corepack pnpm install --frozen-lockfile &&
+corepack pnpm run architecture:check &&
+corepack pnpm run lint:md
 ```
 
-Use `npm run architecture:dev` for local interactive preview. Static-site output from
-`npm run architecture:build` is generated under `.likec4-dist/` and is not committed.
+Use `corepack pnpm run architecture:dev` for local interactive preview. Static-site output from
+`corepack pnpm run architecture:build` is generated under `.likec4-dist/` and is not committed.
 
 ## Worktrees
 

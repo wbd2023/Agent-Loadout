@@ -14,9 +14,9 @@ choice rather than a directory-convention requirement.
 - **XDG separates user data, configuration, state, cache, and session runtime files.** Defaults are
   `~/.local/share` (`XDG_DATA_HOME`), `~/.config` (`XDG_CONFIG_HOME`),
   `~/.local/state` (`XDG_STATE_HOME`), and `~/.cache` (`XDG_CACHE_HOME`). State is data retained
-  across application restarts but not important or portable enough to be user data; the specification
-  explicitly gives logs, history, and restartable application state as examples. Cache data is
-  explicitly non-essential. [XDG Base Directory Specification, §§2–3](https://specifications.freedesktop.org/basedir/latest/#variables)
+  across application restarts but not important or portable enough to be user data; the
+  specification explicitly gives logs, history, and restartable application state as examples.
+  Cache data is explicitly non-essential. [XDG Base Directory Specification, §§2–3][xdg]
 - **Session runtime is a separate, short-lived category.** `XDG_RUNTIME_DIR` is for non-essential
   runtime objects such as sockets and named pipes; it is user-private, is tied to login lifetime,
   and its files must not survive reboot or a full logout/login cycle. [XDG Base Directory
@@ -34,7 +34,8 @@ choice rather than a directory-convention requirement.
   [pipx environment variables](https://pipx.pypa.io/latest/reference/environment-variables.html)
 - **Agent Skills defines skill shape, not a canonical source-repository location.** A skill is a
   directory containing `SKILL.md`; its frontmatter name must match the parent directory name.
-  [Agent Skills specification: directory structure and name field](https://agentskills.io/specification)
+  [Agent Skills specification: directory structure and name
+  field](https://agentskills.io/specification)
   The official implementation guide recommends user-level `~/.agents/skills/` as the cross-client
   discovery convention and illustrates direct child skill directories there. It also says the
   specification itself does not mandate discovery paths. [Agent Skills: discovery
@@ -47,11 +48,11 @@ choice rather than a directory-convention requirement.
   installed and discovered locations, not the authoritative checkout.
 - **Installed CLI executable:** A package-managed environment with a command exposed on `PATH`. The
   installation is an executable deployment of a release, not the source checkout from which the
-  release was authored. [PyPA](https://packaging.python.org/en/latest/guides/installing-stand-alone-command-line-tools/)
+  release was authored. [PyPA][pypa]
 - **User configuration:** `$XDG_CONFIG_HOME/<tool>`, normally `~/.config/<tool>`. XDG reserves this
   category for user-specific configuration.
-- **Mutable persistent state:** `$XDG_STATE_HOME/<tool>`, normally `~/.local/state/<tool>`. XDG gives
-  logs, histories, and restartable state as examples.
+- **Mutable persistent state:** `$XDG_STATE_HOME/<tool>`, normally `~/.local/state/<tool>`.
+  XDG gives logs, histories, and restartable state as examples.
 - **Cache and disposable checkouts:** `$XDG_CACHE_HOME/<tool>`. This includes fetched indexes,
   downloaded artifacts, and clones that may be deleted and re-fetched without loss. A checkout that
   is the authoring source of truth is not a cache.
@@ -65,11 +66,11 @@ choice rather than a directory-convention requirement.
 
 ## Is `~/.agents` a reasonable home for authored material?
 
-Yes—for the **active, user-level skill catalog**. The Agent Skills implementation guidance explicitly
-names `~/.agents/skills/` as a cross-client user scope and expects each discovered skill to be a
-subdirectory containing `SKILL.md`. Thus the interoperable runtime shape is
+Yes - for the **active, user-level skill catalog**. The Agent Skills implementation guidance
+explicitly names `~/.agents/skills/` as a cross-client user scope and expects each discovered skill
+to be a subdirectory containing `SKILL.md`. Thus the interoperable runtime shape is
 `~/.agents/skills/<skill-name>/SKILL.md`, with each skill's scripts, references, and assets below
-that skill directory. [Agent Skills discovery](https://agentskills.io/client-implementation/adding-skills-support#where-to-scan)
+that skill directory. [Agent Skills discovery][discovery]
 [Agent Skills specification](https://agentskills.io/specification)
 
 That conclusion does **not** make `~/.agents` the sole canonical authoring repository. A source
@@ -106,3 +107,7 @@ cited specification requires either a monorepo or multiple repositories.
 5. Keep backups outside cache and runtime, with retention separate from the active catalog or CLI
    installation. A repository boundary should reflect independent ownership or release lifecycle,
    not these filesystem categories.
+
+[xdg]: https://specifications.freedesktop.org/basedir/latest/#variables
+[pypa]: https://packaging.python.org/en/latest/guides/installing-stand-alone-command-line-tools/
+[discovery]: https://agentskills.io/client-implementation/adding-skills-support#where-to-scan

@@ -93,18 +93,18 @@ Recording a question does not select an answer.
 
 - **Status:** accepted
 - **Decision:** Agent Loadout must guide preparation of third-party Skill updates from an explicitly
-  requested immutable revision. It must show the complete content and mode changes, identify affected
-  Skills, renames, and collisions, and bind the resulting human Review to exact content. Review never
-  publishes; planning and Publication remain separate explicit operations.
+  requested immutable revision. It must show the complete content and mode changes, identify
+  affected Skills, renames, and collisions, and bind the resulting human Review to exact content.
+  Review never publishes; planning and Publication remain separate explicit operations.
 - **Consequence:** Agent Loadout owns a safe preparation workflow but does not automatically choose,
   approve, schedule, or publish upstream changes.
 
 ### AL-D008: Update soak policy
 
 - **Status:** accepted
-- **Decision:** Third-party revisions must satisfy a configurable minimum wait measured from when the
-  exact revision is first observed by Agent Loadout. Git-authored timestamps do not satisfy the wait,
-  and soaking never replaces human Review.
+- **Decision:** Third-party revisions must satisfy a configurable minimum wait measured from
+  when the exact revision is first observed by Agent Loadout. Git-authored timestamps do not
+  satisfy the wait, and soaking never replaces human Review.
 - **Consequence:** First-observed state must persist across retries. A revision may be inspected
   immediately but cannot complete Review preparation until its configured wait has elapsed.
 
@@ -113,8 +113,8 @@ Recording a question does not select an answer.
 - **Status:** accepted
 - **Decision:** One Loadout describes the complete cross-Harness selection policy, including shared
   and Harness-specific exposure of Skills from the Library.
-- **Consequence:** Publication plans and applies the Library and the one Loadout together; individual
-  Harness selections are parts of that Loadout, not independent Loadouts.
+- **Consequence:** Publication plans and applies the Library and the one Loadout together;
+  individual Harness selections are parts of that Loadout, not independent Loadouts.
 
 ### AL-D010: Archived trust and revocation
 
@@ -134,8 +134,8 @@ Recording a question does not select an answer.
 - **Status:** accepted
 - **Decision:** One explicit migration confirmation approves the exact v0.4.0 Skill hashes as the
   starting Review baseline. Imported records identify baseline commit `b8cc66b`, original source
-  commit `08f9bd0`, tree-hash version, exact hash, and baseline-import method; they do not claim that
-  a historical file-by-file Review occurred.
+  commit `08f9bd0`, tree-hash version, exact hash, and baseline-import method; they do not
+  claim that a historical file-by-file Review occurred.
 - **Consequence:** The import is a one-time migration path. Every future changed hash and every new
   third-party Skill must use the normal assisted Review workflow.
 
@@ -144,16 +144,17 @@ Recording a question does not select an answer.
 - **Status:** accepted
 - **Decision:** Every member name in new Agent Loadout JSON documents uses `snake_case`. Domain
   identifiers such as Provider and Skill names remain kebab-case.
-- **Consequence:** JSON documents, schemas, Python fields, validation paths, and documentation use the
-  same spelling. Existing v0.4.0 camelCase documents are migrated rather than preserved.
+- **Consequence:** JSON documents, schemas, Python fields, validation paths, and
+  documentation use the same spelling. Existing v0.4.0 camelCase documents are migrated
+  rather than preserved.
 
 ### AL-D013: Review authority
 
 - **Status:** accepted
 - **Decision:** Review authority contains immutable exact approval facts and sticky exact-tree
   revocations only. Rejections remain in preparation history. Plans bind only the approvals required
-  by their target Library and recheck relevant revocations rather than binding a whole-file authority
-  identity.
+  by their target Library and recheck relevant revocations rather than binding a whole-file
+  authority identity.
 - **Consequence:** Manual desired selections without matching approval cannot publish, unrelated
   Review activity does not stale Plans, and no event replay, stored sequence, or last-write-wins
   machinery is required.
@@ -165,10 +166,10 @@ Recording a question does not select an answer.
   origin and commit, preserves it across retries and cache replacement, starts a new soak for a real
   origin change, and enforces current per-Source soak policy before Review approval. A persisted
   nondecreasing clock floor makes backward local-clock movement fail closed.
-- **Consequence:** Observation state affects preparation and approval of new third-party content, not
-  already approved generations or saved Plans. Missing state after bootstrap restarts affected soak
-  periods rather than fabricating age. The design remains provisional until clock, retry, and policy
-  boundary tests demonstrate that its implementation stays proportionate.
+- **Consequence:** Observation state affects preparation and approval of new third-party content,
+  not already approved generations or saved Plans. Missing state after bootstrap restarts
+  affected soak periods rather than fabricating age. The design remains provisional until clock,
+  retry, and policy boundary tests demonstrate that its implementation stays proportionate.
 
 ### AL-D015: Exact saved Plan contract
 
@@ -305,9 +306,9 @@ Recording a question does not select an answer.
   catalog, and OMP configuration state before creating a transaction.
 - **Risk:** A clean machine cannot create its first Loadout through the supported CLI. Manual
   construction of generated state would bypass the tool's ownership and safety model.
-- **Proposed resolution:** Model clean absence as an explicit initialization preimage. Refuse partial
-  or unmanaged state, stage and verify the complete first Loadout, and create a completed
-  transaction with no Rollback predecessor.
+- **Proposed resolution:** Model clean absence as an explicit initialization preimage. Refuse
+  partial or unmanaged state, stage and verify the complete first Loadout, and create a
+  completed transaction with no Rollback predecessor.
 
 ### AL-007: Recovery treats the complete OMP configuration as owned state
 
@@ -315,8 +316,9 @@ Recording a question does not select an answer.
 - **Area:** correctness and external configuration ownership
 - **Locations:** `src/agent_loadout/runtime.py`, `LiveSnapshot` and `OmpConfig`;
   `src/agent_loadout/transactions.py`, `backup_live_state` and `restore_preimage`
-- **Observation:** Transactions hash and back up the complete OMP configuration file, and restoration
-  atomically replaces that file, although Agent Loadout owns only `skills.customDirectories`.
+- **Observation:** Transactions hash and back up the complete OMP configuration file, and
+  restoration atomically replaces that file, although Agent Loadout owns only
+  `skills.customDirectories`.
 - **Risk:** Unrelated OMP configuration changes can block lifecycle operations, and complete-file
   restoration can overwrite configuration outside Agent Loadout's ownership.
 - **Proposed resolution:** Snapshot, compare, back up, and restore only the owned
@@ -370,8 +372,8 @@ Recording a question does not select an answer.
 
 - **Status:** open
 - **Area:** domain model and interface design
-- **Locations:** `src/agent_loadout/model.py`, `Catalog` and `Activation`; catalog schema, CLI output,
-  `README.md`, and architecture documentation
+- **Locations:** `src/agent_loadout/model.py`, `Catalog` and `Activation`; catalog schema,
+  CLI output, `README.md`, and architecture documentation
 - **Observation:** `Catalog` combines reviewed Skill inventory with Harness selections, while
   `catalog` also names a desired document and generated discovery roots.
 - **Risk:** Library membership, Loadout selection, persisted representation, and runtime discovery
@@ -386,20 +388,22 @@ Recording a question does not select an answer.
 - **Locations:** `src/agent_loadout/model.py`, `OwnedProvider` and `GitProvider`; and
   `src/agent_loadout/sources.py`, `SkillSources`
 - **Observation:** `Provider` is the supplying party in the glossary, but `GitProvider` owns
-  repository, revision, and checkout fields, while every owned Provider maps to one hard-coded Source
-  root.
+  repository, revision, and checkout fields, while every owned Provider maps to one
+  hard-coded Source root.
 - **Risk:** Attribution, retrieval mechanism, revision selection, and cache placement cannot vary
   independently or be reasoned about using their domain meanings.
 - **Decision:** Desired schema version 1 supports exactly one Source per Provider and keys `sources`
-  directly by Provider ID, with no separate Provider object, Source ID, or duplicated Provider field.
-  Library selections name Provider; Reviews and generations retain complete resolved provenance.
-  Multiple scoped Sources remain a documented future schema migration if a concrete need appears.
+  directly by Provider ID, with no separate Provider object, Source ID, or duplicated Provider
+  field. Library selections name Provider; Reviews and generations retain complete resolved
+  provenance. Multiple scoped Sources remain a documented future schema migration if a concrete
+  need appears.
 
 ### AL-013: Review status combines unrelated concerns
 
 - **Status:** open
 - **Area:** domain model and trust semantics
-- **Locations:** `src/agent_loadout/model.py`, `ReviewStatus` and `SkillReview`; and the evidence schema
+- **Locations:** `src/agent_loadout/model.py`, `ReviewStatus` and `SkillReview`; and
+  the evidence schema
 - **Observation:** `owned-reviewed`, `upstream-exact`, and `archived-incompatible` mix human Review,
   provenance equality, ownership, compatibility, and retirement into one enum.
 - **Risk:** Matching an upstream hash can be mistaken for human approval, while archival or
@@ -430,8 +434,9 @@ Recording a question does not select an answer.
   describes both Harness-specific selection keys and generated link directories.
 - **Risk:** Selection, discoverability, lifecycle state, and filesystem integration appear to be one
   mechanism.
-- **Proposed resolution:** Use Loadout for selection, derive exposure from membership, name Harnesses
-  directly in configuration, and reserve concrete discovery-root language for generated files.
+- **Proposed resolution:** Use Loadout for selection, derive exposure from membership,
+  name Harnesses directly in configuration, and reserve concrete discovery-root language for
+  generated files.
 
 ### AL-016: Publication confirmation identifies only the target
 
@@ -439,9 +444,9 @@ Recording a question does not select an answer.
 - **Area:** correctness and operator approval
 - **Locations:** `src/agent_loadout/model.py`, `publication_id`; `src/agent_loadout/planner.py`,
   `PublicationPlan`; and `src/agent_loadout/manager.py`, `LoadoutManager.apply`
-- **Observation:** The confirmed identifier hashes desired documents and format versions but excludes
-  the observed starting state and complete Plan. Apply does not consume the Plan previously shown to
-  the user.
+- **Observation:** The confirmed identifier hashes desired documents and format versions but
+  excludes the observed starting state and complete Plan. Apply does not consume the Plan
+  previously shown to the user.
 - **Risk:** Live state can change after planning and cause a different transition while the same
   target identifier remains accepted, contradicting AL-D001.
 - **Proposed resolution:** Bind confirmation to the observed starting fingerprint and complete
@@ -451,8 +456,8 @@ Recording a question does not select an answer.
 
 - **Status:** open
 - **Area:** domain model and maintainability
-- **Locations:** `src/agent_loadout/model.py`, `Evidence`; evidence schema; desired and live evidence
-  documents
+- **Locations:** `src/agent_loadout/model.py`, `Evidence`; evidence schema; desired and
+  live evidence documents
 - **Observation:** `Evidence` contains Provider definitions, Source configuration, Review records,
   former names, archive reasons, and collision alternatives.
 - **Risk:** Unrelated facts share one vague aggregate and lifecycle, making it unclear what proves
@@ -481,9 +486,9 @@ Recording a question does not select an answer.
 - **Area:** correctness and failure safety
 - **Locations:** `src/agent_loadout/staging.py`, `_build_links` and `PUBLICATION_ORDER`;
   `src/agent_loadout/transactions.py`, publication-prefix validation
-- **Observation:** Staged Harness links target the mutable live Library path, and Publication replaces
-  that path before replacing the existing Harness views. Existing links therefore resolve through
-  the newly published files while retaining their old membership and Provider paths.
+- **Observation:** Staged Harness links target the mutable live Library path, and Publication
+  replaces that path before replacing the existing Harness views. Existing links therefore
+  resolve through the newly published files while retaining their old membership and Provider paths.
 - **Risk:** A permitted partial Publication can expose new bytes before its view and documents are
   published, or leave old links dangling when a Skill is removed or changes Provider. Per-target
   atomic replacement does not make the accepted prefix semantically safe.
@@ -532,8 +537,9 @@ Recording a question does not select an answer.
 - **Evidence:** In an isolated OMP 18.2.0 configuration, `omp config set
   skills.customDirectories` changed only that setting, and `omp config reset
   skills.customDirectories` preserved an unrelated `theme.dark` value.
-- **Caveat:** Reset produced an explicit empty array rather than removing the YAML key. The setting's
-  semantic value is restored, but exact key absence is not available through the tested CLI.
+- **Caveat:** Reset produced an explicit empty array rather than removing the YAML key.
+  The setting's semantic value is restored, but exact key absence is not available through
+  the tested CLI.
 
 ### AL-CHECK-004: Final Publication-wrapper discovery
 
@@ -557,6 +563,6 @@ Recording a question does not select an answer.
   uncommitted; after atomic selector replacement and parent-directory synchronization, `current`
   selected the new wrapper while the old generation View remained intact. Five hundred concurrent
   selector replacements exposed only complete old or new link targets and no missing target.
-- **Limit:** User-space execution validates rename visibility and explicit directory synchronization,
-  not survival of an actual kernel or power loss. Implementation still requires failure injection
-  around every durable operation and platform-specific filesystem acceptance.
+- **Limit:** User-space execution validates rename visibility and explicit directory
+  synchronization, not survival of an actual kernel or power loss. Implementation still requires
+  failure injection around every durable operation and platform-specific filesystem acceptance.

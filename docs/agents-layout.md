@@ -30,7 +30,8 @@ Loadout code, caches, locks, and rollback transactions live elsewhere.
 
 Publication identity uses output-layout version 2 and tree-hash version 2. Use
 `agent-loadout recover` for supported failed or interrupted transactions rather than manually
-manipulating published files; unknown transaction formats are rejected without editing their records.
+manipulating published files; unknown transaction formats are rejected without editing their
+records.
 Claude 2.1.259 was observed discovering its root symlink at startup; restart after a topology
 replacement is safest. No watcher retarget behavior is promised.
 

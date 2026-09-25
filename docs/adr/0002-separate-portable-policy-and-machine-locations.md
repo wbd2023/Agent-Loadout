@@ -49,10 +49,10 @@ Tool placement derives from HOME/XDG. Shared, Claude, and OMP integration follow
 native contracts. The runtime geometry and `catalog.lock` path are versioned invariants rather than
 user-selected paths.
 
-Directory approvals and Generation provenance retain the exact resolved `{root, path, tree}` subject.
-Moving a root requires inspection and a new provenance approval, but unchanged bytes produce an empty
-content diff and require no pretend second content review. Rollback and Recovery of retained
-Generations do not require the current Source root.
+Directory approvals and Generation provenance retain the exact resolved `{root, path, tree}`
+subject. Moving a root requires inspection and a new provenance approval, but unchanged bytes
+produce an empty content diff and require no pretend second content review. Rollback and Recovery
+of retained Generations do not require the current Source root.
 
 ## Consequences
 

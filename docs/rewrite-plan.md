@@ -14,9 +14,9 @@ complete and reviewed. The explicit migration inputs at the end block real-home 
 
 ## Goal
 
-Agent Loadout maintains one trusted Library of reviewed Skills and one cross-Harness Loadout. It must
-prepare third-party updates for human Review, plan exact state transitions, publish complete coherent
-state, and recover safely without allowing Rollback to resurrect revoked trust.
+Agent Loadout maintains one trusted Library of reviewed Skills and one cross-Harness Loadout. It
+must prepare third-party updates for human Review, plan exact state transitions, publish complete
+coherent state, and recover safely without allowing Rollback to resurrect revoked trust.
 
 The final architecture must be smaller conceptually than the current six-target transaction system:
 
@@ -85,8 +85,8 @@ $XDG_CONFIG_HOME/agent-loadout/locations.json
 ```
 
 Unknown fields, duplicate JSON keys, non-finite numbers, invalid names, and unsupported versions are
-errors. The parser, not a permissive JSON Schema interpreter, is authoritative. Packaged schemas must
-match parser behavior and are tested as contract fixtures.
+errors. The parser, not a permissive JSON Schema interpreter, is authoritative. Packaged schemas
+must match parser behavior and are tested as contract fixtures.
 
 #### Providers and Sources
 
@@ -160,15 +160,15 @@ Source and location invariants are:
 
 ##### Git Source relocation
 
-Changing a normalized Git origin is a real provenance change, not a cosmetic edit. Existing approvals
-and retained generations continue to describe and trust their original origin; they are never
-reinterpreted through the changed desired Source.
+Changing a normalized Git origin is a real provenance change, not a cosmetic edit. Existing
+approvals and retained generations continue to describe and trust their original origin; they are
+never reinterpreted through the changed desired Source.
 
 The new origin must independently provide the requested exact commit. Assisted preparation records
 the old and new origins, revision, path, and tree identity. Even when the commit and Skill tree are
-unchanged, a focused provenance-only Review must explicitly approve the new subject before a Plan may
-adopt it. The content and mode diff is empty in that case, so unchanged bytes do not require a
-pretend second content review.
+unchanged, a focused provenance-only Review must explicitly approve the new subject before a
+Plan may adopt it. The content and mode diff is empty in that case, so unchanged bytes do not
+require a pretend second content review.
 
 First-observed state is keyed by normalized origin and exact commit. A real origin change starts a
 new observation and soak period. A syntactic URL spelling normalized to the same origin, or an
@@ -199,8 +199,8 @@ preparation reports an empty content diff and requires a focused provenance-only
 exact `{root, path, tree}` subject. There is no Git soak.
 
 Old approvals and generations retain their original roots and remain historical truth. Planning
-stales any unexecuted Plan that depends on the changed root. Rollback and Recovery of intact retained
-generations do not require the current Directory root or Source availability.
+stales any unexecuted Plan that depends on the changed root. Rollback and Recovery of intact
+retained generations do not require the current Directory root or Source availability.
 
 ##### Deferred scoped Sources
 
@@ -333,8 +333,8 @@ An approval binds:
 - UTC recorded time
 
 Portable desired policy does not make trust portable. A Directory approval is bound to the resolved
-machine root. Moving or recreating that Source on another machine requires exact inspection and a new
-approval, even when the tree is unchanged; the resulting Review may be provenance-only.
+machine root. Moving or recreating that Source on another machine requires exact inspection and
+a new approval, even when the tree is unchanged; the resulting Review may be provenance-only.
 
 A revocation binds:
 
@@ -342,9 +342,9 @@ A revocation binds:
 - required reason
 - UTC recorded time
 
-Approval and revocation IDs are canonical hashes derived from their records and are not duplicated as
-stored fields. Records are immutable, duplicates are rejected, array order is explanatory rather than
-authorization precedence, and approval after revocation does not restore trust.
+Approval and revocation IDs are canonical hashes derived from their records and are not duplicated
+as stored fields. Records are immutable, duplicates are rejected, array order is explanatory
+rather than authorization precedence, and approval after revocation does not restore trust.
 
 Source equality is necessary evidence, not approval. A revocation is sticky for the versioned tree
 hash regardless of Provider, name, or Source and cannot be undone by a supported command. Rejection
@@ -354,9 +354,9 @@ Saved Plans bind the exact derived approval IDs required by their finite target 
 requires those approvals to remain present and every target tree to remain absent from current
 revocations. Unrelated approval, rejection, or revocation activity does not stale the Plan.
 
-The tool atomically replaces and synchronizes the complete file while holding the lifecycle lock, but
-supported operations only add facts. Baseline import appends its complete confirmed approval set in
-one all-or-none write.
+The tool atomically replaces and synchronizes the complete file while holding the lifecycle lock,
+but supported operations only add facts. Baseline import appends its complete confirmed approval
+set in one all-or-none write.
 
 Archived Skills remain approved. Rejected and revoked content is outside the current Library, though
 its Source, approval, preparation material, or unreachable historical generation may remain.
@@ -398,10 +398,10 @@ approval requires the current time minus `first_observed_at` to satisfy the curr
 policy affects pending content but never re-soaks a completed exact approval. Plans bind approvals,
 not observation records, time, or soak policy.
 
-`clock_floor` is the greatest local wall-clock value durably recorded by this document. A clock below
-that floor fails closed before observing or approving new third-party content; successful writes
-advance but never reduce it. This detects backward clock movement but cannot prove that a forward
-clock jump is genuine, which is an explicit local-time limitation.
+`clock_floor` is the greatest local wall-clock value durably recorded by this document. A clock
+below that floor fails closed before observing or approving new third-party content; successful
+writes advance but never reduce it. This detects backward clock movement but cannot prove that a
+forward clock jump is genuine, which is an explicit local-time limitation.
 
 Missing or corrupt observation state after bootstrap blocks new third-party preparation and approval
 but does not block verification, Rollback, or Recovery of already approved generations. Repair
@@ -431,8 +431,8 @@ Every preparation records:
 - one hash binding all Review material
 
 A Git preparation additionally records the explicitly requested full commit ID, first-observation
-record, and current soak interval. A Directory preparation records the exact resolved root and has no
-Git revision, observation, or soak requirement.
+record, and current soak interval. A Directory preparation records the exact resolved root and
+has no Git revision, observation, or soak requirement.
 
 Preparation does not edit human configuration, approve content, create a Plan, or publish. Git
 approval is unavailable until the current configured wait has elapsed; Directory approval has no
@@ -487,15 +487,16 @@ Plans do not persist a second change model or a low-level operation program. CLI
 the immutable before and target descriptors. Apply derives fixed operations according to the bound
 lifecycle-semantics version. This keeps the semantic transition as the only approval authority.
 
-`apply` requires both `--plan <id>` and `--confirm <same-id>`. Under the lifecycle lock it reloads the
-saved record, verifies its ID, reloads authoritative state, reconstructs the same semantic Plan body,
-and requires exact equality before mutation. It also rechecks every required approval and relevant
-tree revocation. A semantic no-op creates neither a Plan, attempt, Publication, nor journal.
+`apply` requires both `--plan <id>` and `--confirm <same-id>`. Under the lifecycle lock it reloads
+the saved record, verifies its ID, reloads authoritative state, reconstructs the same semantic Plan
+body, and requires exact equality before mutation. It also rechecks every required approval and
+relevant tree revocation. A semantic no-op creates neither a Plan, attempt, Publication, nor
+journal.
 
 Execution creates a unique attempt ID after the locked checks pass. The journal stores the derived
-operation program and write-ahead progress for that attempt. Recovery binds the exact source journal,
-its bound Plan, and observed progress. Retrying the same Plan after safe restoration creates a new
-attempt and journal rather than reusing execution identity.
+operation program and write-ahead progress for that attempt. Recovery binds the exact source
+journal, its bound Plan, and observed progress. Retrying the same Plan after safe restoration
+creates a new attempt and journal rather than reusing execution identity.
 
 ## Observed state
 
@@ -526,25 +527,26 @@ Agent Loadout does not expose a generic installation-path framework.
 Configurable machine input is limited to Directory Provider roots in `locations.json`. Tool and
 consumer paths derive from established environment or integration contracts:
 
-| Path or value                         | Owner                                                      |
-| ------------------------------------- | ---------------------------------------------------------- |
-| `$XDG_CONFIG_HOME/agent-loadout`      | standard-derived human configuration                       |
-| `$XDG_STATE_HOME/agent-loadout`       | standard-derived private authority and lifecycle state     |
-| `$XDG_CACHE_HOME/agent-loadout`       | standard-derived disposable Source cache                   |
-| `$HOME/.agents/agent-loadout`         | versioned Agent Loadout runtime geometry                   |
-| `$HOME/.agents/skills`                | supported shared Agent Skills discovery root               |
-| `$HOME/.claude/skills`                | supported personal Claude discovery root                   |
-| OMP `skills.customDirectories`        | one setting owned through OMP's native CLI                 |
-| `catalog.lock`                        | persistent inode in the resolved state root                |
+| Path or value                    | Owner                                                  |
+| -------------------------------- | ------------------------------------------------------ |
+| `$XDG_CONFIG_HOME/agent-loadout` | standard-derived human configuration                   |
+| `$XDG_STATE_HOME/agent-loadout`  | standard-derived private authority and lifecycle state |
+| `$XDG_CACHE_HOME/agent-loadout`  | standard-derived disposable Source cache               |
+| `$HOME/.agents/agent-loadout`    | versioned Agent Loadout runtime geometry               |
+| `$HOME/.agents/skills`           | supported shared Agent Skills discovery root           |
+| `$HOME/.claude/skills`           | supported personal Claude discovery root               |
+| OMP `skills.customDirectories`   | one setting owned through OMP's native CLI             |
+| `catalog.lock`                   | persistent inode in the resolved state root            |
 
 Relative XDG values are not interpreted as path templates. Changing the resolved state root of an
 existing installation is a separate state migration and must not silently create a second Review
-authority or lock for the same runtime. Staging occurs beside each final destination; cross-filesystem
-rename is never assumed between unrelated roots.
+authority or lock for the same runtime. Staging occurs beside each final destination;
+cross-filesystem rename is never assumed between unrelated roots.
 
-Authored Directory roots may live anywhere and need not follow a `~/.agents/skill-sources/<provider>`
-layout. Research, principles, project-local Skills, upstream checkouts, and the Agent Loadout
-repository are outside the generated runtime unless explicitly modeled for another purpose.
+Authored Directory roots may live anywhere and need not follow a
+`~/.agents/skill-sources/<provider>` layout. Research, principles, project-local Skills, upstream
+checkouts, and the Agent Loadout repository are outside the generated runtime unless explicitly
+modeled for another purpose.
 
 ## Immutable generations
 
@@ -584,9 +586,9 @@ OMP `skills.customDirectories` contains the absolute path:
 ~/.agents/agent-loadout/current/views/omp
 ```
 
-The OMP view contains additions only; OMP also discovers the shared root. The Claude view contains its
-full effective set. Every inner view link resolves only within the same generation and never passes
-through `current` or another mutable path.
+The OMP view contains additions only; OMP also discovers the shared root. The Claude view contains
+its full effective set. Every inner view link resolves only within the same generation and never
+passes through `current` or another mutable path.
 
 The generation Library is keyed physically by clean Skill name. Selected Provider and Source
 provenance live in `generation.json`, not in the discovery path.
@@ -607,9 +609,9 @@ structure, and reviewed POSIX modes. The layout version commits the fixed wrappe
 modes and entry types, exact child sets, and derived relative View link text.
 
 The descriptor excludes approvals, revocations, preparations, observations, soak state, time,
-Plans, attempts, Publications, journals, cache or runtime paths, and unused Sources. Changed resolved
-provenance changes generation identity even when Skill bytes are equal; changed approval metadata
-does not.
+Plans, attempts, Publications, journals, cache or runtime paths, and unused Sources. Changed
+resolved provenance changes generation identity even when Skill bytes are equal; changed approval
+metadata does not.
 
 ### Generation verification and installation
 
@@ -633,19 +635,19 @@ private stages are non-authoritative and cleaned separately from generation prun
 
 ### Honest discovery guarantee
 
-Replacing `current` is atomic, but it does not provide a process-wide snapshot to a Harness scan that
-races the replacement. The supported guarantee is:
+Replacing `current` is atomic, but it does not provide a process-wide snapshot to a Harness scan
+that races the replacement. The supported guarantee is:
 
 - every retained immutable view continues resolving to its own retained bytes
 - completed Publication establishes one exact managed filesystem state
 - a fresh discovery after completion and before another mutation sees the intended managed sets
 
-Publication output requires documented OMP reload and Claude restart. Codex and Gemini reload behavior
-is tied to the client versions already verified in `docs/audit.md`.
+Publication output requires documented OMP reload and Claude restart. Codex and Gemini reload
+behavior is tied to the client versions already verified in `docs/audit.md`.
 
-If Claude fails the preferred selector chain in its final acceptance check, its root may point directly
-to one immutable generation view and become an independently journaled operation. There is no generic
-Harness adapter framework.
+If Claude fails the preferred selector chain in its final acceptance check, its root may point
+directly to one immutable generation view and become an independently journaled operation. There
+is no generic Harness adapter framework.
 
 OMP is intrinsically a two-root consumer: native shared discovery plus custom additions. A fallback
 that changes only its custom root cannot provide generation isolation. If OMP fails the preferred
@@ -731,15 +733,16 @@ Normal Publication durability ordering is:
 
 ### Initialization
 
-Initialization requires clean absence of all owned runtime paths and no arbitrary Claude Skills root.
-Unrelated OMP configuration may exist. Partial old or manual state is refused rather than adopted.
-Initialization and migration are quiescent operations: Harnesses must not scan the not-yet-committed
-managed roots.
+Initialization requires clean absence of all owned runtime paths and no arbitrary Claude Skills
+root. Unrelated OMP configuration may exist. Partial old or manual state is refused rather than
+adopted. Initialization and migration are quiescent operations: Harnesses must not scan the
+not-yet-committed managed roots.
 
-The Plan shows every new root and the previous and target OMP arrays. Apply installs and verifies the
-generation and Publication wrapper, installs stable shared and Claude roots, and changes the owned
-OMP setting while `current` is still absent. Those stable roots may temporarily resolve through the
-absent selector. Creating and synchronizing `current` is the final step and sole commit point.
+The Plan shows every new root and the previous and target OMP arrays. Apply installs and verifies
+the generation and Publication wrapper, installs stable shared and Claude roots, and changes the
+owned OMP setting while `current` is still absent. Those stable roots may temporarily resolve
+through the absent selector. Creating and synchronizing `current` is the final step and sole commit
+point.
 
 A crash before `current` is created is uncommitted. Recovery removes only journal-owned setup,
 restores the previous semantic OMP array, and retains unselected staged bytes only for explicit
@@ -764,9 +767,10 @@ attempt, Publication, or selector replacement.
 
 ### Rollback
 
-Rollback targets the current Publication descriptor's immediate predecessor, not the latest directory
-by timestamp and not current desired configuration. It requires the complete retained generation and
-current approval of every target tree. Missing, corrupt, unsupported, or revoked predecessors refuse.
+Rollback targets the current Publication descriptor's immediate predecessor, not the latest
+directory by timestamp and not current desired configuration. It requires the complete retained
+generation and current approval of every target tree. Missing, corrupt, unsupported, or revoked
+predecessors refuse.
 
 Rollback is a new exact Plan and Publication. It retains the displaced current generation, so the
 immediate reverse transition remains available.
@@ -783,17 +787,17 @@ restores its predecessor merely because journal acknowledgement is absent.
 If an uncommitted exact before-generation now contains revoked content, Recovery does not restore or
 silently filter it. `recover` with `exclude_revoked` builds a separately displayed Plan equal to the
 previous Library minus revoked Skills and all their exposure. It may produce an empty Library. The
-operator confirms that exact safe target, and Recovery creates a new Publication whose predecessor is
-the last committed `current`. Additional revocation stales an unexecuted safe Recovery Plan.
+operator confirms that exact safe target, and Recovery creates a new Publication whose predecessor
+is the last committed `current`. Additional revocation stales an unexecuted safe Recovery Plan.
 
 ### Revocation removal
 
-Revocation itself changes Review authority but not live files. Status immediately reports any exposed
-revoked content. Normal Publication and Rollback refuse a target containing it.
+Revocation itself changes Review authority but not live files. Status immediately reports any
+exposed revoked content. Normal Publication and Rollback refuse a target containing it.
 
-`remove_revoked` plans from observed current state, removes every revoked Skill and all exposure, and
-shows when human-owned desired configuration still requests the removed names. It never silently edits
-`desired.json`. Exact confirmation publishes the reduced complete generation.
+`remove_revoked` plans from observed current state, removes every revoked Skill and all exposure,
+and shows when human-owned desired configuration still requests the removed names. It never
+silently edits `desired.json`. Exact confirmation publishes the reduced complete generation.
 
 ### Retention
 
@@ -805,11 +809,11 @@ Always retain:
 - every generation required by a still-executable saved Plan
 - migration recovery material until explicit retirement
 
-Publication, Rollback, Recovery, and revoked removal never prune implicitly. A prune Plan names exact
-verified unrooted generation IDs, paths, and byte counts. Apply atomically renames those generations
-into generation-local managed trash; that rename is the authoritative transition. The attempt journal
-then records resumable recursive deletion from trash as non-authoritative cleanup. Reviews and
-observations are never pruned.
+Publication, Rollback, Recovery, and revoked removal never prune implicitly. A prune Plan names
+exact verified unrooted generation IDs, paths, and byte counts. Apply atomically renames those
+generations into generation-local managed trash; that rename is the authoritative transition. The
+attempt journal then records resumable recursive deletion from trash as non-authoritative cleanup.
+Reviews and observations are never pruned.
 
 ## OMP setting ownership
 
@@ -824,10 +828,10 @@ It uses only `omp config get`, `set`, and `reset` for `skills.customDirectories`
 `HOME` and `PI_CODING_AGENT_DIR` and cleared profile variables. It never parses, copies, hashes, or
 replaces the full YAML file.
 
-Absent and default normalize to `[]`. Reset may materialize an explicit empty array; exact key absence
-and YAML formatting are outside Agent Loadout ownership. The adapter re-reads before and after a write.
-Agent Loadout cannot make an independent OMP writer transactional, so operators must not edit OMP
-configuration during the short owned-setting mutation.
+Absent and default normalize to `[]`. Reset may materialize an explicit empty array; exact key
+absence and YAML formatting are outside Agent Loadout ownership. The adapter re-reads before and
+after a write. Agent Loadout cannot make an independent OMP writer transactional, so operators
+must not edit OMP configuration during the short owned-setting mutation.
 
 ## Application structure
 
@@ -864,8 +868,8 @@ Target modules are:
 - `inspector.py`: coherent managed-state observation, fingerprints, Generation and Publication
   integrity checks, journal inspection, and Harness-topology verification without mutation policy
 - `harnesses.py`: fixed discovery topology and concrete OMP setting adapter
-- `application.py`: use-case coordination, authoritative loading, locking, re-observation, exact Plan
-  reconstruction, Plan persistence, status assembly, and calls into the Planner and Applier
+- `application.py`: use-case coordination, authoritative loading, locking, re-observation, exact
+  Plan reconstruction, Plan persistence, status assembly, and calls into the Planner and Applier
 - `applier.py`: private journaled attempt execution, Generation and Publication installation,
   selector commit, restoration, settlement, revoked-content removal, and pruning
 - `filesystem.py`, `integrity.py`, `paths.py`, `errors.py`, `cli.py`: focused supporting modules
@@ -900,14 +904,14 @@ does not require mutable Sources or desired configuration to match.
 ## Error and refusal model
 
 `LoadoutError` gains a finite `StrEnum` code, actionable message, structured details, and optional
-journal and Recovery hint. Required codes cover invalid or unsupported records, unmanaged state, busy
-lock, stale Plan, unapproved or revoked trees, pending soak, Source mismatch, unsafe trees, collisions,
-corrupt generations, journal mismatch, Recovery drift, unsupported Harness topology, OMP setting
-drift, and I/O failure.
+journal and Recovery hint. Required codes cover invalid or unsupported records, unmanaged state,
+busy lock, stale Plan, unapproved or revoked trees, pending soak, Source mismatch, unsafe trees,
+collisions, corrupt generations, journal mismatch, Recovery drift, unsupported Harness topology,
+OMP setting drift, and I/O failure.
 
-Argparse usage errors return 2, operational refusal or failure returns 1, and success or semantic no-op
-returns 0. JSON output exposes the same structured code. Tests assert codes and observable state, not
-incidental prose.
+Argparse usage errors return 2, operational refusal or failure returns 1, and success or semantic
+no-op returns 0. JSON output exposes the same structured code. Tests assert codes and observable
+state, not incidental prose.
 
 There is no force bypass for trust, identity, unsupported formats, foreign path ownership, partial
 unmanaged state, or Recovery drift.
@@ -925,17 +929,17 @@ Before source implementation changes affect the installed tool, capture and veri
 - existing transaction, generated roots, lock inode, Claude root, and semantic OMP array
 - every resolved Directory Provider root and the exact state-root/catalog.lock binding
 
-Commits `b8cc66b` and `08f9bd0` identify code and documentation history only. They do not contain the
-external deployed Skill inventory and cannot establish Review subjects.
+Commits `b8cc66b` and `08f9bd0` identify code and documentation history only. They do not contain
+the external deployed Skill inventory and cannot establish Review subjects.
 
 Every Git Source must receive an explicit initial soak duration before migration configuration is
 complete.
 
 ### 2. Implement privately
 
-Develop the replacement against isolated homes and new-layout fixtures. The installed v0.4.0 tool and
-real home remain unchanged. There is no dual-read, dual-write, alias, or normal-runtime compatibility
-layer.
+Develop the replacement against isolated homes and new-layout fixtures. The installed v0.4.0
+tool and real home remain unchanged. There is no dual-read, dual-write, alias, or normal-runtime
+compatibility layer.
 
 Retain the tree-hash v2 algorithm and useful no-follow filesystem and Git-object logic. Replace old
 module ownership and tests rather than retaining six-target lifecycle concepts.
@@ -954,9 +958,10 @@ Before touching the real home:
 - inject failure before and after every durable operation and Recovery operation, including the
   `current` commit point
 
-AL-CHECK-004 verifies the final wrapper chain on installed Gemini, Codex, OMP, and Claude versions at
-their documented reload boundaries. AL-CHECK-005 verifies interrupted OMP configuration with absent
-`current`, atomic selector visibility, and explicit parent synchronization in an isolated home.
+AL-CHECK-004 verifies the final wrapper chain on installed Gemini, Codex, OMP, and Claude versions
+at their documented reload boundaries. AL-CHECK-005 verifies interrupted OMP configuration with
+absent `current`, atomic selector visibility, and explicit parent synchronization in an isolated
+home.
 Implementation must still verify complete assets and precedence, inject every durable-operation
 failure, and run platform-specific filesystem durability acceptance; user-space tests do not prove
 survival of an actual kernel or power loss.
@@ -983,13 +988,14 @@ The operator confirms that exact subject list once. Imported Reviews use `baseli
 this is a new starting trust decision, not evidence of historical file-by-file Review. Every new or
 changed third-party hash uses normal preparation afterward.
 
-The import is idempotent for the exact same receipt and refuses divergent reruns. First-observed times
-start honestly at migration; they are not backdated from Git or old labels.
+The import is idempotent for the exact same receipt and refuses divergent reruns. First-observed
+times start honestly at migration; they are not backdated from Git or old labels.
 
 ### 5. Perform one journaled layout cutover
 
 Quiesce Harness reloads and stop using the old CLI. Keep the existing lock inode. Preserve verified
-old generated roots and the previous semantic OMP array in non-discoverable migration recovery state.
+old generated roots and the previous semantic OMP array in non-discoverable migration recovery
+state.
 
 Install the replacement CLI snapshot before cutover. Its normal lifecycle commands refuse the old
 layout; only its one-shot migrator may operate until migration completes.
@@ -999,15 +1005,16 @@ then journals every operation that:
 
 - moves old generated roots and old live documents out of discovery
 - installs converted portable desired policy and machine-local Directory bindings
-- installs private trust, observation, Plan, journal, and receipt state under the preserved state root
+- installs private trust, observation, Plan, journal, and receipt state under the preserved state
+  root
 - installs stable shared and Claude roots while `current` is absent
 - changes only the owned OMP array
 - creates and synchronizes `current` last as the sole migration commit point
 
 There is no period in which old and new tools may publish concurrently and no live legacy aliases. A
-crash before `current` restores the exact old layout and OMP setting; a crash after durable `current`
-settles committed success. The one-shot migrator alone understands old-layout restoration. Normal
-new lifecycle code rejects layout version 2.
+crash before `current` restores the exact old layout and OMP setting; a crash after durable
+`current` settles committed success. The one-shot migrator alone understands old-layout
+restoration. Normal new lifecycle code rejects layout version 2.
 
 ### 6. Verify and terminate migration machinery
 
@@ -1020,10 +1027,11 @@ Then:
 - update layout and security documentation and changelog
 - delete superseded source modules, schemas, tests, paths, terminology, and one-shot migration code
 - reinstall the final package after deleting the one-shot migration entry point
-- retain the immutable migration receipt and non-discoverable backup until explicit deletion approval
+- retain the immutable migration receipt and non-discoverable backup until explicit deletion
+  approval
 
-The old v0.4.0 executable may be restored only together with verified old-layout restoration. Once new
-operational changes exist, do not run it against new state.
+The old v0.4.0 executable may be restored only together with verified old-layout restoration.
+Once new operational changes exist, do not run it against new state.
 
 ## Finding termination
 
@@ -1062,7 +1070,8 @@ The replacement must prove at least:
 - available-unexposed and archived-unexposed retention
 - selected-only collision publication and complete Provider change
 - old retained Views still resolve old bytes after update, removal, and Provider switch
-- complete wrapper-chain discovery and atomic retargeting on installed OMP, Claude, Codex, and Gemini
+- complete wrapper-chain discovery and atomic retargeting on installed OMP, Claude, Codex, and
+  Gemini
 - Source worktree independence, complete assets and modes, and unsafe-tree refusal
 - normalized-equivalent Git URL spellings are no-ops, while a real origin change starts a new
   observation and requires explicit provenance Review even when commit and Skill tree are unchanged

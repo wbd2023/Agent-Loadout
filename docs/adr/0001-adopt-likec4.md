@@ -5,10 +5,10 @@
 
 ## Context
 
-Agent Loadout's rewrite has several related architectural projections: domain flow, module ownership,
-persistence, runtime Harness discovery, update and Review preparation, Publication, Rollback, and
-Recovery. Maintaining these as separate hand-authored diagrams would duplicate relationships and make
-drift difficult to detect during AI-assisted changes.
+Agent Loadout's rewrite has several related architectural projections: domain flow, module
+ownership, persistence, runtime Harness discovery, update and Review preparation, Publication,
+Rollback, and Recovery. Maintaining these as separate hand-authored diagrams would duplicate
+relationships and make drift difficult to detect during AI-assisted changes.
 
 LikeC4 provides one text model with named filtered and dynamic views, validation, local preview, and
 portable exports. Adoption adds a pinned Node toolchain and another representation that must remain
@@ -16,19 +16,22 @@ synchronized with code and prose.
 
 ## Decision
 
-Adopt [LikeC4](https://likec4.dev/) in the rewrite branch as the authoritative source for architecture
-diagrams and model relationships.
+Adopt [LikeC4](https://likec4.dev/) in the rewrite branch as the authoritative source for
+architecture diagrams and model relationships.
 
-- Pin LikeC4 in the repository npm manifest and lockfile.
+- Pin LikeC4 and pnpm in the repository package manifest and commit the pnpm lockfile.
 - Commit one small project configuration and hand-authored `.c4` sources.
 - Model stable responsibilities, stores, actors, and relationships rather than functions.
 - Maintain several named views from the one model.
-- Validate and format the model through repository-owned npm commands.
+- Validate and format the model through repository-owned pnpm commands.
 - Update the model in the same change that alters represented architecture.
 - Ignore generated diagrams, screenshots, and static-site output by default.
 
 LikeC4 does not replace `CONTEXT.md`, this ADR collection, prose invariants, the rewrite plan while
 it remains active, or executable verification.
+
+The Node toolchain uses pnpm for dependency installation and repository scripts. Its lockfile
+replaces the earlier npm lockfile.
 
 ## Consequences
 
@@ -58,12 +61,13 @@ provide no shared architecture validation.
 
 ### Structurizr DSL
 
-More prescriptive C4 semantics, but still adds a second toolchain and is less aligned with the desired
-flexible model and interactive view workflow.
+More prescriptive C4 semantics, but still adds a second toolchain and is less aligned with the
+desired flexible model and interactive view workflow.
 
 ### Generated diagrams only
 
-Rejected because generated output is a representation, not an editable source of architectural truth.
+Rejected because generated output is a representation, not an editable source of architectural
+truth.
 
 ## Evidence
 

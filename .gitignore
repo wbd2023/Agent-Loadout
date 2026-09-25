@@ -1,10 +1,19 @@
+# Python
 .venv/
 __pycache__/
 *.py[cod]
-.coverage
-htmlcov/
-dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Python packaging and coverage
 build/
+dist/
 *.egg-info/
+.coverage
+.coverage.*
+htmlcov/
+
+# Node.js and LikeC4
 node_modules/
 .likec4-dist/

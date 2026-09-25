@@ -1,6 +1,7 @@
 {
   "name": "agent-loadout-architecture",
   "private": true,
+  "packageManager": "pnpm@12.6.0",
   "engines": {
     "node": ">=22.22.3"
   },
@@ -8,9 +9,11 @@
     "architecture:dev": "likec4 serve",
     "architecture:check": "likec4 validate && likec4 format --check",
     "architecture:format": "likec4 format",
-    "architecture:build": "likec4 build -o .likec4-dist"
+    "architecture:build": "likec4 build -o .likec4-dist",
+    "lint:md": "markdownlint-cli2 \"**/*.md\""
   },
   "devDependencies": {
-    "likec4": "1.59.3"
+    "likec4": "1.59.3",
+    "markdownlint-cli2": "0.23.2"
   }
 }

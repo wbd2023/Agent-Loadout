@@ -25,9 +25,9 @@ A human trust decision approving the exact contents of a Skill for inclusion in 
 _Avoid_: Fetch, validation, Publication
 
 **Library**:
-The trusted collection of reviewed Skills retained by Agent Loadout. It contains at most one selected
-Provider's contents for each clean Skill name. A Skill may be available, exposed through the Loadout,
-or archived; alternative Sources remain outside the Library until selected.
+The trusted collection of reviewed Skills retained by Agent Loadout. It contains at most one
+selected Provider's contents for each clean Skill name. A Skill may be available, exposed through
+the Loadout, or archived; alternative Sources remain outside the Library until selected.
 _Avoid_: Bundle, Catalog, installation
 
 **Harness**:
