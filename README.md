@@ -6,9 +6,8 @@ See the [domain glossary](CONTEXT.md) for the project-specific language.
 
 ## Rewrite status
 
-This branch is intentionally architecture-first. The previous Python foundation was removed so the
-complete system can be designed and reviewed in LikeC4 before implementation begins. There is no
-runnable Agent Loadout package in this worktree yet.
+This branch remains architecture-first. It now contains the reviewed LikeC4 model and a small,
+declarative Python domain model. There is no runnable Agent Loadout CLI in this worktree yet.
 
 The current v0.4 implementation remains runnable in the sibling `current` worktree.
 
@@ -38,12 +37,39 @@ corepack pnpm run lint:md
 Use `corepack pnpm run architecture:dev` for local interactive preview. Static-site output from
 `corepack pnpm run architecture:build` is generated under `.likec4-dist/` and is not committed.
 
+## Python domain model
+
+`src/agent_loadout/model.py` groups portable desired policy by Provider. `DirectoryPolicy` and
+`GitPolicy` each own one Source policy and Skill-name-keyed entries with matching selection types.
+`DesiredPolicy` holds those groups and the one cross-Harness Loadout. The Library is the globally
+unique union of their selected entries, not a separate Library for each Provider.
+
+`LibraryEntry` holds `Available` or `Archived(reason)` as its state. The portable `desired.json`
+still has separate Provider-keyed `sources` and Skill-keyed `library` maps.
+
+`config.parse_desired(data)` is the fallible seam for UTF-8 desired JSON. It rejects malformed
+records, validates names, Source kinds and Git origins, checks Library and Loadout relationships,
+and returns either a copied immutable `DesiredPolicy` or a structured `LoadoutError` value.
+`records.decode_json` preserves duplicate keys long enough to refuse them. Domain dataclasses are
+simple values constructed only after validation; their annotations do not validate arbitrary
+direct Python calls. Machine-local `locations.json`, Source content, Reviews, Plans, and
+Publication are not implemented here.
+
+From the root of this `rewrite` worktree, create the isolated development environment and run
+the domain tests:
+
+```sh
+uv sync &&
+uv run python -m unittest discover -s tests
+```
+
+In VS Code, use **Python: Select Interpreter** to choose this worktree's `.venv/bin/python`.
+The editable installation then resolves `agent_loadout` even when the workspace is a parent or
+your home directory; no `python.analysis.extraPaths` setting is needed.
+
 ## Worktrees
 
 ```text
 ../current/  Current v0.4 implementation on main
 ./           Architecture-first rewrite on rewrite
 ```
-
-Implementation resumes only after the permanent configuration, ownership, state, runtime, and
-failure/recovery models are complete and reviewed.

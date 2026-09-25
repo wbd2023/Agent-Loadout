@@ -8,9 +8,9 @@ implementation. It is implementation guidance, not a description of the current 
 accepted product decisions and unresolved findings, and the LikeC4 sources under `architecture/`
 remain authoritative for modeled architecture relationships and generated views.
 
-The `rewrite` worktree is intentionally design-only. Python implementation begins only after the
-permanent domain, configuration, ownership, persistence, runtime, and failure/recovery models are
-complete and reviewed. The explicit migration inputs at the end block real-home cutover.
+The `rewrite` worktree now contains pure Python domain values alongside the reviewed architecture.
+It has no runnable CLI or Publication machinery; implementation proceeds against isolated homes.
+The explicit migration inputs at the end block real-home cutover.
 
 ## Goal
 
@@ -137,6 +137,15 @@ The example wait is illustrative. Migration requires an explicit nonnegative val
 Source; the implementation supplies no silent default. Git Source definitions do not contain a
 moving selected revision or a user-selected cache path.
 
+The in-memory `GitPolicy.minimum_soak` is a `datetime.timedelta`; portable JSON keeps an explicit
+nonnegative integer `minimum_soak_seconds`. Configuration parsing converts that boundary value
+once and refuses values it cannot represent exactly as whole seconds.
+
+`skill_roots` narrows Git discovery. For example, `["skills"]` scans `skills/`: a selected
+`skills/reviewer` path is inside the boundary, while `docs/reviewer` is outside it. `["."]` scans
+the entire repository. Directory Sources instead have a machine root in `locations.json`, not
+`skill_roots`.
+
 Provider and Source remain distinct concepts even though their schema-v1 address is shared. The
 Provider identifies accountability; desired Source policy describes acquisition kind; machine-local
 locations finish resolving Directory acquisition. A configuration change never rewrites resolved
@@ -151,7 +160,15 @@ Source and location invariants are:
 - There is no fallback search, path template, Provider-name-derived path, environment overlay, or
   precedence stack for Directory roots.
 - Git origins use a narrowly normalized credential-free HTTPS URL.
-- Git Skill roots are normalized, unique, non-overlapping relative POSIX paths.
+  Parsing requires an ASCII host and repository path, valid DNS labels or an IPv6 literal, and
+  rejects credentials, controls, whitespace, percent-encoded paths, queries, and fragments. It
+  lowercases scheme and host and removes a default HTTPS port or trailing slash; other ports
+  and normalized paths remain part of Source identity.
+- Every Git Source supplies a nonempty `skill_roots` list; omission and `[]` are errors. These roots
+  bound where Skills are scanned at an exact commit. `"."` denotes the repository root and must
+  be the only root when used. Other roots are normalized, unique, non-overlapping relative POSIX
+  paths. A selected Skill path must equal or descend from one configured root; `"."` also denotes
+  the selected Skill when `SKILL.md` is at the repository root.
 - Cache placement, Git configuration URL rewrites, and working-tree state are not desired fields.
 - A Library selection names its Provider; the configured Source kind determines the valid selection
   fields.
@@ -261,6 +278,14 @@ Library invariants:
 - Available Skills may remain unexposed.
 - Former names are globally unique, do not name a current Skill, and are never runtime aliases.
 - Alternative Provider choices remain outside the Library until explicitly selected.
+
+The Python desired-policy model groups these entries by Provider: `DirectoryPolicy` owns
+Directory selections, and `GitPolicy` owns Git selections. The Provider key remains the
+identity; neither group is a second Provider object. This does not change the human-owned
+`desired.json` layout: its `sources` map stays Provider-keyed and its `library` map stays
+Skill-keyed. `config.parse_desired` strictly checks the authored record, groups the entries by
+Provider, and constructs the immutable model once. The flat JSON maps are not retained as a
+second authority.
 
 #### Loadout
 
@@ -856,7 +881,7 @@ application coordinator
 
 Target modules are:
 
-- `model.py`: pure frozen domain values and invariants
+- `model.py`: pure frozen domain values
 - `records.py`: strict JSON primitives, canonical encoding, and derived identities
 - `config.py`: strict desired and locations document parsing, cross-validation, and canonical
   semantics
@@ -903,13 +928,17 @@ does not require mutable Sources or desired configuration to match.
 
 ## Error and refusal model
 
-`LoadoutError` gains a finite `StrEnum` code, actionable message, structured details, and optional
-journal and Recovery hint. Required codes cover invalid or unsupported records, unmanaged state,
-busy lock, stale Plan, unapproved or revoked trees, pending soak, Source mismatch, unsafe trees,
-collisions, corrupt generations, journal mismatch, Recovery drift, unsupported Harness topology,
-OMP setting drift, and I/O failure.
+Expected validation and operational refusals are returned as `LoadoutError` values, not raised.
+The error value has a finite `StrEnum` code, actionable message, structured details, and optional
+journal and Recovery hint when those workflows exist. `config.parse_desired` returns a validated
+desired policy or a value coded `INVALID_RECORD`, `UNSUPPORTED_RECORD`, or `INVALID_POLICY`.
+Strict JSON decoding rejects duplicate keys and non-finite numbers before domain validation.
+Required future codes cover unmanaged state, busy lock, stale Plan, unapproved or revoked trees,
+pending soak, Source mismatch, unsafe trees, collisions, corrupt generations, journal mismatch,
+Recovery drift, unsupported Harness topology, OMP setting drift, and I/O failure. Unexpected
+programmer defects still raise exceptions.
 
-Argparse usage errors return 2, operational refusal or failure returns 1, and success or semantic
+Argparse usage errors return 2, returned operational refusals return 1, and success or semantic
 no-op returns 0. JSON output exposes the same structured code. Tests assert codes and observable
 state, not incidental prose.
 

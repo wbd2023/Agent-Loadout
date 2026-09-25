@@ -1,0 +1,1 @@
+"""Agent Loadout domain values."""
