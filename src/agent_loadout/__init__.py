@@ -1,1 +1,1 @@
-"""Agent Loadout domain values."""
+"""Agent Loadout configuration and domain values."""

@@ -88,6 +88,13 @@ class DesiredRecordTests(unittest.TestCase):
                 self.assertEqual(result.code, ErrorCode.INVALID_RECORD)
                 self.assertEqual(result.path, path)
 
+    def test_bad_encoding_and_unpaired_surrogate_are_record_errors(self) -> None:
+        for data in (b"\xff", '"\\ud800"'):
+            with self.subTest(data=data):
+                result = parse_desired(data)
+                assert isinstance(result, LoadoutError)
+                self.assertEqual(result.code, ErrorCode.INVALID_RECORD)
+
     def test_unsupported_version_and_unknown_fields_are_refused(self) -> None:
         record = empty_desired()
         record["schema_version"] = 2
@@ -124,6 +131,88 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.UNSUPPORTED_RECORD, "sources.local.kind")
         )
 
+    def test_git_origin_normalization_and_scan_boundary(self) -> None:
+        record = empty_desired()
+        record["sources"] = {
+            "alice": {
+                "kind": "git",
+                "repository": "HTTPS://EXAMPLE.ORG:443/skills.git/",
+                "skill_roots": ["skills"],
+                "minimum_soak_seconds": 0,
+            }
+        }
+        policy = parse_desired(json.dumps(record))
+        assert isinstance(policy, DesiredPolicy)
+        alice = policy.providers["alice"]
+        assert isinstance(alice, GitPolicy)
+        self.assertEqual(alice.repository, "https://example.org/skills.git")
+
+        record["library"] = {
+            "reviewer": {
+                "provider": "alice",
+                "revision": "a" * 40,
+                "path": "docs/reviewer",
+                "tree_sha256": "b" * 64,
+                "state": "available",
+            }
+        }
+        result = parse_desired(json.dumps(record))
+        assert isinstance(result, LoadoutError)
+        self.assertEqual(
+            (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.reviewer.path")
+        )
+
+    def test_git_origin_soak_and_roots_are_strict(self) -> None:
+        record = empty_desired()
+        git = {
+            "kind": "git",
+            "repository": "https://alice:secret@example.org/skills.git",
+            "skill_roots": ["skills"],
+            "minimum_soak_seconds": 0,
+        }
+        record["sources"] = {"alice": git}
+        result = parse_desired(json.dumps(record))
+        assert isinstance(result, LoadoutError)
+        self.assertEqual(
+            (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.alice.repository")
+        )
+
+        record["sources"] = {"alice": {**git, "repository": "https://bad..host/skills.git"}}
+        result = parse_desired(json.dumps(record))
+        assert isinstance(result, LoadoutError)
+        self.assertEqual(
+            (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.alice.repository")
+        )
+
+        record["sources"] = {"alice": {**git, "repository": "https://example.org/skills\n.git"}}
+        result = parse_desired(json.dumps(record))
+        assert isinstance(result, LoadoutError)
+        self.assertEqual(result.path, "sources.alice.repository")
+
+        record["sources"] = {
+            "alice": {
+                **git,
+                "repository": "https://example.org/skills.git",
+                "minimum_soak_seconds": True,
+            }
+        }
+        result = parse_desired(json.dumps(record))
+        assert isinstance(result, LoadoutError)
+        self.assertEqual(result.path, "sources.alice.minimum_soak_seconds")
+
+        record["sources"] = {
+            "alice": {
+                **git,
+                "repository": "https://example.org/skills.git",
+                "skill_roots": ["skills", "skills/nested"],
+            }
+        }
+        result = parse_desired(json.dumps(record))
+        assert isinstance(result, LoadoutError)
+        self.assertEqual(
+            (result.code, result.path), (ErrorCode.INVALID_POLICY, "sources.alice.skill_roots")
+        )
+
     def test_source_kind_controls_library_revision(self) -> None:
         record = empty_desired()
         record["sources"] = {"local": {"kind": "directory"}}
@@ -140,6 +229,36 @@ class DesiredRecordTests(unittest.TestCase):
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path), (ErrorCode.INVALID_RECORD, "library.notes.revision")
+        )
+
+    def test_name_hash_and_provider_must_match_policy(self) -> None:
+        record = empty_desired()
+        entry = {
+            "provider": "local",
+            "path": "notes",
+            "tree_sha256": "a" * 64,
+            "state": "available",
+        }
+        record["library"] = {"notes": entry}
+        result = parse_desired(json.dumps(record))
+        assert isinstance(result, LoadoutError)
+        self.assertEqual(
+            (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.notes.provider")
+        )
+
+        record["sources"] = {"local": {"kind": "directory"}}
+        record["library"] = {"bad--name": entry}
+        result = parse_desired(json.dumps(record))
+        assert isinstance(result, LoadoutError)
+        self.assertEqual(
+            (result.code, result.path), (ErrorCode.INVALID_RECORD, "library.bad--name")
+        )
+
+        record["library"] = {"notes": {**entry, "tree_sha256": "A" * 64}}
+        result = parse_desired(json.dumps(record))
+        assert isinstance(result, LoadoutError)
+        self.assertEqual(
+            (result.code, result.path), (ErrorCode.INVALID_RECORD, "library.notes.tree_sha256")
         )
 
     def test_former_names_and_archived_exposure_are_refused(self) -> None:
@@ -201,37 +320,6 @@ class DesiredRecordTests(unittest.TestCase):
         assert isinstance(result, LoadoutError)
         self.assertEqual(result.path, "library.notes.former_names")
 
-    def test_git_origin_normalization_and_scan_boundary(self) -> None:
-        record = empty_desired()
-        record["sources"] = {
-            "alice": {
-                "kind": "git",
-                "repository": "HTTPS://EXAMPLE.ORG:443/skills.git/",
-                "skill_roots": ["skills"],
-                "minimum_soak_seconds": 0,
-            }
-        }
-        policy = parse_desired(json.dumps(record))
-        assert isinstance(policy, DesiredPolicy)
-        alice = policy.providers["alice"]
-        assert isinstance(alice, GitPolicy)
-        self.assertEqual(alice.repository, "https://example.org/skills.git")
-
-        record["library"] = {
-            "reviewer": {
-                "provider": "alice",
-                "revision": "a" * 40,
-                "path": "docs/reviewer",
-                "tree_sha256": "b" * 64,
-                "state": "available",
-            }
-        }
-        result = parse_desired(json.dumps(record))
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(
-            (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.reviewer.path")
-        )
-
     def test_loadout_order_and_shared_overlap_are_refused(self) -> None:
         record = empty_desired()
         record["sources"] = {"local": {"kind": "directory"}}
@@ -254,91 +342,3 @@ class DesiredRecordTests(unittest.TestCase):
         assert isinstance(policy, DesiredPolicy)
         self.assertEqual(policy.loadout.omp_additions, ("b",))
         self.assertEqual(policy.loadout.claude_additions, ("b",))
-
-    def test_name_hash_and_provider_must_match_policy(self) -> None:
-        record = empty_desired()
-        entry = {
-            "provider": "local",
-            "path": "notes",
-            "tree_sha256": "a" * 64,
-            "state": "available",
-        }
-        record["library"] = {"notes": entry}
-        result = parse_desired(json.dumps(record))
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(
-            (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.notes.provider")
-        )
-
-        record["sources"] = {"local": {"kind": "directory"}}
-        record["library"] = {"bad--name": entry}
-        result = parse_desired(json.dumps(record))
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(
-            (result.code, result.path), (ErrorCode.INVALID_RECORD, "library.bad--name")
-        )
-
-        record["library"] = {"notes": {**entry, "tree_sha256": "A" * 64}}
-        result = parse_desired(json.dumps(record))
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(
-            (result.code, result.path), (ErrorCode.INVALID_RECORD, "library.notes.tree_sha256")
-        )
-
-    def test_git_origin_soak_and_roots_are_strict(self) -> None:
-        record = empty_desired()
-        git = {
-            "kind": "git",
-            "repository": "https://alice:secret@example.org/skills.git",
-            "skill_roots": ["skills"],
-            "minimum_soak_seconds": 0,
-        }
-        record["sources"] = {"alice": git}
-        result = parse_desired(json.dumps(record))
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(
-            (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.alice.repository")
-        )
-
-        record["sources"] = {"alice": {**git, "repository": "https://bad..host/skills.git"}}
-        result = parse_desired(json.dumps(record))
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(
-            (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.alice.repository")
-        )
-
-        record["sources"] = {"alice": {**git, "repository": "https://example.org/skills\n.git"}}
-        result = parse_desired(json.dumps(record))
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(result.path, "sources.alice.repository")
-
-        record["sources"] = {
-            "alice": {
-                **git,
-                "repository": "https://example.org/skills.git",
-                "minimum_soak_seconds": True,
-            }
-        }
-        result = parse_desired(json.dumps(record))
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(result.path, "sources.alice.minimum_soak_seconds")
-
-        record["sources"] = {
-            "alice": {
-                **git,
-                "repository": "https://example.org/skills.git",
-                "skill_roots": ["skills", "skills/nested"],
-            }
-        }
-        result = parse_desired(json.dumps(record))
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(
-            (result.code, result.path), (ErrorCode.INVALID_POLICY, "sources.alice.skill_roots")
-        )
-
-    def test_bad_encoding_and_unpaired_surrogate_are_record_errors(self) -> None:
-        for data in (b"\xff", '"\\ud800"'):
-            with self.subTest(data=data):
-                result = parse_desired(data)
-                assert isinstance(result, LoadoutError)
-                self.assertEqual(result.code, ErrorCode.INVALID_RECORD)

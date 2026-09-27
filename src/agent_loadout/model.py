@@ -1,4 +1,4 @@
-"""Provider-grouped values for desired Library and Loadout policy."""
+"""Immutable values for portable policy and machine-local Directory roots."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -83,3 +83,10 @@ class DesiredPolicy:
 
     providers: Mapping[str, ProviderPolicy]
     loadout: Loadout
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryLocations:
+    """Machine-local roots keyed by Directory Provider."""
+
+    directory_roots: Mapping[str, str]

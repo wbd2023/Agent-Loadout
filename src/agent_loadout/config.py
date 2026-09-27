@@ -1,4 +1,4 @@
-"""Turn a portable desired document into one coherent policy snapshot."""
+"""Parse portable desired policy and machine-local Directory locations."""
 
 import ipaddress
 from collections.abc import Mapping
@@ -14,6 +14,7 @@ from .model import (
     Archived,
     Available,
     DesiredPolicy,
+    DirectoryLocations,
     DirectoryPolicy,
     DirectorySelection,
     GitPolicy,
@@ -47,9 +48,9 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
 
     version = record["schema_version"]
     if type(version) is not int:
-        return LoadoutError(ErrorCode.INVALID_RECORD, "schema_version", "expected integer version")
+        return _record_error("schema_version", "expected integer version")
     if version != 1:
-        return LoadoutError(ErrorCode.UNSUPPORTED_RECORD, "schema_version", "unsupported version")
+        return _unsupported_error("schema_version", "unsupported version")
 
     sources = _parse_sources(record["sources"])
     if isinstance(sources, LoadoutError):
@@ -79,6 +80,71 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     return DesiredPolicy(MappingProxyType(providers), loadout)
 
 
+def parse_locations(
+    data: bytes | str | None, desired: DesiredPolicy
+) -> DirectoryLocations | LoadoutError:
+    """Parse locations.json and bind its roots to the desired Directory Providers."""
+    roots: dict[str, str] = {}
+    if data is not None:
+        decoded = decode_json(data)
+        if isinstance(decoded, LoadoutError):
+            return decoded
+
+        record = _fields(decoded, "locations", ("schema_version", "directory_roots"))
+        if isinstance(record, LoadoutError):
+            return record
+
+        version = record["schema_version"]
+        if type(version) is not int:
+            return _record_error("schema_version", "expected integer version")
+        if version != 1:
+            return _unsupported_error("schema_version", "unsupported version")
+
+        bindings = _object(record["directory_roots"], "directory_roots")
+        if isinstance(bindings, LoadoutError):
+            return bindings
+
+        for provider, raw_root in bindings.items():
+            path = f"directory_roots.{provider}"
+            name = _name(provider, path)
+            if isinstance(name, LoadoutError):
+                return name
+            root = _absolute_path(raw_root, path)
+            if isinstance(root, LoadoutError):
+                return root
+            roots[name] = root
+
+    directory_providers = {
+        provider
+        for provider, source in desired.providers.items()
+        if isinstance(source, DirectoryPolicy)
+    }
+    missing = directory_providers - roots.keys()
+    if missing:
+        provider = min(missing)
+        return _policy_error(f"directory_roots.{provider}", "missing Directory Provider root")
+    extra = roots.keys() - directory_providers
+    if extra:
+        provider = min(extra)
+        return _policy_error(f"directory_roots.{provider}", "root is not for a Directory Provider")
+
+    return DirectoryLocations(MappingProxyType(roots))
+
+
+def _absolute_path(value: object, path: str) -> str | LoadoutError:
+    if not isinstance(value, str) or "\x00" in value:
+        return _record_error(path, "expected normalised absolute POSIX path")
+    parts = PurePosixPath(value)
+    if (
+        not parts.is_absolute()
+        or value.startswith("//")
+        or ".." in parts.parts
+        or str(parts) != value
+    ):
+        return _record_error(path, "expected normalised absolute POSIX path")
+    return value
+
+
 def _parse_sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
     """Validate Source metadata; entries are attached after document validation."""
     records = _object(value, "sources")
@@ -97,12 +163,10 @@ def _parse_sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
             return candidate
 
         if "kind" not in candidate:
-            return LoadoutError(ErrorCode.INVALID_RECORD, f"{path}.kind", "missing Source kind")
+            return _record_error(f"{path}.kind", "missing Source kind")
         kind = candidate["kind"]
         if not isinstance(kind, str):
-            return LoadoutError(
-                ErrorCode.INVALID_RECORD, f"{path}.kind", "expected Source kind string"
-            )
+            return _record_error(f"{path}.kind", "expected Source kind string")
 
         if kind == "directory":
             source = _fields(candidate, path, ("kind",))
@@ -112,7 +176,7 @@ def _parse_sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
             continue
 
         if kind != "git":
-            return LoadoutError(ErrorCode.UNSUPPORTED_RECORD, f"{path}.kind", "unknown Source kind")
+            return _unsupported_error(f"{path}.kind", "unknown Source kind")
 
         source = _fields(
             candidate, path, ("kind", "repository", "skill_roots", "minimum_soak_seconds")
@@ -130,17 +194,11 @@ def _parse_sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
 
         seconds = source["minimum_soak_seconds"]
         if type(seconds) is not int or seconds < 0:
-            return LoadoutError(
-                ErrorCode.INVALID_RECORD,
-                f"{path}.minimum_soak_seconds",
-                "expected nonnegative integer",
-            )
+            return _record_error(f"{path}.minimum_soak_seconds", "expected nonnegative integer")
         try:
             soak = timedelta(seconds=seconds)
         except OverflowError:
-            return LoadoutError(
-                ErrorCode.INVALID_RECORD, f"{path}.minimum_soak_seconds", "duration out of range"
-            )
+            return _record_error(f"{path}.minimum_soak_seconds", "duration out of range")
 
         sources[name] = GitPolicy(repository, roots, soak, MappingProxyType({}))
 
@@ -156,13 +214,13 @@ def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
         or "?" in value
         or "#" in value
     ):
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected HTTPS Git repository URL")
+        return _record_error(path, "expected HTTPS Git repository URL")
     try:
         url = urlsplit(value)
         host = url.hostname
         port = url.port
     except ValueError:
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid HTTPS Git repository URL")
+        return _record_error(path, "invalid HTTPS Git repository URL")
     if (
         url.scheme != "https"
         or not host
@@ -171,13 +229,13 @@ def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
         or url.password is not None
         or port == 0
     ):
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected credential-free HTTPS URL")
+        return _record_error(path, "expected credential-free HTTPS URL")
 
     if ":" in host:
         try:
             host = f"[{ipaddress.IPv6Address(host).compressed}]"
         except ValueError:
-            return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository host")
+            return _record_error(path, "invalid repository host")
     elif any(
         not label
         or len(label) > _MAX_DNS_LABEL_LENGTH
@@ -186,14 +244,14 @@ def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
         or any(char not in _HOST_LABEL_CHARS for char in label)
         for label in host.split(".")
     ):
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository host")
+        return _record_error(path, "invalid repository host")
 
     url_path = url.path.rstrip("/")
     if not url_path.startswith("/") or "%" in url_path:
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository path")
+        return _record_error(path, "invalid repository path")
     relative = _relative_path(url_path[1:], path)
     if isinstance(relative, LoadoutError) or relative == ".":
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository path")
+        return _record_error(path, "invalid repository path")
 
     authority = host if port in (None, 443) else f"{host}:{port}"
     return f"https://{authority}/{relative}"
@@ -201,7 +259,7 @@ def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
 
 def _parse_skill_roots(value: object, path: str) -> tuple[str, ...] | LoadoutError:
     if not isinstance(value, list) or not value:
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected nonempty skill_roots array")
+        return _record_error(path, "expected nonempty skill_roots array")
     roots: list[str] = []
     for index, raw in enumerate(cast(list[object], value)):
         root = _relative_path(raw, f"{path}.{index}")
@@ -209,11 +267,9 @@ def _parse_skill_roots(value: object, path: str) -> tuple[str, ...] | LoadoutErr
             return root
         roots.append(root)
     if ("." in roots and len(roots) != 1) or len(set(roots)) != len(roots):
-        return LoadoutError(
-            ErrorCode.INVALID_POLICY, path, "skill_roots must be unique and nonoverlapping"
-        )
+        return _policy_error(path, "skill_roots must be unique and nonoverlapping")
     if any(child.startswith(parent + "/") for parent in roots for child in roots):
-        return LoadoutError(ErrorCode.INVALID_POLICY, path, "skill_roots must not overlap")
+        return _policy_error(path, "skill_roots must not overlap")
     return tuple(roots)
 
 
@@ -241,11 +297,7 @@ def _parse_library(
 
         for old_name in entry.former_names:
             if old_name in former:
-                return LoadoutError(
-                    ErrorCode.INVALID_POLICY,
-                    f"{path}.former_names",
-                    "former name belongs to another Skill",
-                )
+                return _policy_error(f"{path}.former_names", "former name belongs to another Skill")
             former[old_name] = path
 
         entries[provider][name] = entry
@@ -253,9 +305,7 @@ def _parse_library(
 
     for old_name, owner in former.items():
         if old_name in states:
-            return LoadoutError(
-                ErrorCode.INVALID_POLICY, f"{owner}.former_names", "former name is a current Skill"
-            )
+            return _policy_error(f"{owner}.former_names", "former name is a current Skill")
 
     return entries, states
 
@@ -277,7 +327,7 @@ def _parse_library_entry(
         return provider
     source = sources.get(provider)
     if source is None:
-        return LoadoutError(ErrorCode.INVALID_POLICY, f"{path}.provider", "unknown Provider")
+        return _policy_error(f"{path}.provider", "unknown Provider")
 
     skill_path = _relative_path(record["path"], f"{path}.path")
     if isinstance(skill_path, LoadoutError):
@@ -295,13 +345,11 @@ def _parse_library_entry(
 
     if isinstance(source, DirectoryPolicy):
         if "revision" in record:
-            return LoadoutError(
-                ErrorCode.INVALID_RECORD, f"{path}.revision", "Directory Skill has no revision"
-            )
+            return _record_error(f"{path}.revision", "Directory Skill has no revision")
         return provider, LibraryEntry(DirectorySelection(skill_path), tree, state, previous)
 
     if "revision" not in record:
-        return LoadoutError(ErrorCode.INVALID_RECORD, f"{path}.revision", "missing Git revision")
+        return _record_error(f"{path}.revision", "missing Git revision")
     revision = _hex(record["revision"], _GIT_REVISION_HEX_DIGITS, f"{path}.revision")
     if isinstance(revision, LoadoutError):
         return revision
@@ -309,9 +357,7 @@ def _parse_library_entry(
         root == "." or skill_path == root or skill_path.startswith(root + "/")
         for root in source.skill_roots
     ):
-        return LoadoutError(
-            ErrorCode.INVALID_POLICY, f"{path}.path", "Skill is outside Git skill_roots"
-        )
+        return _policy_error(f"{path}.path", "Skill is outside Git skill_roots")
 
     return provider, LibraryEntry(GitSelection(revision, skill_path), tree, state, previous)
 
@@ -320,21 +366,15 @@ def _parse_library_state(record: Mapping[str, object], path: str) -> LibraryStat
     value = record["state"]
     if value == "available":
         if "archive_reason" in record:
-            return LoadoutError(
-                ErrorCode.INVALID_RECORD,
-                f"{path}.archive_reason",
-                "available Skill has no archive reason",
-            )
+            return _record_error(f"{path}.archive_reason", "available Skill has no archive reason")
         return Available()
 
     if value != "archived":
-        return LoadoutError(ErrorCode.INVALID_RECORD, f"{path}.state", "unknown Library state")
+        return _record_error(f"{path}.state", "unknown Library state")
 
     reason = record.get("archive_reason")
     if not isinstance(reason, str) or not reason.strip():
-        return LoadoutError(
-            ErrorCode.INVALID_RECORD, f"{path}.archive_reason", "archived Skill requires a reason"
-        )
+        return _record_error(f"{path}.archive_reason", "archived Skill requires a reason")
     return Archived(reason)
 
 
@@ -358,34 +398,24 @@ def _parse_loadout(value: object, states: Mapping[str, LibraryState]) -> Loadout
 
     shared_names = set(shared)
     if any(name in shared_names for name in omp):
-        return LoadoutError(
-            ErrorCode.INVALID_POLICY, "loadout.additions.omp", "shared and OMP additions overlap"
-        )
+        return _policy_error("loadout.additions.omp", "shared and OMP additions overlap")
     if any(name in shared_names for name in claude):
-        return LoadoutError(
-            ErrorCode.INVALID_POLICY,
-            "loadout.additions.claude",
-            "shared and Claude additions overlap",
-        )
+        return _policy_error("loadout.additions.claude", "shared and Claude additions overlap")
 
     for names in (shared, omp, claude):
         for name in names:
             state = states.get(name)
             if state is None:
-                return LoadoutError(
-                    ErrorCode.INVALID_POLICY, "loadout", f"Skill {name} is absent from Library"
-                )
+                return _policy_error("loadout", f"Skill {name} is absent from Library")
             if isinstance(state, Archived):
-                return LoadoutError(
-                    ErrorCode.INVALID_POLICY, "loadout", f"Skill {name} is archived"
-                )
+                return _policy_error("loadout", f"Skill {name} is archived")
 
     return Loadout(shared, omp, claude)
 
 
 def _object(value: object, path: str) -> dict[str, object] | LoadoutError:
     if not isinstance(value, dict):
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected object")
+        return _record_error(path, "expected object")
     return cast(dict[str, object], value)
 
 
@@ -398,11 +428,11 @@ def _fields(
 
     for key in required:
         if key not in record:
-            return LoadoutError(ErrorCode.INVALID_RECORD, f"{path}.{key}", "missing required field")
+            return _record_error(f"{path}.{key}", "missing required field")
     extra = record.keys() - set(required) - set(optional)
     if extra:
         key = min(extra)
-        return LoadoutError(ErrorCode.INVALID_RECORD, f"{path}.{key}", "unknown field")
+        return _record_error(f"{path}.{key}", "unknown field")
     return record
 
 
@@ -415,34 +445,28 @@ def _name(value: object, path: str) -> str | LoadoutError:
         or "--" in value
         or any(char not in _NAME_CHARS for char in value)
     ):
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected clean ASCII name")
+        return _record_error(path, "expected clean ASCII name")
     return value
 
 
 def _hex(value: object, width: int, path: str) -> str | LoadoutError:
     if not isinstance(value, str) or len(value) != width or any(char not in _HEX for char in value):
-        return LoadoutError(
-            ErrorCode.INVALID_RECORD, path, f"expected {width}-character lowercase hex"
-        )
+        return _record_error(path, f"expected {width}-character lowercase hex")
     return value
 
 
 def _relative_path(value: object, path: str) -> str | LoadoutError:
     if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
-        return LoadoutError(
-            ErrorCode.INVALID_RECORD, path, "expected normalized relative POSIX path"
-        )
+        return _record_error(path, "expected normalized relative POSIX path")
     parts = PurePosixPath(value)
     if parts.is_absolute() or ".." in parts.parts or str(parts) != value:
-        return LoadoutError(
-            ErrorCode.INVALID_RECORD, path, "expected normalized relative POSIX path"
-        )
+        return _record_error(path, "expected normalized relative POSIX path")
     return value
 
 
 def _names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
     if not isinstance(value, list):
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected name array")
+        return _record_error(path, "expected name array")
 
     names: list[str] = []
     for index, raw in enumerate(cast(list[object], value)):
@@ -452,7 +476,7 @@ def _names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
         names.append(name)
 
     if len(set(names)) != len(names):
-        return LoadoutError(ErrorCode.INVALID_POLICY, path, "names must be unique")
+        return _policy_error(path, "names must be unique")
     return tuple(names)
 
 
@@ -461,5 +485,17 @@ def _loadout_names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
     if isinstance(names, LoadoutError):
         return names
     if names != tuple(sorted(names)):
-        return LoadoutError(ErrorCode.INVALID_POLICY, path, "Loadout names must be sorted")
+        return _policy_error(path, "Loadout names must be sorted")
     return names
+
+
+def _record_error(path: str, message: str) -> LoadoutError:
+    return LoadoutError(ErrorCode.INVALID_RECORD, path, message)
+
+
+def _policy_error(path: str, message: str) -> LoadoutError:
+    return LoadoutError(ErrorCode.INVALID_POLICY, path, message)
+
+
+def _unsupported_error(path: str, message: str) -> LoadoutError:
+    return LoadoutError(ErrorCode.UNSUPPORTED_RECORD, path, message)

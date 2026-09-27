@@ -6,8 +6,8 @@ See the [domain glossary](CONTEXT.md) for the project-specific language.
 
 ## Rewrite status
 
-This branch remains architecture-first. It now contains the reviewed LikeC4 model and a small,
-declarative Python domain model. There is no runnable Agent Loadout CLI in this worktree yet.
+This branch remains architecture-first. It now contains the reviewed LikeC4 model and strict
+configuration parsers. There is no runnable Agent Loadout CLI in this worktree yet.
 
 The current v0.4 implementation remains runnable in the sibling `current` worktree.
 
@@ -37,7 +37,7 @@ corepack pnpm run lint:md
 Use `corepack pnpm run architecture:dev` for local interactive preview. Static-site output from
 `corepack pnpm run architecture:build` is generated under `.likec4-dist/` and is not committed.
 
-## Python domain model
+## Python configuration values
 
 `src/agent_loadout/model.py` groups portable desired policy by Provider. `DirectoryPolicy` and
 `GitPolicy` each own one Source policy and Skill-name-keyed entries with matching selection types.
@@ -50,13 +50,19 @@ still has separate Provider-keyed `sources` and Skill-keyed `library` maps.
 `config.parse_desired(data)` is the fallible seam for UTF-8 desired JSON. It rejects malformed
 records, validates names, Source kinds and Git origins, checks Library and Loadout relationships,
 and returns either a copied immutable `DesiredPolicy` or a structured `LoadoutError` value.
+
+`model.DirectoryLocations` holds machine-local Directory roots separately from portable desired
+policy. `config.parse_locations(data, desired)` accepts a locations JSON document or `None` for an
+absent document. It requires exactly one root per configured Directory Provider; absence is valid
+only when there are no Directory Providers. Roots must be lexically normalised absolute POSIX paths.
+Directory existence and resolution are checked later at inspection, not during parsing.
+
 `records.decode_json` preserves duplicate keys long enough to refuse them. Domain dataclasses are
 simple values constructed only after validation; their annotations do not validate arbitrary
-direct Python calls. Machine-local `locations.json`, Source content, Reviews, Plans, and
-Publication are not implemented here.
+direct Python calls. Source content, Reviews, Plans, and Publication are not implemented here.
 
 From the root of this `rewrite` worktree, create the isolated development environment and run
-the domain tests:
+the configuration tests:
 
 ```sh
 uv sync &&
