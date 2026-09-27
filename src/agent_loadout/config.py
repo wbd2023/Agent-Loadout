@@ -28,6 +28,9 @@ from .records import decode_json
 _NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 _HEX = "0123456789abcdef"
 _HOST_LABEL_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
+_MAX_DNS_LABEL_LENGTH = 63
+_TREE_SHA256_HEX_DIGITS = 64
+_GIT_REVISION_HEX_DIGITS = 40
 
 type _Entry = LibraryEntry[DirectorySelection] | LibraryEntry[GitSelection]
 
@@ -48,16 +51,16 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     if version != 1:
         return LoadoutError(ErrorCode.UNSUPPORTED_RECORD, "schema_version", "unsupported version")
 
-    sources = _sources(record["sources"])
+    sources = _parse_sources(record["sources"])
     if isinstance(sources, LoadoutError):
         return sources
 
-    library = _library(record["library"], sources)
+    library = _parse_library(record["library"], sources)
     if isinstance(library, LoadoutError):
         return library
     entries, states = library
 
-    loadout = _loadout(record["loadout"], states)
+    loadout = _parse_loadout(record["loadout"], states)
     if isinstance(loadout, LoadoutError):
         return loadout
 
@@ -76,7 +79,8 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     return DesiredPolicy(MappingProxyType(providers), loadout)
 
 
-def _sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
+def _parse_sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
+    """Validate Source metadata; entries are attached after document validation."""
     records = _object(value, "sources")
     if isinstance(records, LoadoutError):
         return records
@@ -99,6 +103,7 @@ def _sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
             return LoadoutError(
                 ErrorCode.INVALID_RECORD, f"{path}.kind", "expected Source kind string"
             )
+
         if kind == "directory":
             source = _fields(candidate, path, ("kind",))
             if isinstance(source, LoadoutError):
@@ -115,11 +120,11 @@ def _sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
         if isinstance(source, LoadoutError):
             return source
 
-        repository = _repository(source["repository"], f"{path}.repository")
+        repository = _parse_git_repository(source["repository"], f"{path}.repository")
         if isinstance(repository, LoadoutError):
             return repository
 
-        roots = _roots(source["skill_roots"], f"{path}.skill_roots")
+        roots = _parse_skill_roots(source["skill_roots"], f"{path}.skill_roots")
         if isinstance(roots, LoadoutError):
             return roots
 
@@ -142,7 +147,77 @@ def _sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
     return sources
 
 
-def _library(
+def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
+    if (
+        not isinstance(value, str)
+        or not value.isascii()
+        or not value.isprintable()
+        or " " in value
+        or "?" in value
+        or "#" in value
+    ):
+        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected HTTPS Git repository URL")
+    try:
+        url = urlsplit(value)
+        host = url.hostname
+        port = url.port
+    except ValueError:
+        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid HTTPS Git repository URL")
+    if (
+        url.scheme != "https"
+        or not host
+        or not host.isascii()
+        or url.username is not None
+        or url.password is not None
+        or port == 0
+    ):
+        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected credential-free HTTPS URL")
+
+    if ":" in host:
+        try:
+            host = f"[{ipaddress.IPv6Address(host).compressed}]"
+        except ValueError:
+            return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository host")
+    elif any(
+        not label
+        or len(label) > _MAX_DNS_LABEL_LENGTH
+        or label[0] == "-"
+        or label[-1] == "-"
+        or any(char not in _HOST_LABEL_CHARS for char in label)
+        for label in host.split(".")
+    ):
+        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository host")
+
+    url_path = url.path.rstrip("/")
+    if not url_path.startswith("/") or "%" in url_path:
+        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository path")
+    relative = _relative_path(url_path[1:], path)
+    if isinstance(relative, LoadoutError) or relative == ".":
+        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository path")
+
+    authority = host if port in (None, 443) else f"{host}:{port}"
+    return f"https://{authority}/{relative}"
+
+
+def _parse_skill_roots(value: object, path: str) -> tuple[str, ...] | LoadoutError:
+    if not isinstance(value, list) or not value:
+        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected nonempty skill_roots array")
+    roots: list[str] = []
+    for index, raw in enumerate(cast(list[object], value)):
+        root = _relative_path(raw, f"{path}.{index}")
+        if isinstance(root, LoadoutError):
+            return root
+        roots.append(root)
+    if ("." in roots and len(roots) != 1) or len(set(roots)) != len(roots):
+        return LoadoutError(
+            ErrorCode.INVALID_POLICY, path, "skill_roots must be unique and nonoverlapping"
+        )
+    if any(child.startswith(parent + "/") for parent in roots for child in roots):
+        return LoadoutError(ErrorCode.INVALID_POLICY, path, "skill_roots must not overlap")
+    return tuple(roots)
+
+
+def _parse_library(
     value: object, sources: Mapping[str, ProviderPolicy]
 ) -> tuple[dict[str, dict[str, _Entry]], dict[str, LibraryState]] | LoadoutError:
     records = _object(value, "library")
@@ -159,7 +234,7 @@ def _library(
         if isinstance(checked_name, LoadoutError):
             return checked_name
 
-        parsed = _entry(value, path, sources)
+        parsed = _parse_library_entry(value, path, sources)
         if isinstance(parsed, LoadoutError):
             return parsed
         provider, entry = parsed
@@ -185,7 +260,7 @@ def _library(
     return entries, states
 
 
-def _entry(
+def _parse_library_entry(
     value: object, path: str, sources: Mapping[str, ProviderPolicy]
 ) -> tuple[str, _Entry] | LoadoutError:
     record = _fields(
@@ -207,11 +282,11 @@ def _entry(
     skill_path = _relative_path(record["path"], f"{path}.path")
     if isinstance(skill_path, LoadoutError):
         return skill_path
-    tree = _hex(record["tree_sha256"], 64, f"{path}.tree_sha256")
+    tree = _hex(record["tree_sha256"], _TREE_SHA256_HEX_DIGITS, f"{path}.tree_sha256")
     if isinstance(tree, LoadoutError):
         return tree
 
-    state = _state(record, path)
+    state = _parse_library_state(record, path)
     if isinstance(state, LoadoutError):
         return state
     previous = _names(record.get("former_names", []), f"{path}.former_names")
@@ -227,7 +302,7 @@ def _entry(
 
     if "revision" not in record:
         return LoadoutError(ErrorCode.INVALID_RECORD, f"{path}.revision", "missing Git revision")
-    revision = _hex(record["revision"], 40, f"{path}.revision")
+    revision = _hex(record["revision"], _GIT_REVISION_HEX_DIGITS, f"{path}.revision")
     if isinstance(revision, LoadoutError):
         return revision
     if not any(
@@ -241,7 +316,7 @@ def _entry(
     return provider, LibraryEntry(GitSelection(revision, skill_path), tree, state, previous)
 
 
-def _state(record: Mapping[str, object], path: str) -> LibraryState | LoadoutError:
+def _parse_library_state(record: Mapping[str, object], path: str) -> LibraryState | LoadoutError:
     value = record["state"]
     if value == "available":
         if "archive_reason" in record:
@@ -254,6 +329,7 @@ def _state(record: Mapping[str, object], path: str) -> LibraryState | LoadoutErr
 
     if value != "archived":
         return LoadoutError(ErrorCode.INVALID_RECORD, f"{path}.state", "unknown Library state")
+
     reason = record.get("archive_reason")
     if not isinstance(reason, str) or not reason.strip():
         return LoadoutError(
@@ -262,7 +338,7 @@ def _state(record: Mapping[str, object], path: str) -> LibraryState | LoadoutErr
     return Archived(reason)
 
 
-def _loadout(value: object, states: Mapping[str, LibraryState]) -> Loadout | LoadoutError:
+def _parse_loadout(value: object, states: Mapping[str, LibraryState]) -> Loadout | LoadoutError:
     record = _fields(value, "loadout", ("shared", "additions"))
     if isinstance(record, LoadoutError):
         return record
@@ -387,72 +463,3 @@ def _loadout_names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
     if names != tuple(sorted(names)):
         return LoadoutError(ErrorCode.INVALID_POLICY, path, "Loadout names must be sorted")
     return names
-
-
-def _roots(value: object, path: str) -> tuple[str, ...] | LoadoutError:
-    if not isinstance(value, list) or not value:
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected nonempty skill_roots array")
-    roots: list[str] = []
-    for index, raw in enumerate(cast(list[object], value)):
-        root = _relative_path(raw, f"{path}.{index}")
-        if isinstance(root, LoadoutError):
-            return root
-        roots.append(root)
-    if ("." in roots and len(roots) != 1) or len(set(roots)) != len(roots):
-        return LoadoutError(
-            ErrorCode.INVALID_POLICY, path, "skill_roots must be unique and nonoverlapping"
-        )
-    if any(child.startswith(parent + "/") for parent in roots for child in roots):
-        return LoadoutError(ErrorCode.INVALID_POLICY, path, "skill_roots must not overlap")
-    return tuple(roots)
-
-
-def _repository(value: object, path: str) -> str | LoadoutError:
-    if (
-        not isinstance(value, str)
-        or not value.isascii()
-        or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value)
-        or "?" in value
-        or "#" in value
-    ):
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected HTTPS Git repository URL")
-    try:
-        url = urlsplit(value)
-        host = url.hostname
-        port = url.port
-    except ValueError:
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid HTTPS Git repository URL")
-    if (
-        url.scheme != "https"
-        or not host
-        or not host.isascii()
-        or url.username is not None
-        or url.password is not None
-        or port == 0
-    ):
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "expected credential-free HTTPS URL")
-
-    if ":" in host:
-        try:
-            host = f"[{ipaddress.IPv6Address(host).compressed}]"
-        except ValueError:
-            return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository host")
-    elif any(
-        not label
-        or len(label) > 63
-        or label[0] == "-"
-        or label[-1] == "-"
-        or any(char not in _HOST_LABEL_CHARS for char in label)
-        for label in host.split(".")
-    ):
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository host")
-
-    url_path = url.path.rstrip("/")
-    if not url_path.startswith("/") or "%" in url_path:
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository path")
-    relative = _relative_path(url_path[1:], path)
-    if isinstance(relative, LoadoutError) or relative == ".":
-        return LoadoutError(ErrorCode.INVALID_RECORD, path, "invalid repository path")
-
-    authority = host if port in (None, 443) else f"{host}:{port}"
-    return f"https://{authority}/{relative}"
