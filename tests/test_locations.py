@@ -10,7 +10,7 @@ from agent_loadout.errors import ErrorCode, LoadoutError
 from agent_loadout.model import DesiredPolicy, DirectoryLocations
 
 
-def desired_with(sources: dict[str, object]) -> DesiredPolicy:
+def desired_policy_with_sources(sources: dict[str, object]) -> DesiredPolicy:
     record: dict[str, object] = {
         "schema_version": 1,
         "sources": sources,
@@ -24,7 +24,7 @@ def desired_with(sources: dict[str, object]) -> DesiredPolicy:
 
 class LocationsRecordTests(unittest.TestCase):
     def test_exact_bindings_are_immutable_without_inspecting_disk(self) -> None:
-        policy = desired_with(
+        policy = desired_policy_with_sources(
             {
                 "local": {"kind": "directory"},
                 "unused": {"kind": "directory"},
@@ -48,13 +48,13 @@ class LocationsRecordTests(unittest.TestCase):
         self.assertEqual(locations.directory_roots["local"], "/uncreated/skills")
 
     def test_absence_requires_no_directory_providers(self) -> None:
-        empty = desired_with({})
+        empty = desired_policy_with_sources({})
         omitted = parse_locations(None, empty)
         explicit = parse_locations('{"schema_version":1,"directory_roots":{}}', empty)
         assert isinstance(omitted, DirectoryLocations)
         self.assertEqual(omitted, explicit)
 
-        git_only = desired_with(
+        git_only = desired_policy_with_sources(
             {
                 "upstream": {
                     "kind": "git",
@@ -65,7 +65,7 @@ class LocationsRecordTests(unittest.TestCase):
             }
         )
         self.assertIsInstance(parse_locations(None, git_only), DirectoryLocations)
-        directory = desired_with({"unused": {"kind": "directory"}})
+        directory = desired_policy_with_sources({"unused": {"kind": "directory"}})
         for data in (None, '{"schema_version":1,"directory_roots":{}}'):
             with self.subTest(data=data):
                 result = parse_locations(data, directory)
@@ -76,7 +76,9 @@ class LocationsRecordTests(unittest.TestCase):
                 )
 
     def test_nonempty_locations_still_require_every_directory_provider(self) -> None:
-        policy = desired_with({"local": {"kind": "directory"}, "unused": {"kind": "directory"}})
+        policy = desired_policy_with_sources(
+            {"local": {"kind": "directory"}, "unused": {"kind": "directory"}}
+        )
         data = '{"schema_version":1,"directory_roots":{"local":"/srv/skills"}}'
         result = parse_locations(data, policy)
         assert isinstance(result, LoadoutError)
@@ -86,7 +88,7 @@ class LocationsRecordTests(unittest.TestCase):
         )
 
     def test_extra_git_and_unknown_provider_roots_are_refused(self) -> None:
-        policy = desired_with(
+        policy = desired_policy_with_sources(
             {
                 "local": {"kind": "directory"},
                 "upstream": {
@@ -111,7 +113,7 @@ class LocationsRecordTests(unittest.TestCase):
                 )
 
     def test_document_fields_and_strict_json_are_checked(self) -> None:
-        policy = desired_with({"local": {"kind": "directory"}})
+        policy = desired_policy_with_sources({"local": {"kind": "directory"}})
         for data, code, path in (
             (b"\xff", ErrorCode.INVALID_RECORD, "$"),
             (
@@ -152,7 +154,7 @@ class LocationsRecordTests(unittest.TestCase):
                 self.assertEqual((result.code, result.path), (code, path))
 
     def test_roots_are_lexically_normalised_absolute_paths(self) -> None:
-        policy = desired_with({"local": {"kind": "directory"}})
+        policy = desired_policy_with_sources({"local": {"kind": "directory"}})
         for root in (
             "",
             "relative",
@@ -176,7 +178,7 @@ class LocationsRecordTests(unittest.TestCase):
                 )
 
     def test_directory_provider_names_use_the_portable_name_rule(self) -> None:
-        policy = desired_with({})
+        policy = desired_policy_with_sources({})
         data = '{"schema_version":1,"directory_roots":{"bad--name":"/srv/skills"}}'
         result = parse_locations(data, policy)
         assert isinstance(result, LoadoutError)

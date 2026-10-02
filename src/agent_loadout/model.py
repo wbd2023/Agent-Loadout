@@ -90,3 +90,15 @@ class DirectoryLocations:
     """Machine-local roots keyed by Directory Provider."""
 
     directory_roots: Mapping[str, str]
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryInspection:
+    """Checked Directory Skill content and its exact Source provenance."""
+
+    provider: str
+    name: str
+    root: str
+    path: str
+    tree_hash_version: int
+    tree_sha256: str

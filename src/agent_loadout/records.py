@@ -1,5 +1,6 @@
-"""Decode JSON records without losing invalid input before policy validation."""
+"""Strict JSON decoding, canonical encoding, and domain-separated identities."""
 
+import hashlib
 import json
 import math
 from typing import cast
@@ -30,6 +31,21 @@ def decode_json(data: bytes | str) -> object | LoadoutError:
         return _materialise(parsed, _JSON_ROOT_PATH)
     except RecursionError:
         return _record_error(_JSON_ROOT_PATH, "JSON nesting exceeds the supported depth")
+
+
+def encode_canonical_json(value: object) -> bytes:
+    """Encode a validated JSON value without whitespace or a trailing newline."""
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    ).encode("utf-8")
+
+
+def record_id(domain: bytes, payload: bytes) -> str:
+    """Hash canonical bytes under a versioned, NUL-delimited domain."""
+    digest = hashlib.sha256(domain)
+    digest.update(b"\0")
+    digest.update(payload)
+    return digest.hexdigest()
 
 
 def _materialise(value: object, path: str) -> object | LoadoutError:

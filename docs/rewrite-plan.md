@@ -287,6 +287,14 @@ Skill-keyed. `config.parse_desired` strictly checks the authored record, groups 
 Provider, and constructs the immutable model once. The flat JSON maps are not retained as a
 second authority.
 
+Read-only Directory inspection separates selected-root metadata from recursive hashing. The root's
+regular SKILL.md is read once; its original bytes feed the v2 file digest while strict UTF-8
+decoding retains at most 65,536 characters for frontmatter parsing. Decoding continues through EOF
+after that prefix is full. The closing frontmatter delimiter must fit within the retained prefix.
+Other entries, including nested SKILL.md files, are hashed as bytes without metadata interpretation.
+Descendant hash functions return only digests. Unsafe entries remain refusals even when a root
+SKILL.md is missing or is a directory. This inspection does not freeze the mutable Source.
+
 #### Loadout
 
 The one cross-Harness Loadout is:
@@ -319,8 +327,18 @@ These are concrete supported Harnesses, not a generic adapter configuration lang
 #### Desired identity
 
 `desired_id` is a domain-separated SHA-256 hash of normalized portable policy. `locations_id` is a
-separate domain-separated hash of normalized machine-local bindings. Both exclude whitespace, key
-order, and the generated trailing newline.
+separate domain-separated hash of normalized machine-local bindings. Canonical schema-v1 document
+bytes reconstruct the validated JSON layout from domain values. Encoding uses UTF-8 JSON with sorted
+object keys, no optional whitespace, unescaped Unicode except required JSON escapes, and no BOM or
+trailing newline. Non-finite numbers are refused. The hash inputs are respectively
+`b"agent-loadout-desired-v1\0" + encode_desired` and
+`b"agent-loadout-locations-v1\0" + encode_locations`; IDs are lowercase SHA-256 hex. A generated
+document may append one newline, but the newline does not enter the hash. Absent and explicitly
+empty locations documents yield the same bindings and identity.
+
+In version 1, Git `skill_roots` and Library `former_names` retain authored order and that order
+affects `desired_id`; it is not a Source precedence rule. Loadout arrays must already be sorted.
+Changing array identity semantics requires a new ID-version contract.
 
 Unused Source policy does not change a generation. A desired-based Plan binds the desired semantics
 and only the resolved Directory root entries its target uses; unrelated machine-location changes do
@@ -882,9 +900,9 @@ application coordinator
 Target modules are:
 
 - `model.py`: pure frozen domain values
-- `records.py`: strict JSON primitives, canonical encoding, and derived identities
-- `config.py`: strict desired and locations document parsing, cross-validation, and canonical
-  semantics
+- `records.py`: strict JSON primitives, canonical encoding, and domain-separated hash mechanics
+- `config.py`: strict desired and locations parsing, cross-validation, canonical policy projection,
+  and typed identities
 - `reviews.py`: exact approval and sticky revocation authority with strict atomic persistence
 - `sources.py`: Directory and pinned-Git acquisition from explicit resolved inputs
 - `updates.py`: first-observed state, preparation, soak enforcement, and complete Review material
@@ -937,6 +955,9 @@ Required future codes cover unmanaged state, busy lock, stale Plan, unapproved o
 pending soak, Source mismatch, unsafe trees, collisions, corrupt generations, journal mismatch,
 Recovery drift, unsupported Harness topology, OMP setting drift, and I/O failure. Unexpected
 programmer defects still raise exceptions.
+
+Unsafe-tree refusals escape included filesystem entry names as ASCII, so non-UTF-8 names and control
+characters cannot disrupt UTF-8 diagnostics.
 
 Argparse usage errors return 2, returned operational refusals return 1, and success or semantic
 no-op returns 0. JSON output exposes the same structured code. Tests assert codes and observable

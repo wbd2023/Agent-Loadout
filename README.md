@@ -6,8 +6,9 @@ See the [domain glossary](CONTEXT.md) for the project-specific language.
 
 ## Rewrite status
 
-This branch remains architecture-first. It now contains the reviewed LikeC4 model and strict
-configuration parsers. There is no runnable Agent Loadout CLI in this worktree yet.
+This branch remains architecture-first. It now contains the reviewed LikeC4 model, strict
+configuration parsing, and read-only Directory Skill inspection. There is no runnable Agent Loadout
+CLI in this worktree yet.
 
 The current v0.4 implementation remains runnable in the sibling `current` worktree.
 
@@ -37,7 +38,7 @@ corepack pnpm run lint:md
 Use `corepack pnpm run architecture:dev` for local interactive preview. Static-site output from
 `corepack pnpm run architecture:build` is generated under `.likec4-dist/` and is not committed.
 
-## Python configuration values
+## Python configuration and Source inspection
 
 `src/agent_loadout/model.py` groups portable desired policy by Provider. `DirectoryPolicy` and
 `GitPolicy` each own one Source policy and Skill-name-keyed entries with matching selection types.
@@ -55,19 +56,39 @@ and returns either a copied immutable `DesiredPolicy` or a structured `LoadoutEr
 policy. `config.parse_locations(data, desired)` accepts a locations JSON document or `None` for an
 absent document. It requires exactly one root per configured Directory Provider; absence is valid
 only when there are no Directory Providers. Roots must be lexically normalised absolute POSIX paths.
-Directory existence and resolution are checked later at inspection, not during parsing.
+Directory existence and no-follow checks happen during Source inspection, not parsing.
+
+`config.encode_desired(policy)` and `config.encode_locations(locations)` reconstruct compact,
+newline-free UTF-8 JSON from validated values. `config.desired_id` and `config.locations_id` hash
+those bytes under separate versioned domains. Whitespace, object-key order, and JSON escape spelling
+in authored input do not affect these IDs; Git `skill_roots` and Library `former_names` retain their
+authored order in version 1.
 
 `records.decode_json` preserves duplicate keys long enough to refuse them. Domain dataclasses are
 simple values constructed only after validation; their annotations do not validate arbitrary
-direct Python calls. Source content, Reviews, Plans, and Publication are not implemented here.
+direct Python calls.
+
+`sources.inspect_directory_skill` checks one selected Directory Skill against its configured root,
+SKILL.md name, and tree-hash v2 digest. `filesystem.py` reads the selected tree through pinned
+no-follow descriptors and refuses symlinks, unsupported entry types, and special permission bits.
+Shared checked-entry scopes verify modes and observed stability before returning results, and close
+readable descriptors on success or failure.
+The selected-root inspector reads and hashes its regular SKILL.md once, validates UTF-8 through EOF,
+and retains at most 65,536 characters for frontmatter parsing. Descendant hashing returns only
+digests; nested SKILL.md files are ordinary binary payload, not metadata for the selected Skill.
+`integrity.py` owns the versioned hash framing. An immutable `DirectoryInspection` records the
+checked `{root, path, tree}` provenance. It does not freeze a Source that another process can
+mutate. Git acquisition, Reviews, Plans, and Publication are not implemented here.
 
 From the root of this `rewrite` worktree, create the isolated development environment and run
-the configuration tests:
+the Python tests:
 
 ```sh
 uv sync &&
 uv run python -m unittest discover -s tests
 ```
+
+For Python function-naming guidance, see [the naming guide](docs/python-function-naming.md).
 
 In VS Code, use **Python: Select Interpreter** to choose this worktree's `.venv/bin/python`.
 The editable installation then resolves `agent_loadout` even when the workspace is a parent or

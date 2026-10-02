@@ -1,0 +1,62 @@
+# Naming Python Functions
+
+A useful function name lets a reader predict the result, refusal mode, and side effects at the call
+site. Use descriptive `lower_case_with_underscores`. [PEP 8] says public names should reflect usage
+rather than implementation, and [Google's Python style guide] recommends descriptive names without
+ambiguous abbreviations. Neither requires every function to start with a verb. Project consistency
+matters more than a grammatical rule.
+
+These are review heuristics for Python code in this rewrite, not a new linter or a demand to rename
+working interfaces. Use the terms in the [domain glossary] instead of inventing synonyms for
+Provider, Source, Library, or Loadout.
+
+## Choose a name from the contract
+
+First ask what the function accepts, returns, refuses, and changes. Then choose the smallest name
+that makes those facts apparent at a call site:
+
+- `parse_*` interprets external input into a validated domain value, possibly returning
+  `LoadoutError`. For example, `parse_desired(data)` checks an entire human-owned document.
+- `decode_*` handles a representation rather than domain policy. `decode_json(data)` checks JSON
+  syntax and values; it does not decide whether a Provider or Loadout is valid.
+- `check_*` validates a value and returns it unchanged or returns an error value. `_check_name`
+  validates a clean name rather than looking one up; it does not promise a boolean result. Use a
+  return annotation to make the refusal mode visible.
+- `normalise_*` transforms an accepted representation without I/O. Do not use it for a function
+  that only checks a value, or add a separate function when normalisation belongs to parsing.
+- `encode_*` produces bytes or text from a value. If exact canonical bytes matter, state that
+  guarantee in the interface and docstring. `encode_desired(policy) -> bytes` returns canonical
+  schema-v1 JSON; its byte format is part of the identity contract.
+- `read_*` or `load_*` signals I/O. Distinguish loading a file from parsing bytes already read.
+  `write_*` and `apply_*` should likewise signal mutation.
+- `is_*` and `has_*` should answer a boolean question, not return a parsed object or an error value.
+
+A noun is also appropriate when the call asks for a pure derived value or constructs a value.
+`desired_id(policy)` returns an identity, `_field_path(parent, field)` returns a path, and a test
+fixture such as `desired_record()` builds a record. Do not invent an awkward verb just to satisfy a
+verb-first rule. Factories such as `_record_error(path, message)` similarly name the value produced.
+
+## Read the call, not just the definition
+
+`parse_desired(raw_document)` signals validation of external input,
+`encode_desired(policy)` produces canonical bytes, and `desired_id(policy)` derives an identity.
+These are different contracts even though none performs file I/O. Their return annotations tell the
+caller whether to expect bytes, an ID, or a possible `LoadoutError`.
+
+A short private name may be clear within a small module, but a public name must also work when
+imported alone. Consider changing a name if a reader reasonably mistakes validation for lookup,
+conversion for checking, or I/O for pure computation.
+
+When a name is weak, inspect its callers, return type, errors, and established owner before
+renaming it. Migrate every caller, test, and document together; do not retain a second alias solely
+for spelling. Avoid helpers whose only purpose is to shorten or reformat a call. Consistency means
+similar responsibilities share vocabulary, not that every function has the same grammatical shape.
+
+## Sources
+
+- [PEP 8]: function/variable naming, public usage, and project-level consistency.
+- [Google's Python style guide]: descriptive names, scope-appropriate detail, and test naming.
+
+[pep 8]: https://peps.python.org/pep-0008/#naming-conventions
+[google's python style guide]: https://google.github.io/styleguide/pyguide.html#s3.16-naming
+[domain glossary]: ../CONTEXT.md

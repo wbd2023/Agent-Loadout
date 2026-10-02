@@ -1,1 +1,1 @@
-"""Agent Loadout configuration and domain values."""
+"""Agent Loadout policy, records, and Source inspection."""

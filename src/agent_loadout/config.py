@@ -4,6 +4,7 @@ import ipaddress
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import timedelta
+from itertools import chain
 from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import cast
@@ -24,7 +25,7 @@ from .model import (
     Loadout,
     ProviderPolicy,
 )
-from .records import decode_json
+from .records import decode_json, encode_canonical_json, record_id
 
 _NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 _HEX = "0123456789abcdef"
@@ -32,6 +33,11 @@ _HOST_LABEL_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 _MAX_DNS_LABEL_LENGTH = 63
 _TREE_SHA256_HEX_DIGITS = 64
 _GIT_REVISION_HEX_DIGITS = 40
+_SECONDS_PER_DAY = 86_400
+_DESIRED_SCHEMA_VERSION = 1
+_LOCATIONS_SCHEMA_VERSION = 1
+_DESIRED_ID_DOMAIN = b"agent-loadout-desired-v1"
+_LOCATIONS_ID_DOMAIN = b"agent-loadout-locations-v1"
 
 type _Entry = LibraryEntry[DirectorySelection] | LibraryEntry[GitSelection]
 
@@ -42,14 +48,14 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     if isinstance(decoded, LoadoutError):
         return decoded
 
-    record = _fields(decoded, "desired", ("schema_version", "sources", "library", "loadout"))
+    record = _check_fields(decoded, "desired", ("schema_version", "sources", "library", "loadout"))
     if isinstance(record, LoadoutError):
         return record
 
     version = record["schema_version"]
     if type(version) is not int:
         return _record_error("schema_version", "expected integer version")
-    if version != 1:
+    if version != _DESIRED_SCHEMA_VERSION:
         return _unsupported_error("schema_version", "unsupported version")
 
     sources = _parse_sources(record["sources"])
@@ -80,6 +86,49 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     return DesiredPolicy(MappingProxyType(providers), loadout)
 
 
+def encode_desired(policy: DesiredPolicy) -> bytes:
+    """Encode parser-validated policy in canonical desired.json form."""
+    sources: dict[str, object] = {}
+    library: dict[str, object] = {}
+    for provider, source in policy.providers.items():
+        if isinstance(source, DirectoryPolicy):
+            sources[provider] = {"kind": "directory"}
+        else:
+            soak = source.minimum_soak
+            seconds = soak.days * _SECONDS_PER_DAY + soak.seconds
+            if seconds < 0 or soak.microseconds:
+                raise ValueError("Git minimum soak must be a nonnegative whole-second duration")
+            sources[provider] = {
+                "kind": "git",
+                "repository": source.repository,
+                "skill_roots": source.skill_roots,
+                "minimum_soak_seconds": seconds,
+            }
+
+        for name, entry in source.entries.items():
+            library[name] = _library_entry_record(provider, entry)
+
+    return encode_canonical_json(
+        {
+            "schema_version": _DESIRED_SCHEMA_VERSION,
+            "sources": sources,
+            "library": library,
+            "loadout": {
+                "shared": policy.loadout.shared,
+                "additions": {
+                    "omp": policy.loadout.omp_additions,
+                    "claude": policy.loadout.claude_additions,
+                },
+            },
+        }
+    )
+
+
+def desired_id(policy: DesiredPolicy) -> str:
+    """Identify canonical portable policy independently of machine locations."""
+    return record_id(_DESIRED_ID_DOMAIN, encode_desired(policy))
+
+
 def parse_locations(
     data: bytes | str | None, desired: DesiredPolicy
 ) -> DirectoryLocations | LoadoutError:
@@ -90,26 +139,26 @@ def parse_locations(
         if isinstance(decoded, LoadoutError):
             return decoded
 
-        record = _fields(decoded, "locations", ("schema_version", "directory_roots"))
+        record = _check_fields(decoded, "locations", ("schema_version", "directory_roots"))
         if isinstance(record, LoadoutError):
             return record
 
         version = record["schema_version"]
         if type(version) is not int:
             return _record_error("schema_version", "expected integer version")
-        if version != 1:
+        if version != _LOCATIONS_SCHEMA_VERSION:
             return _unsupported_error("schema_version", "unsupported version")
 
-        bindings = _object(record["directory_roots"], "directory_roots")
+        bindings = _check_object(record["directory_roots"], "directory_roots")
         if isinstance(bindings, LoadoutError):
             return bindings
 
         for provider, raw_root in bindings.items():
             path = f"directory_roots.{provider}"
-            name = _name(provider, path)
+            name = _check_name(provider, path)
             if isinstance(name, LoadoutError):
                 return name
-            root = _absolute_path(raw_root, path)
+            root = _check_absolute_path(raw_root, path)
             if isinstance(root, LoadoutError):
                 return root
             roots[name] = root
@@ -131,7 +180,39 @@ def parse_locations(
     return DirectoryLocations(MappingProxyType(roots))
 
 
-def _absolute_path(value: object, path: str) -> str | LoadoutError:
+def encode_locations(locations: DirectoryLocations) -> bytes:
+    """Encode parser-validated machine-local roots without a trailing newline."""
+    return encode_canonical_json(
+        {
+            "schema_version": _LOCATIONS_SCHEMA_VERSION,
+            "directory_roots": dict(locations.directory_roots),
+        }
+    )
+
+
+def locations_id(locations: DirectoryLocations) -> str:
+    """Identify canonical machine-local Directory bindings."""
+    return record_id(_LOCATIONS_ID_DOMAIN, encode_locations(locations))
+
+
+def _library_entry_record(provider: str, entry: _Entry) -> dict[str, object]:
+    selection = entry.selection
+    record: dict[str, object] = {
+        "provider": provider,
+        "path": selection.path,
+        "tree_sha256": entry.tree_sha256,
+        "state": "archived" if isinstance(entry.state, Archived) else "available",
+    }
+    if isinstance(selection, GitSelection):
+        record["revision"] = selection.revision
+    if isinstance(entry.state, Archived):
+        record["archive_reason"] = entry.state.reason
+    if entry.former_names:
+        record["former_names"] = entry.former_names
+    return record
+
+
+def _check_absolute_path(value: object, path: str) -> str | LoadoutError:
     if not isinstance(value, str) or "\x00" in value:
         return _record_error(path, "expected normalised absolute POSIX path")
     parts = PurePosixPath(value)
@@ -147,18 +228,18 @@ def _absolute_path(value: object, path: str) -> str | LoadoutError:
 
 def _parse_sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
     """Validate Source metadata; entries are attached after document validation."""
-    records = _object(value, "sources")
+    records = _check_object(value, "sources")
     if isinstance(records, LoadoutError):
         return records
 
     sources: dict[str, ProviderPolicy] = {}
     for provider, value in records.items():
         path = f"sources.{provider}"
-        name = _name(provider, path)
+        name = _check_name(provider, path)
         if isinstance(name, LoadoutError):
             return name
 
-        candidate = _object(value, path)
+        candidate = _check_object(value, path)
         if isinstance(candidate, LoadoutError):
             return candidate
 
@@ -169,7 +250,7 @@ def _parse_sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
             return _record_error(f"{path}.kind", "expected Source kind string")
 
         if kind == "directory":
-            source = _fields(candidate, path, ("kind",))
+            source = _check_fields(candidate, path, ("kind",))
             if isinstance(source, LoadoutError):
                 return source
             sources[name] = DirectoryPolicy(MappingProxyType({}))
@@ -178,7 +259,7 @@ def _parse_sources(value: object) -> dict[str, ProviderPolicy] | LoadoutError:
         if kind != "git":
             return _unsupported_error(f"{path}.kind", "unknown Source kind")
 
-        source = _fields(
+        source = _check_fields(
             candidate, path, ("kind", "repository", "skill_roots", "minimum_soak_seconds")
         )
         if isinstance(source, LoadoutError):
@@ -224,7 +305,6 @@ def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
     if (
         url.scheme != "https"
         or not host
-        or not host.isascii()
         or url.username is not None
         or url.password is not None
         or port == 0
@@ -249,7 +329,7 @@ def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
     url_path = url.path.rstrip("/")
     if not url_path.startswith("/") or "%" in url_path:
         return _record_error(path, "invalid repository path")
-    relative = _relative_path(url_path[1:], path)
+    relative = _check_relative_path(url_path[1:], path)
     if isinstance(relative, LoadoutError) or relative == ".":
         return _record_error(path, "invalid repository path")
 
@@ -262,7 +342,7 @@ def _parse_skill_roots(value: object, path: str) -> tuple[str, ...] | LoadoutErr
         return _record_error(path, "expected nonempty skill_roots array")
     roots: list[str] = []
     for index, raw in enumerate(cast(list[object], value)):
-        root = _relative_path(raw, f"{path}.{index}")
+        root = _check_relative_path(raw, f"{path}.{index}")
         if isinstance(root, LoadoutError):
             return root
         roots.append(root)
@@ -276,7 +356,7 @@ def _parse_skill_roots(value: object, path: str) -> tuple[str, ...] | LoadoutErr
 def _parse_library(
     value: object, sources: Mapping[str, ProviderPolicy]
 ) -> tuple[dict[str, dict[str, _Entry]], dict[str, LibraryState]] | LoadoutError:
-    records = _object(value, "library")
+    records = _check_object(value, "library")
     if isinstance(records, LoadoutError):
         return records
 
@@ -286,7 +366,7 @@ def _parse_library(
 
     for name, value in records.items():
         path = f"library.{name}"
-        checked_name = _name(name, path)
+        checked_name = _check_name(name, path)
         if isinstance(checked_name, LoadoutError):
             return checked_name
 
@@ -313,7 +393,7 @@ def _parse_library(
 def _parse_library_entry(
     value: object, path: str, sources: Mapping[str, ProviderPolicy]
 ) -> tuple[str, _Entry] | LoadoutError:
-    record = _fields(
+    record = _check_fields(
         value,
         path,
         ("provider", "path", "tree_sha256", "state"),
@@ -322,24 +402,24 @@ def _parse_library_entry(
     if isinstance(record, LoadoutError):
         return record
 
-    provider = _name(record["provider"], f"{path}.provider")
+    provider = _check_name(record["provider"], f"{path}.provider")
     if isinstance(provider, LoadoutError):
         return provider
     source = sources.get(provider)
     if source is None:
         return _policy_error(f"{path}.provider", "unknown Provider")
 
-    skill_path = _relative_path(record["path"], f"{path}.path")
+    skill_path = _check_relative_path(record["path"], f"{path}.path")
     if isinstance(skill_path, LoadoutError):
         return skill_path
-    tree = _hex(record["tree_sha256"], _TREE_SHA256_HEX_DIGITS, f"{path}.tree_sha256")
+    tree = _check_hex(record["tree_sha256"], _TREE_SHA256_HEX_DIGITS, f"{path}.tree_sha256")
     if isinstance(tree, LoadoutError):
         return tree
 
     state = _parse_library_state(record, path)
     if isinstance(state, LoadoutError):
         return state
-    previous = _names(record.get("former_names", []), f"{path}.former_names")
+    previous = _parse_names(record.get("former_names", []), f"{path}.former_names")
     if isinstance(previous, LoadoutError):
         return previous
 
@@ -350,7 +430,7 @@ def _parse_library_entry(
 
     if "revision" not in record:
         return _record_error(f"{path}.revision", "missing Git revision")
-    revision = _hex(record["revision"], _GIT_REVISION_HEX_DIGITS, f"{path}.revision")
+    revision = _check_hex(record["revision"], _GIT_REVISION_HEX_DIGITS, f"{path}.revision")
     if isinstance(revision, LoadoutError):
         return revision
     if not any(
@@ -379,50 +459,49 @@ def _parse_library_state(record: Mapping[str, object], path: str) -> LibraryStat
 
 
 def _parse_loadout(value: object, states: Mapping[str, LibraryState]) -> Loadout | LoadoutError:
-    record = _fields(value, "loadout", ("shared", "additions"))
+    record = _check_fields(value, "loadout", ("shared", "additions"))
     if isinstance(record, LoadoutError):
         return record
-    additions = _fields(record["additions"], "loadout.additions", ("omp", "claude"))
+    additions = _check_fields(record["additions"], "loadout.additions", ("omp", "claude"))
     if isinstance(additions, LoadoutError):
         return additions
 
-    shared = _loadout_names(record["shared"], "loadout.shared")
+    shared = _parse_loadout_names(record["shared"], "loadout.shared")
     if isinstance(shared, LoadoutError):
         return shared
-    omp = _loadout_names(additions["omp"], "loadout.additions.omp")
+    omp = _parse_loadout_names(additions["omp"], "loadout.additions.omp")
     if isinstance(omp, LoadoutError):
         return omp
-    claude = _loadout_names(additions["claude"], "loadout.additions.claude")
+    claude = _parse_loadout_names(additions["claude"], "loadout.additions.claude")
     if isinstance(claude, LoadoutError):
         return claude
 
     shared_names = set(shared)
-    if any(name in shared_names for name in omp):
+    if not shared_names.isdisjoint(omp):
         return _policy_error("loadout.additions.omp", "shared and OMP additions overlap")
-    if any(name in shared_names for name in claude):
+    if not shared_names.isdisjoint(claude):
         return _policy_error("loadout.additions.claude", "shared and Claude additions overlap")
 
-    for names in (shared, omp, claude):
-        for name in names:
-            state = states.get(name)
-            if state is None:
-                return _policy_error("loadout", f"Skill {name} is absent from Library")
-            if isinstance(state, Archived):
-                return _policy_error("loadout", f"Skill {name} is archived")
+    for name in chain(shared, omp, claude):
+        state = states.get(name)
+        if state is None:
+            return _policy_error("loadout", f"Skill {name} is absent from Library")
+        if isinstance(state, Archived):
+            return _policy_error("loadout", f"Skill {name} is archived")
 
     return Loadout(shared, omp, claude)
 
 
-def _object(value: object, path: str) -> dict[str, object] | LoadoutError:
+def _check_object(value: object, path: str) -> dict[str, object] | LoadoutError:
     if not isinstance(value, dict):
         return _record_error(path, "expected object")
     return cast(dict[str, object], value)
 
 
-def _fields(
+def _check_fields(
     value: object, path: str, required: tuple[str, ...], optional: tuple[str, ...] = ()
 ) -> dict[str, object] | LoadoutError:
-    record = _object(value, path)
+    record = _check_object(value, path)
     if isinstance(record, LoadoutError):
         return record
 
@@ -436,7 +515,7 @@ def _fields(
     return record
 
 
-def _name(value: object, path: str) -> str | LoadoutError:
+def _check_name(value: object, path: str) -> str | LoadoutError:
     if (
         not isinstance(value, str)
         or not value
@@ -449,28 +528,28 @@ def _name(value: object, path: str) -> str | LoadoutError:
     return value
 
 
-def _hex(value: object, width: int, path: str) -> str | LoadoutError:
+def _check_hex(value: object, width: int, path: str) -> str | LoadoutError:
     if not isinstance(value, str) or len(value) != width or any(char not in _HEX for char in value):
         return _record_error(path, f"expected {width}-character lowercase hex")
     return value
 
 
-def _relative_path(value: object, path: str) -> str | LoadoutError:
+def _check_relative_path(value: object, path: str) -> str | LoadoutError:
     if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
-        return _record_error(path, "expected normalized relative POSIX path")
+        return _record_error(path, "expected normalised relative POSIX path")
     parts = PurePosixPath(value)
     if parts.is_absolute() or ".." in parts.parts or str(parts) != value:
-        return _record_error(path, "expected normalized relative POSIX path")
+        return _record_error(path, "expected normalised relative POSIX path")
     return value
 
 
-def _names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
+def _parse_names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
     if not isinstance(value, list):
         return _record_error(path, "expected name array")
 
     names: list[str] = []
     for index, raw in enumerate(cast(list[object], value)):
-        name = _name(raw, f"{path}.{index}")
+        name = _check_name(raw, f"{path}.{index}")
         if isinstance(name, LoadoutError):
             return name
         names.append(name)
@@ -480,8 +559,8 @@ def _names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
     return tuple(names)
 
 
-def _loadout_names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
-    names = _names(value, path)
+def _parse_loadout_names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
+    names = _parse_names(value, path)
     if isinstance(names, LoadoutError):
         return names
     if names != tuple(sorted(names)):
