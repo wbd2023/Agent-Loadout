@@ -19,22 +19,24 @@ that makes those facts apparent at a call site:
   `LoadoutError`. For example, `parse_desired(data)` checks an entire human-owned document.
 - `decode_*` handles a representation rather than domain policy. `decode_json(data)` checks JSON
   syntax and values; it does not decide whether a Provider or Loadout is valid.
-- `check_*` validates a value and returns it unchanged or returns an error value. `_check_name`
-  validates a clean name rather than looking one up; it does not promise a boolean result. Use a
-  return annotation to make the refusal mode visible.
+- `check_*` validates without normalising or constructing a replacement value. Record validators
+  return the original value or an error value; internal filesystem checks may raise an exception and
+  return `None`. `_check_name` validates a clean name rather than looking one up. Return annotations
+  and docstrings make the refusal mode visible.
 - `normalise_*` transforms an accepted representation without I/O. Do not use it for a function
   that only checks a value, or add a separate function when normalisation belongs to parsing.
 - `encode_*` produces bytes or text from a value. If exact canonical bytes matter, state that
   guarantee in the interface and docstring. `encode_desired(policy) -> bytes` returns canonical
   schema-v1 JSON; its byte format is part of the identity contract.
 - `read_*` or `load_*` signals I/O. Distinguish loading a file from parsing bytes already read.
-  `write_*` and `apply_*` should likewise signal mutation.
+  `open_*` signals resource acquisition; `with open_directory_root(root)` holds and closes a pinned
+  descriptor. `write_*` and `apply_*` should likewise signal mutation.
 - `is_*` and `has_*` should answer a boolean question, not return a parsed object or an error value.
 
 A noun is also appropriate when the call asks for a pure derived value or constructs a value.
-`desired_id(policy)` returns an identity, `_field_path(parent, field)` returns a path, and a test
-fixture such as `desired_record()` builds a record. Do not invent an awkward verb just to satisfy a
-verb-first rule. Factories such as `_record_error(path, message)` similarly name the value produced.
+`desired_id(policy)` returns an identity; `field_path(parent, field)` returns a diagnostic path.
+A test fixture such as `desired_record()` builds a record. Do not invent an awkward verb just to
+satisfy a verb-first rule. Factories such as `_record_error(path, message)` name the value produced.
 
 ## Read the call, not just the definition
 
@@ -51,6 +53,26 @@ When a name is weak, inspect its callers, return type, errors, and established o
 renaming it. Migrate every caller, test, and document together; do not retain a second alias solely
 for spelling. Avoid helpers whose only purpose is to shorten or reformat a call. Consistency means
 similar responsibilities share vocabulary, not that every function has the same grammatical shape.
+
+Name values by their actual roles. A `markdown_prefix` can contain frontmatter and body text; it is
+not extracted frontmatter. A `field_path` identifies a diagnostic record field, not a filesystem
+path. A `hasher` accumulates bytes; its `digest()` returns digest bytes. Distinguish `pinned_fd`
+from `readable_fd`, and make units explicit where bytes and characters differ. Keep short locals
+when their scope already makes their role clear.
+
+## Parameter roles
+
+Keep the main input positional and label rules or metadata when position alone obscures their role:
+
+- `file_node_digest(content_sha256, mode=mode)` and `directory_node_digest(children, mode=mode)`
+  take data first and require permissions by keyword.
+- `_check_hex(value, path, width=width)` keeps the value and diagnostic path together; width is
+  keyword-only.
+- `_check_fields(value, path, required=required, optional=optional)` labels the field rules,
+  rather than relying on the order of two tuples.
+
+Do not reorder natural parent/child pairs such as `(parent_fd, name)`, or namespace/payload pairs
+such as `(domain, payload)`, merely to apply one pattern everywhere.
 
 ## Sources
 

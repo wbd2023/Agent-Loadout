@@ -8,29 +8,27 @@ TREE_HASH_VERSION = 2
 _DOMAIN = f"agent-loadout-tree-v{TREE_HASH_VERSION}\0".encode("ascii")
 
 
-def file_digest_chunks(mode: int, chunks: Iterable[bytes]) -> bytes:
-    content = hashlib.sha256()
-    for chunk in chunks:
-        content.update(chunk)
-
-    digest = hashlib.sha256()
-    digest.update(_DOMAIN)
-    digest.update(b"F")
-    digest.update(mode.to_bytes(4, "big"))
-    digest.update(content.digest())
-    return digest.digest()
+def file_node_digest(content_sha256: bytes, *, mode: int) -> bytes:
+    """Frame content SHA-256 and permissions as a v2 file node."""
+    hasher = hashlib.sha256()
+    hasher.update(_DOMAIN)
+    hasher.update(b"F")
+    hasher.update(mode.to_bytes(4, "big"))
+    hasher.update(content_sha256)
+    return hasher.digest()
 
 
-def directory_digest(mode: int, children: Iterable[tuple[str, bytes]]) -> bytes:
+def directory_node_digest(children: Iterable[tuple[str, bytes]], *, mode: int) -> bytes:
+    """Frame named child digests and permissions as a v2 directory node."""
     ordered = sorted(children, key=lambda child: child[0])
-    digest = hashlib.sha256()
-    digest.update(_DOMAIN)
-    digest.update(b"D")
-    digest.update(mode.to_bytes(4, "big"))
-    digest.update(len(ordered).to_bytes(8, "big"))
+    hasher = hashlib.sha256()
+    hasher.update(_DOMAIN)
+    hasher.update(b"D")
+    hasher.update(mode.to_bytes(4, "big"))
+    hasher.update(len(ordered).to_bytes(8, "big"))
     for name, child_hash in ordered:
         encoded = os.fsencode(name)
-        digest.update(len(encoded).to_bytes(8, "big"))
-        digest.update(encoded)
-        digest.update(child_hash)
-    return digest.digest()
+        hasher.update(len(encoded).to_bytes(8, "big"))
+        hasher.update(encoded)
+        hasher.update(child_hash)
+    return hasher.digest()

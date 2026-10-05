@@ -9,7 +9,7 @@ from agent_loadout.errors import ErrorCode, LoadoutError
 from agent_loadout.model import Archived, DesiredPolicy, GitPolicy
 
 
-def empty_desired() -> dict[str, object]:
+def empty_desired_record() -> dict[str, object]:
     return {
         "schema_version": 1,
         "sources": {},
@@ -19,6 +19,29 @@ def empty_desired() -> dict[str, object]:
 
 
 class DesiredRecordTests(unittest.TestCase):
+    def test_unsafe_key_diagnostics_are_escaped_without_changing_refusal_categories(self) -> None:
+        unknown = empty_desired_record()
+        unknown["bad\nkey"] = 0
+        provider = empty_desired_record()
+        provider["sources"] = {"bad\nprovider": {"kind": "directory"}}
+        library = empty_desired_record()
+        library["sources"] = {"local": {"kind": "directory"}}
+        library["library"] = {"bad\nskill": {}}
+        cases = (
+            (r'{"\ud800":0}', "'\\ud800'"),
+            (r'{"bad\u001bkey":0,"bad\u001bkey":1}', "'bad\\x1bkey'"),
+            (json.dumps(unknown), "desired.'bad\\nkey'"),
+            (json.dumps(provider), "sources.'bad\\nprovider'"),
+            (json.dumps(library), "library.'bad\\nskill'"),
+        )
+        for data, path in cases:
+            with self.subTest(path=path):
+                result = parse_desired(data)
+                assert isinstance(result, LoadoutError), result
+                self.assertEqual((result.code, result.path), (ErrorCode.INVALID_RECORD, path))
+                self.assertEqual(result.path.encode("utf-8").decode("utf-8"), path)
+                self.assertFalse(any(char in result.path for char in "\r\n\x1b"))
+
     def test_valid_record_groups_skills_by_provider(self) -> None:
         record: dict[str, object] = {
             "schema_version": 1,
@@ -96,7 +119,7 @@ class DesiredRecordTests(unittest.TestCase):
                 self.assertEqual(result.code, ErrorCode.INVALID_RECORD)
 
     def test_unsupported_version_and_unknown_fields_are_refused(self) -> None:
-        record = empty_desired()
+        record = empty_desired_record()
         record["schema_version"] = 2
         result = parse_desired(json.dumps(record))
         assert isinstance(result, LoadoutError)
@@ -104,7 +127,7 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.UNSUPPORTED_RECORD, "schema_version")
         )
 
-        record = empty_desired()
+        record = empty_desired_record()
         record["sources"] = {"local": {"kind": "directory", "priority": 1}}
         result = parse_desired(json.dumps(record))
         assert isinstance(result, LoadoutError)
@@ -115,7 +138,7 @@ class DesiredRecordTests(unittest.TestCase):
     def test_malformed_source_kind_differs_from_unsupported_kind(self) -> None:
         for source in ({}, {"kind": None}, {"kind": 5}):
             with self.subTest(source=source):
-                record = empty_desired()
+                record = empty_desired_record()
                 record["sources"] = {"local": source}
                 result = parse_desired(json.dumps(record))
                 assert isinstance(result, LoadoutError)
@@ -123,7 +146,7 @@ class DesiredRecordTests(unittest.TestCase):
                     (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.local.kind")
                 )
 
-        record = empty_desired()
+        record = empty_desired_record()
         record["sources"] = {"local": {"kind": "bundle"}}
         result = parse_desired(json.dumps(record))
         assert isinstance(result, LoadoutError)
@@ -131,8 +154,8 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.UNSUPPORTED_RECORD, "sources.local.kind")
         )
 
-    def test_git_origin_normalization_and_scan_boundary(self) -> None:
-        record = empty_desired()
+    def test_git_origins_are_normalised_and_entries_outside_skill_roots_are_refused(self) -> None:
+        record = empty_desired_record()
         record["sources"] = {
             "alice": {
                 "kind": "git",
@@ -162,36 +185,40 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.reviewer.path")
         )
 
-    def test_git_origin_soak_and_roots_are_strict(self) -> None:
-        record = empty_desired()
-        git = {
+    def test_invalid_git_origins_boolean_soak_and_overlapping_roots_are_refused(self) -> None:
+        record = empty_desired_record()
+        git_source_record = {
             "kind": "git",
             "repository": "https://alice:secret@example.org/skills.git",
             "skill_roots": ["skills"],
             "minimum_soak_seconds": 0,
         }
-        record["sources"] = {"alice": git}
+        record["sources"] = {"alice": git_source_record}
         result = parse_desired(json.dumps(record))
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.alice.repository")
         )
 
-        record["sources"] = {"alice": {**git, "repository": "https://bad..host/skills.git"}}
+        record["sources"] = {
+            "alice": {**git_source_record, "repository": "https://bad..host/skills.git"}
+        }
         result = parse_desired(json.dumps(record))
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.alice.repository")
         )
 
-        record["sources"] = {"alice": {**git, "repository": "https://example.org/skills\n.git"}}
+        record["sources"] = {
+            "alice": {**git_source_record, "repository": "https://example.org/skills\n.git"}
+        }
         result = parse_desired(json.dumps(record))
         assert isinstance(result, LoadoutError)
         self.assertEqual(result.path, "sources.alice.repository")
 
         record["sources"] = {
             "alice": {
-                **git,
+                **git_source_record,
                 "repository": "https://example.org/skills.git",
                 "minimum_soak_seconds": True,
             }
@@ -202,7 +229,7 @@ class DesiredRecordTests(unittest.TestCase):
 
         record["sources"] = {
             "alice": {
-                **git,
+                **git_source_record,
                 "repository": "https://example.org/skills.git",
                 "skill_roots": ["skills", "skills/nested"],
             }
@@ -213,8 +240,8 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.INVALID_POLICY, "sources.alice.skill_roots")
         )
 
-    def test_source_kind_controls_library_revision(self) -> None:
-        record = empty_desired()
+    def test_directory_library_entries_refuse_git_revisions(self) -> None:
+        record = empty_desired_record()
         record["sources"] = {"local": {"kind": "directory"}}
         record["library"] = {
             "notes": {
@@ -231,8 +258,8 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.INVALID_RECORD, "library.notes.revision")
         )
 
-    def test_name_hash_and_provider_must_match_policy(self) -> None:
-        record = empty_desired()
+    def test_unknown_providers_invalid_names_and_uppercase_hashes_are_refused(self) -> None:
+        record = empty_desired_record()
         entry = {
             "provider": "local",
             "path": "notes",
@@ -261,8 +288,8 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.INVALID_RECORD, "library.notes.tree_sha256")
         )
 
-    def test_former_names_and_archived_exposure_are_refused(self) -> None:
-        record = empty_desired()
+    def test_colliding_former_names_and_archived_exposure_are_refused(self) -> None:
+        record = empty_desired_record()
         record["sources"] = {"local": {"kind": "directory"}}
         record["library"] = {
             "notes": {
@@ -300,7 +327,7 @@ class DesiredRecordTests(unittest.TestCase):
         self.assertEqual((result.code, result.path), (ErrorCode.INVALID_POLICY, "loadout"))
 
     def test_former_names_are_unique_but_need_not_be_sorted(self) -> None:
-        record = empty_desired()
+        record = empty_desired_record()
         record["sources"] = {"local": {"kind": "directory"}}
         entry = {
             "provider": "local",
@@ -320,8 +347,8 @@ class DesiredRecordTests(unittest.TestCase):
         assert isinstance(result, LoadoutError)
         self.assertEqual(result.path, "library.notes.former_names")
 
-    def test_loadout_order_and_shared_overlap_are_refused(self) -> None:
-        record = empty_desired()
+    def test_unsorted_loadout_and_shared_addition_overlap_are_refused(self) -> None:
+        record = empty_desired_record()
         record["sources"] = {"local": {"kind": "directory"}}
         record["library"] = {
             name: {"provider": "local", "path": name, "tree_sha256": "a" * 64, "state": "available"}

@@ -65,10 +65,10 @@ class LocationsRecordTests(unittest.TestCase):
             }
         )
         self.assertIsInstance(parse_locations(None, git_only), DirectoryLocations)
-        directory = desired_policy_with_sources({"unused": {"kind": "directory"}})
+        directory_policy = desired_policy_with_sources({"unused": {"kind": "directory"}})
         for data in (None, '{"schema_version":1,"directory_roots":{}}'):
             with self.subTest(data=data):
-                result = parse_locations(data, directory)
+                result = parse_locations(data, directory_policy)
                 assert isinstance(result, LoadoutError)
                 self.assertEqual(
                     (result.code, result.path),
@@ -153,7 +153,7 @@ class LocationsRecordTests(unittest.TestCase):
                 assert isinstance(result, LoadoutError)
                 self.assertEqual((result.code, result.path), (code, path))
 
-    def test_roots_are_lexically_normalised_absolute_paths(self) -> None:
+    def test_roots_must_be_lexically_normalised_absolute_paths(self) -> None:
         policy = desired_policy_with_sources({"local": {"kind": "directory"}})
         for root in (
             "",
@@ -185,4 +185,14 @@ class LocationsRecordTests(unittest.TestCase):
         self.assertEqual(
             (result.code, result.path),
             (ErrorCode.INVALID_RECORD, "directory_roots.bad--name"),
+        )
+
+    def test_invalid_binding_names_have_safe_diagnostic_fields(self) -> None:
+        policy = desired_policy_with_sources({})
+        data = json.dumps({"schema_version": 1, "directory_roots": {"bad\nname": "/srv/skills"}})
+        result = parse_locations(data, policy)
+        assert isinstance(result, LoadoutError), result
+        self.assertEqual(
+            (result.code, result.path),
+            (ErrorCode.INVALID_RECORD, "directory_roots.'bad\\nname'"),
         )

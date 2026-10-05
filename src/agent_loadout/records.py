@@ -42,10 +42,16 @@ def encode_canonical_json(value: object) -> bytes:
 
 def record_id(domain: bytes, payload: bytes) -> str:
     """Hash canonical bytes under a versioned, NUL-delimited domain."""
-    digest = hashlib.sha256(domain)
-    digest.update(b"\0")
-    digest.update(payload)
-    return digest.hexdigest()
+    hasher = hashlib.sha256(domain)
+    hasher.update(b"\0")
+    hasher.update(payload)
+    return hasher.hexdigest()
+
+
+def field_path(parent: str, field: str) -> str:
+    """Append a diagnostic field component, escaping non-printable key text."""
+    component = field if field.isprintable() else ascii(field)
+    return component if parent == _JSON_ROOT_PATH else f"{parent}.{component}"
 
 
 def _materialise(value: object, path: str) -> object | LoadoutError:
@@ -65,14 +71,14 @@ def _materialise(value: object, path: str) -> object | LoadoutError:
 def _materialise_object(pairs: _ObjectPairs, path: str) -> dict[str, object] | LoadoutError:
     result: dict[str, object] = {}
     for key, child in pairs:
-        field_path = _field_path(path, key)
+        child_path = field_path(path, key)
         if _has_surrogate(key):
-            return _record_error(field_path, "Unpaired Unicode surrogate in key")
+            return _record_error(child_path, "Unpaired Unicode surrogate in key")
 
         if key in result:
-            return _record_error(field_path, "Duplicate JSON key")
+            return _record_error(child_path, "Duplicate JSON key")
 
-        converted = _materialise(child, field_path)
+        converted = _materialise(child, child_path)
         if isinstance(converted, LoadoutError):
             return converted
         result[key] = converted
@@ -81,15 +87,11 @@ def _materialise_object(pairs: _ObjectPairs, path: str) -> dict[str, object] | L
 
 def _materialise_array(items: list[object], path: str) -> list[object] | LoadoutError:
     for index, child in enumerate(items):
-        converted = _materialise(child, _field_path(path, str(index)))
+        converted = _materialise(child, field_path(path, str(index)))
         if isinstance(converted, LoadoutError):
             return converted
         items[index] = converted
     return items
-
-
-def _field_path(parent: str, field: str) -> str:
-    return field if parent == _JSON_ROOT_PATH else f"{parent}.{field}"
 
 
 def _has_surrogate(text: str) -> bool:

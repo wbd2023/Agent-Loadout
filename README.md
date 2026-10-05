@@ -55,8 +55,9 @@ and returns either a copied immutable `DesiredPolicy` or a structured `LoadoutEr
 `model.DirectoryLocations` holds machine-local Directory roots separately from portable desired
 policy. `config.parse_locations(data, desired)` accepts a locations JSON document or `None` for an
 absent document. It requires exactly one root per configured Directory Provider; absence is valid
-only when there are no Directory Providers. Roots must be lexically normalised absolute POSIX paths.
-Directory existence and no-follow checks happen during Source inspection, not parsing.
+only when there are no Directory Providers. Roots must be lexically normalised absolute POSIX paths;
+literal backslashes in machine-local directory names are supported. Portable relative Skill paths
+retain their stricter grammar. Existence and no-follow checks happen during inspection, not parsing.
 
 `config.encode_desired(policy)` and `config.encode_locations(locations)` reconstruct compact,
 newline-free UTF-8 JSON from validated values. `config.desired_id` and `config.locations_id` hash
@@ -64,21 +65,42 @@ those bytes under separate versioned domains. Whitespace, object-key order, and 
 in authored input do not affect these IDs; Git `skill_roots` and Library `former_names` retain their
 authored order in version 1.
 
-`records.decode_json` preserves duplicate keys long enough to refuse them. Domain dataclasses are
-simple values constructed only after validation; their annotations do not validate arbitrary
-direct Python calls.
+`records.decode_json` preserves duplicate keys long enough to refuse them. `records.field_path`
+escapes non-printable key components in diagnostics, including controls and unpaired surrogates,
+while leaving ordinary field locations unchanged. Domain dataclasses are simple values constructed
+only after validation; their annotations do not validate arbitrary direct Python calls.
 
-`sources.inspect_directory_skill` checks one selected Directory Skill against its configured root,
-SKILL.md name, and tree-hash v2 digest. `filesystem.py` reads the selected tree through pinned
-no-follow descriptors and refuses symlinks, unsupported entry types, and special permission bits.
-Shared checked-entry scopes verify modes and observed stability before returning results, and close
-readable descriptors on success or failure.
-The selected-root inspector reads and hashes its regular SKILL.md once, validates UTF-8 through EOF,
-and retains at most 65,536 characters for frontmatter parsing. Descendant hashing returns only
-digests; nested SKILL.md files are ordinary binary payload, not metadata for the selected Skill.
-`integrity.py` owns the versioned hash framing. An immutable `DirectoryInspection` records the
-checked `{root, path, tree}` provenance. It does not freeze a Source that another process can
-mutate. Git acquisition, Reviews, Plans, and Publication are not implemented here.
+`sources.inspect_directory_skill` resolves the configured Provider, selected Skill and machine root,
+observes the directory through a private checked-read operation, then validates the declared name
+and expected tree-hash v2 digest. The checked read owns filesystem-error translation and the final
+root-binding recheck; policy validation runs only after observation succeeds.
+Module-local factories construct policy, mismatch, unsafe-tree and I/O refusals with fixed codes.
+Callers retain the diagnostic paths, messages and exception-handling scopes.
+
+`filesystem.py` reads the selected tree through pinned no-follow descriptors and refuses symlinks,
+unsupported entry types and special permission bits.
+One owned component-traversal scope resolves both the absolute root and relative Skill path.
+One checked directory fold visits every child; one entry inspector pins, classifies and completes
+each directory or regular file. Checked scopes verify modes and observed stability before returning
+results, and close readable descriptors on success or failure. Root and selected-Skill error scopes
+remain separate for accurate refusal paths.
+
+The selected-root coordinator requests metadata only for its immediate SKILL.md. The entry inspector
+selects a SHA-256 consumer for every regular file, adding a UTF-8 collector for that candidate.
+One synchronous processor supplies each original chunk to the selected consumers.
+Metadata retention is capped at 65,536 characters, but decoding continues through the entire file.
+One following-character probe distinguishes a real final line from a line cut by the retention cap;
+an incomplete retained last line is omitted rather than interpreted as an artificial EOF delimiter.
+UTF-8 EOF validation completes inside that file's checked scope before later siblings are processed.
+Directory recursion uses ordinary entry processing, so nested SKILL.md remains binary payload.
+Missing or nonregular root metadata does not skip traversal or unsafe-entry refusals.
+
+`integrity.py` owns the versioned hash framing. `file_node_digest` and `directory_node_digest`
+construct node digests from content SHA-256 or named child digests; neither performs file I/O.
+Node digests bind permissions and content or named children, not just plain content SHA-256.
+An immutable `DirectoryInspection` records the checked `{root, path, tree}` provenance. It does
+not freeze a Source that another process can mutate. Git acquisition, Reviews, Plans, and
+Publication are not implemented here.
 
 From the root of this `rewrite` worktree, create the isolated development environment and run
 the Python tests:

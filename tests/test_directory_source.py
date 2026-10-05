@@ -1,14 +1,17 @@
 """Selected Directory Skills are read safely and checked against tree-hash v2."""
 
+import errno
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from agent_loadout.config import parse_desired, parse_locations
+from agent_loadout.config import encode_desired, encode_locations, parse_desired, parse_locations
 from agent_loadout.errors import ErrorCode, LoadoutError
 from agent_loadout.model import DesiredPolicy, DirectoryInspection, DirectoryLocations
 from agent_loadout.sources import inspect_directory_skill
@@ -17,6 +20,7 @@ _TREE_V2 = "ea1cbc8442a03209bf8428c3ad534b26f9ff46fd6c666b474defb9524d6d984a"
 _ROOT_TREE_V2 = "de1369629f11a84305943dda266c58ac73c3281e1dca8c615c2646aa7d844553"
 _NESTED_BINARY_TREE_V2 = "473d4918c20a7510e2b0bf06b2dc45b0dd8078dc1c8d28c2b00c6711c42b49bc"
 _SPLIT_UTF8_TREE_V2 = "5a9fc9ed850a27583eed8629e4d71de647cef78baa488167bb0d6b2cc0bcf4c3"
+_MULTIBYTE_PREFIX_TREE_V2 = "3c203273306d8f31fee065b7d58340f40ab0cbfb4ff687ced7e4e24ff7d13a44"
 
 
 def skill_tree(parent: Path) -> tuple[Path, Path]:
@@ -91,6 +95,21 @@ class DirectorySourceTests(unittest.TestCase):
                 (result.root, result.path, result.tree_sha256), (str(root), ".", _ROOT_TREE_V2)
             )
 
+    def test_machine_root_can_contain_a_literal_posix_backslash(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "provider\\literal"
+            root.mkdir()
+            _ = (root / "SKILL.md").write_bytes(b"---\nname: reviewer\n---\n")
+            os.chmod(root, 0o755)
+            os.chmod(root / "SKILL.md", 0o644)
+            desired, locations = selected_directory_config(root, _ROOT_TREE_V2, relative_path=".")
+
+            result = inspect_directory_skill(desired, locations, "local", "reviewer")
+            assert isinstance(result, DirectoryInspection), result
+            self.assertEqual(
+                (result.root, result.path, result.tree_sha256), (str(root), ".", _ROOT_TREE_V2)
+            )
+
     def test_content_and_mode_changes_refuse_the_selected_hash(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, skill = skill_tree(Path(directory))
@@ -134,6 +153,117 @@ class DirectorySourceTests(unittest.TestCase):
                 (result.code, result.path),
                 (ErrorCode.SOURCE_MISMATCH, "library.reviewer.path"),
             )
+
+    def test_final_root_rebinding_refusal_precedes_metadata_and_hash_mismatch(self) -> None:
+        def assert_rebinding(replacement: str, code: ErrorCode) -> None:
+            with tempfile.TemporaryDirectory() as directory:
+                parent = Path(directory)
+                root, skill = skill_tree(parent)
+                desired, locations = selected_directory_config(root)
+                markdown = skill / "SKILL.md"
+                _ = markdown.write_bytes(b"---\nname: other\n---\n")
+                original_read = os.read
+                rebound = False
+
+                def rebind_after_read(fd: int, size: int) -> bytes:
+                    nonlocal rebound
+                    chunk = original_read(fd, size)
+                    if (
+                        chunk
+                        and not rebound
+                        and os.readlink(f"/proc/self/fd/{fd}") == str(markdown)
+                    ):
+                        original = parent / "prior-provider"
+                        _ = root.rename(original)
+                        if replacement == "directory":
+                            root.mkdir()
+                        elif replacement == "symlink":
+                            root.symlink_to(original, target_is_directory=True)
+                        rebound = True
+                    return chunk
+
+                with patch("os.read", side_effect=rebind_after_read):
+                    result = inspect_directory_skill(desired, locations, "local", "reviewer")
+
+                assert isinstance(result, LoadoutError), result
+                self.assertEqual((result.code, result.path), (code, "directory_roots.local"))
+
+        for replacement, code in (
+            ("directory", ErrorCode.SOURCE_MISMATCH),
+            ("missing", ErrorCode.IO_FAILURE),
+            ("symlink", ErrorCode.UNSAFE_TREE),
+        ):
+            with self.subTest(replacement=replacement):
+                assert_rebinding(replacement, code)
+
+    def test_failures_release_descriptors_for_later_inspections(self) -> None:
+        script = textwrap.dedent(
+            """
+            import errno, os, resource, sys
+            from pathlib import Path
+            from unittest.mock import patch
+            from agent_loadout.config import parse_desired, parse_locations
+            from agent_loadout.errors import ErrorCode, LoadoutError
+            from agent_loadout.model import DesiredPolicy, DirectoryLocations, DirectoryInspection
+            from agent_loadout.sources import inspect_directory_skill
+
+            desired = parse_desired(sys.argv[1])
+            assert isinstance(desired, DesiredPolicy), desired
+            locations = parse_locations(sys.argv[2], desired)
+            assert isinstance(locations, DirectoryLocations), locations
+            root = Path(locations.directory_roots["local"])
+            markdown = root / "skills/reviewer/SKILL.md"
+            original = markdown.read_bytes()
+            escape = markdown.parent / "escape"
+            original_read = os.read
+            soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+            budget = 64 if soft == resource.RLIM_INFINITY else min(64, soft)
+            resource.setrlimit(resource.RLIMIT_NOFILE, (budget, hard))
+
+            def inspect():
+                return inspect_directory_skill(desired, locations, "local", "reviewer")
+
+            def fail_read(fd, size):
+                if os.readlink(f"/proc/self/fd/{fd}") == str(markdown):
+                    raise OSError(errno.EIO, "read failed")
+                return original_read(fd, size)
+
+            for _ in range(80):
+                escape.symlink_to(root)
+                refused = inspect()
+                assert isinstance(refused, LoadoutError) and refused.code is ErrorCode.UNSAFE_TREE
+                escape.unlink()
+                markdown.write_bytes(b"---\\nname: reviewer\\n---\\n\\xc3")
+                refused = inspect()
+                assert isinstance(refused, LoadoutError)
+                assert refused.code is ErrorCode.SOURCE_MISMATCH
+                markdown.write_bytes(original)
+                with patch("os.read", fail_read):
+                    refused = inspect()
+                assert isinstance(refused, LoadoutError) and refused.code is ErrorCode.IO_FAILURE
+                accepted = inspect()
+                assert isinstance(accepted, DirectoryInspection), accepted
+                assert accepted.tree_sha256 == (
+                    desired.providers["local"].entries["reviewer"].tree_sha256
+                )
+            """
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root, _ = skill_tree(Path(directory))
+            desired, locations = selected_directory_config(root)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    script,
+                    encode_desired(desired).decode("utf-8"),
+                    encode_locations(locations).decode("utf-8"),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_root_selection_and_payload_links_are_unsafe(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -215,6 +345,20 @@ class DirectorySourceTests(unittest.TestCase):
                 (not_selected.code, not_selected.path), (ErrorCode.INVALID_POLICY, "library.other")
             )
 
+    def test_unknown_source_selectors_have_safe_diagnostic_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _ = skill_tree(Path(directory))
+            desired, locations = selected_directory_config(root)
+            for provider, name, path in (
+                ("\ud800", "reviewer", "sources.'\\ud800'"),
+                ("local", "bad\nname", "library.'bad\\nname'"),
+            ):
+                with self.subTest(path=path):
+                    result = inspect_directory_skill(desired, locations, provider, name)
+                    assert isinstance(result, LoadoutError), result
+                    self.assertEqual((result.code, result.path), (ErrorCode.INVALID_POLICY, path))
+                    self.assertEqual(result.path.encode("utf-8").decode("utf-8"), path)
+
     def test_frontmatter_is_required_and_must_match_the_selected_name(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, skill = skill_tree(Path(directory))
@@ -263,6 +407,131 @@ class DirectorySourceTests(unittest.TestCase):
                         (ErrorCode.SOURCE_MISMATCH, "library.reviewer.path"),
                     )
 
+    def test_prefix_limit_counts_characters_and_requires_the_closing_delimiter(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "provider"
+            root.mkdir()
+            header = "---\nname: reviewer\nnote: "
+            tail = "\n---\n"
+            padding = "\u00e9" * (65_536 - len(header) - len(tail))
+            markdown = root / "SKILL.md"
+            _ = markdown.write_bytes((header + padding + tail).encode("utf-8"))
+            os.chmod(root, 0o755)
+            os.chmod(markdown, 0o644)
+            desired, locations = selected_directory_config(
+                root, _MULTIBYTE_PREFIX_TREE_V2, relative_path="."
+            )
+
+            accepted = inspect_directory_skill(desired, locations, "local", "reviewer")
+            assert isinstance(accepted, DirectoryInspection), accepted
+            self.assertEqual(accepted.tree_sha256, _MULTIBYTE_PREFIX_TREE_V2)
+
+            _ = markdown.write_bytes((header + padding + "\u00e9\u00e9" + tail).encode("utf-8"))
+            refused = inspect_directory_skill(desired, locations, "local", "reviewer")
+            assert isinstance(refused, LoadoutError), refused
+            self.assertEqual(
+                (refused.code, refused.path),
+                (ErrorCode.SOURCE_MISMATCH, "library.reviewer.path"),
+            )
+
+    def test_retained_delimiter_requires_a_real_line_boundary(self) -> None:
+        cases = (
+            ("", "0bb91e43c5791ddd12b147cebd8a6e4bebf2d0f306722be4a22fa735e46ec1a6", True),
+            ("\n", "706166393be3bcc72f7cf5c7d81c1c114c82282465f47f170a98314684ccccea", True),
+            ("\r\n", "d286804a01223b043c1d1815cbf9a0eb7342a6803d2b3af3fa0b9560667a10db", True),
+            ("\u2028", "74c633dde74fe0f72dd77b093b0157dd7ceae73dab352785e37b81db9e6d3249", True),
+            (
+                "not-a-delimiter\n",
+                "2160b5c668353c7a13563aee6ca03c6f6eae7a1ab6f3f549ee7999497c74da69",
+                False,
+            ),
+            ("\t\n", "a0f3bd406eeb62746f75bf341068d610baf8efbb01cc5ff8616b359dedfd9efb", False),
+        )
+        header = "---\nname: reviewer\nnote: "
+        prefix = header + "x" * (65_536 - len(header) - len("\n---")) + "\n---"
+        original_read = os.read
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "provider"
+            root.mkdir()
+            os.chmod(root, 0o755)
+            markdown = root / "SKILL.md"
+            for read_limit in (1_048_576, 65_536):
+                for suffix, expected, accepted in cases:
+                    with self.subTest(read_limit=read_limit, suffix=suffix):
+                        _ = markdown.write_bytes((prefix + suffix).encode("utf-8"))
+                        os.chmod(markdown, 0o644)
+                        desired, locations = selected_directory_config(
+                            root, expected, relative_path="."
+                        )
+
+                        def read_partition(fd: int, size: int, *, limit: int = read_limit) -> bytes:
+                            return original_read(fd, min(size, limit))
+
+                        with patch("os.read", side_effect=read_partition):
+                            result = inspect_directory_skill(
+                                desired, locations, "local", "reviewer"
+                            )
+
+                        if accepted:
+                            assert isinstance(result, DirectoryInspection), result
+                            self.assertEqual(result.tree_sha256, expected)
+                        else:
+                            assert isinstance(result, LoadoutError), result
+                            self.assertEqual(
+                                (result.code, result.path),
+                                (ErrorCode.SOURCE_MISMATCH, "library.reviewer.path"),
+                            )
+
+    def test_markdown_eof_refusal_precedes_an_unsafe_later_sibling(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, skill = skill_tree(Path(directory))
+            desired, locations = selected_directory_config(root)
+            _ = (skill / "SKILL.md").write_bytes(b"---\nname: reviewer\n---\n\xc3")
+            (skill / "later").symlink_to(root)
+            original_listdir = os.listdir
+
+            def metadata_first(fd: int) -> list[str]:
+                names = original_listdir(fd)
+                if os.readlink(f"/proc/self/fd/{fd}") == str(skill):
+                    return ["SKILL.md", *(name for name in names if name != "SKILL.md")]
+                return names
+
+            with patch("os.listdir", side_effect=metadata_first):
+                result = inspect_directory_skill(desired, locations, "local", "reviewer")
+
+            assert isinstance(result, LoadoutError), result
+            self.assertEqual(
+                (result.code, result.path),
+                (ErrorCode.SOURCE_MISMATCH, "library.reviewer.path"),
+            )
+
+    def test_read_failure_is_not_replaced_by_pending_utf8_eof_refusal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, skill = skill_tree(Path(directory))
+            desired, locations = selected_directory_config(root)
+            markdown = skill / "SKILL.md"
+            _ = markdown.write_bytes(b"---\nname: reviewer\n---\n\xc3")
+            original_read = os.read
+            read_metadata = False
+
+            def fail_after_metadata_chunk(fd: int, size: int) -> bytes:
+                nonlocal read_metadata
+                if os.readlink(f"/proc/self/fd/{fd}") != str(markdown):
+                    return original_read(fd, size)
+                if read_metadata:
+                    raise OSError(errno.EIO, "read failed")
+                read_metadata = True
+                return original_read(fd, size)
+
+            with patch("os.read", side_effect=fail_after_metadata_chunk):
+                result = inspect_directory_skill(desired, locations, "local", "reviewer")
+
+            assert isinstance(result, LoadoutError), result
+            self.assertEqual(
+                (result.code, result.path), (ErrorCode.IO_FAILURE, "library.reviewer.path")
+            )
+
     def test_root_markdown_hashes_suffix_and_decodes_across_chunk_boundary(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "provider"
@@ -309,6 +578,19 @@ class DirectorySourceTests(unittest.TestCase):
             assert isinstance(unsafe, LoadoutError), unsafe
             self.assertEqual(
                 (unsafe.code, unsafe.path), (ErrorCode.UNSAFE_TREE, "library.reviewer.path")
+            )
+
+    def test_missing_markdown_does_not_hide_an_unsafe_descendant(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, skill = skill_tree(Path(directory))
+            desired, locations = selected_directory_config(root)
+            (skill / "SKILL.md").unlink()
+            (skill / "docs" / "escape").symlink_to(root)
+
+            result = inspect_directory_skill(desired, locations, "local", "reviewer")
+            assert isinstance(result, LoadoutError), result
+            self.assertEqual(
+                (result.code, result.path), (ErrorCode.UNSAFE_TREE, "library.reviewer.path")
             )
 
     def test_fifo_special_bits_and_non_utf8_skill_markdown_are_refused(self) -> None:

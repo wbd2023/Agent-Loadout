@@ -41,7 +41,9 @@ absolute root.
 }
 ```
 
-The key set must equal the configured Directory Providers. Values are normalized absolute paths.
+The key set must equal the configured Directory Providers. Values are normalised absolute POSIX
+paths, including literal backslashes in machine-local directory names. This does not relax the
+portable relative Skill-path grammar.
 There is no fallback search, Provider-derived directory, path template, environment overlay, or
 Harness/runtime topology configuration.
 

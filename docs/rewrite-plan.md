@@ -156,7 +156,8 @@ Source and location invariants are:
 - Provider IDs are globally unique clean names.
 - `directory_roots` contains exactly the configured Directory Providers and no Git or unknown keys.
 - `locations.json` may be absent only when desired policy contains no Directory Sources.
-- Directory roots are normalized absolute real directories when inspected.
+- Directory roots are normalised absolute real POSIX directories when inspected. Literal backslashes
+  are allowed in machine-local root names; portable relative selection paths remain stricter.
 - There is no fallback search, path template, Provider-name-derived path, environment overlay, or
   precedence stack for Directory roots.
 - Git origins use a narrowly normalized credential-free HTTPS URL.
@@ -287,13 +288,21 @@ Skill-keyed. `config.parse_desired` strictly checks the authored record, groups 
 Provider, and constructs the immutable model once. The flat JSON maps are not retained as a
 second authority.
 
-Read-only Directory inspection separates selected-root metadata from recursive hashing. The root's
-regular SKILL.md is read once; its original bytes feed the v2 file digest while strict UTF-8
-decoding retains at most 65,536 characters for frontmatter parsing. Decoding continues through EOF
-after that prefix is full. The closing frontmatter delimiter must fit within the retained prefix.
-Other entries, including nested SKILL.md files, are hashed as bytes without metadata interpretation.
-Descendant hash functions return only digests. Unsafe entries remain refusals even when a root
-SKILL.md is missing or is a directory. This inspection does not freeze the mutable Source.
+Read-only Directory inspection uses one owned component traversal, one checked directory fold and
+one entry pin/classify/process route. The selected-root coordinator requests metadata only for its
+immediate SKILL.md. Every regular file gets a SHA-256 consumer; only that regular root candidate
+also gets a bounded UTF-8 collector. One synchronous processor delivers each original byte chunk
+to its selected consumers. UTF-8 EOF validation completes within the file's checked scope before
+later siblings, even after the 65,536-character prefix is full. The closing frontmatter delimiter
+must fit within that prefix and end at a real line boundary or true EOF. A following-character probe
+prevents a truncated line from manufacturing a delimiter. Pure v2 framing remains in `integrity.py`.
+Directory recursion uses ordinary entry processing: nested SKILL.md files remain binary payload.
+Descendant operations return only digests. Unsafe entries remain refusals even when root SKILL.md
+is missing or is a directory. Checked scopes retain mode/stability verification and descriptor
+cleanup. This inspection does not freeze the mutable Source.
+
+The streaming composition spike is retained on branch `prototype/stream-fanout-0247984` at
+`prototypes/stream_fanout.py`; it is not part of the runtime implementation.
 
 #### Loadout
 

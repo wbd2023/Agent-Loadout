@@ -2,18 +2,22 @@
 
 import codecs
 import errno
+import hashlib
 import os
 import stat
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import PurePosixPath
+from typing import final
 
-from .integrity import directory_digest, file_digest_chunks
+from .integrity import directory_node_digest, file_node_digest
 
-_CHUNK_SIZE = 1024 * 1024
-_FRONTMATTER_CHARS = 65_536
-_DIRECTORY_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-_ENTRY_FLAGS = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
+_READ_CHUNK_BYTES = 1024 * 1024
+_MARKDOWN_PREFIX_CHARS = 65_536
+# Single-character boundaries recognised by str.splitlines().
+_LINE_BREAKS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
+_PIN_DIRECTORY_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+_PIN_ENTRY_FLAGS = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 class UnsafeTreeError(Exception):
@@ -24,29 +28,70 @@ class ChangedTreeError(Exception):
     """A filesystem entry changed while it was being inspected."""
 
 
+@final
+class _Utf8PrefixCollector:
+    """Validate a complete UTF-8 stream and retain the selected Skill's text prefix."""
+
+    __slots__ = ("_decoder", "_parts", "_remaining_chars", "_following_char", "_prefix")
+
+    def __init__(self) -> None:
+        self._decoder = codecs.getincrementaldecoder("utf-8")()
+        self._parts: list[str] = []
+        self._remaining_chars = _MARKDOWN_PREFIX_CHARS
+        self._following_char: str | None = None
+        self._prefix: str | None = None
+
+    def update(self, chunk: bytes) -> None:
+        # Retaining no more text must not skip UTF-8 validation.
+        text = self._decoder.decode(chunk)
+        if not self._remaining_chars:
+            if self._following_char is None and text:
+                self._following_char = text[0]
+            return
+
+        prefix = text[: self._remaining_chars]
+        self._parts.append(prefix)
+        self._remaining_chars -= len(prefix)
+        if len(prefix) < len(text):
+            self._following_char = text[len(prefix)]
+
+    def finish(self) -> None:
+        """Validate EOF and publish only complete retained lines or a true EOF line."""
+        _ = self._decoder.decode(b"", final=True)
+        prefix = "".join(self._parts)
+        if (
+            self._following_char is not None
+            and self._following_char not in _LINE_BREAKS
+            and prefix[-1] not in _LINE_BREAKS
+        ):
+            # The retention cap is not EOF: omit a line that continues beyond it.
+            last_line = prefix.splitlines(keepends=True)[-1]
+            prefix = prefix[: -len(last_line)]
+        self._prefix = prefix
+        self._parts.clear()
+
+    @property
+    def prefix(self) -> str | None:
+        """Return None until successful EOF, including when no regular file was selected."""
+        return self._prefix
+
+
 @contextmanager
-def directory_root(root: str) -> Generator[int]:
+def open_directory_root(root: str) -> Generator[int]:
     """Hold a real absolute root reached without following any path component."""
     path = PurePosixPath(root)
     if (
         not path.is_absolute()
         or root.startswith("//")
         or ".." in path.parts
-        or "\\" in root
         or "\x00" in root
         or str(path) != root
     ):
         raise UnsafeTreeError("expected a normalised absolute Directory root")
 
-    fd = os.open("/", _DIRECTORY_FLAGS)
-    try:
-        for component in path.parts[1:]:
-            next_fd = _open_directory(component, fd)
-            os.close(fd)
-            fd = next_fd
-        yield fd
-    finally:
-        os.close(fd)
+    components = path.parts[1:]
+    with _pinned_directory_path(os.open("/", _PIN_DIRECTORY_FLAGS), components) as pinned_fd:
+        yield pinned_fd
 
 
 def inspect_skill_tree(root_fd: int, relative_path: str) -> tuple[str, str | None]:
@@ -62,115 +107,95 @@ def inspect_skill_tree(root_fd: int, relative_path: str) -> tuple[str, str | Non
     ):
         raise UnsafeTreeError("expected a normalised relative Skill path")
 
-    fd = os.dup(root_fd)
     try:
-        for component in path.parts:
-            next_fd = _open_directory(component, fd)
-            os.close(fd)
-            fd = next_fd
-
-        digest, frontmatter = _inspect_skill_root(fd)
+        with _pinned_directory_path(os.dup(root_fd), path.parts) as pinned_fd:
+            digest, markdown_prefix = _inspect_skill_root(pinned_fd)
     except RecursionError as exc:
         raise UnsafeTreeError("Skill tree exceeds supported nesting depth") from exc
-    finally:
-        os.close(fd)
 
-    return digest.hex(), frontmatter
+    return digest.hex(), markdown_prefix
 
 
-def _inspect_skill_root(path_fd: int) -> tuple[bytes, str | None]:
-    """Inspect root SKILL.md and combine all immediate child digests."""
-    with _open_checked_entry(path_fd, directory=True) as (fd, mode):
-        children: list[tuple[str, bytes]] = []
-        frontmatter: str | None = None
+def _inspect_skill_root(pinned_fd: int) -> tuple[bytes, str | None]:
+    """Select root-only metadata while using the shared directory fold."""
+    prefix_collector = _Utf8PrefixCollector()
 
-        for name in os.listdir(fd):
-            if name == "SKILL.md":
-                child_hash, frontmatter = _inspect_skill_markdown_entry(fd)
-            else:
-                child_hash = _hash_directory_entry(fd, name)
-            children.append((name, child_hash))
+    def inspect_child(parent_fd: int, name: str) -> bytes:
+        selected = prefix_collector if name == "SKILL.md" else None
+        return _inspect_entry(parent_fd, name, prefix_collector=selected)
 
-        return directory_digest(mode, children), frontmatter
+    return _inspect_directory(pinned_fd, inspect_child), prefix_collector.prefix
 
 
-def _inspect_skill_markdown_entry(parent_fd: int) -> tuple[bytes, str | None]:
-    """Pin root SKILL.md; inspect a regular file or safely hash another type."""
-    child_fd = os.open("SKILL.md", _ENTRY_FLAGS, dir_fd=parent_fd)
+def _inspect_directory(pinned_fd: int, inspect_child: Callable[[int, str], bytes]) -> bytes:
+    """Process every child synchronously and combine its completed node digest."""
+    with _open_checked_entry(pinned_fd, directory=True) as (readable_fd, mode):
+        children = ((name, inspect_child(readable_fd, name)) for name in os.listdir(readable_fd))
+
+        return directory_node_digest(children, mode=mode)
+
+
+def _inspect_entry(
+    parent_fd: int, name: str, *, prefix_collector: _Utf8PrefixCollector | None = None
+) -> bytes:
+    """Own one entry pin, classify it, and complete its directory or file operation."""
+    pinned_fd = os.open(name, _PIN_ENTRY_FLAGS, dir_fd=parent_fd)
     try:
-        if stat.S_ISREG(os.fstat(child_fd).st_mode):
-            return _read_and_hash_skill_markdown(child_fd)
-        return _hash_pinned_entry(child_fd, "SKILL.md"), None
+        state = os.fstat(pinned_fd)
+        if stat.S_ISDIR(state.st_mode):
+            return _inspect_directory(pinned_fd, _inspect_entry)
+
+        if not stat.S_ISREG(state.st_mode):
+            raise UnsafeTreeError(f"Skill tree contains a link or unsupported entry: {name!a}")
+
+        with _open_checked_entry(pinned_fd, directory=False) as (readable_fd, mode):
+            hasher = hashlib.sha256()
+            consumers = (
+                (hasher.update,)
+                if prefix_collector is None
+                else (hasher.update, prefix_collector.update)
+            )
+
+            _process_chunks(_read_chunks(readable_fd), *consumers)
+            if prefix_collector is not None:
+                prefix_collector.finish()
+
+            return file_node_digest(hasher.digest(), mode=mode)
     finally:
-        os.close(child_fd)
+        os.close(pinned_fd)
 
 
-def _read_and_hash_skill_markdown(path_fd: int) -> tuple[bytes, str]:
-    """Hash all SKILL.md bytes and retain a bounded prefix from that same read."""
-    with _open_checked_entry(path_fd, directory=False) as (fd, mode):
-        prefix_parts: list[str] = []
-
-        def markdown_chunks() -> Iterator[bytes]:
-            decoder = codecs.getincrementaldecoder("utf-8")()
-            remaining = _FRONTMATTER_CHARS
-            for chunk in _read_chunks(fd):
-                text = decoder.decode(chunk)
-                if remaining:
-                    prefix = text[:remaining]
-                    prefix_parts.append(prefix)
-                    remaining -= len(prefix)
-                yield chunk
-            _ = decoder.decode(b"", final=True)
-
-        digest = file_digest_chunks(mode, markdown_chunks())
-        return digest, "".join(prefix_parts)
-
-
-def _hash_directory(path_fd: int) -> bytes:
-    """Hash a directory subtree without interpreting any file contents."""
-    with _open_checked_entry(path_fd, directory=True) as (fd, mode):
-        children: list[tuple[str, bytes]] = []
-
-        for name in os.listdir(fd):
-            children.append((name, _hash_directory_entry(fd, name)))
-
-        return directory_digest(mode, children)
-
-
-def _hash_directory_entry(parent_fd: int, name: str) -> bytes:
-    """Pin a directory entry, hash its file or subtree, and close its descriptor."""
-    child_fd = os.open(name, _ENTRY_FLAGS, dir_fd=parent_fd)
-    try:
-        return _hash_pinned_entry(child_fd, name)
-    finally:
-        os.close(child_fd)
-
-
-def _hash_pinned_entry(path_fd: int, name: str) -> bytes:
-    """Dispatch hashing by the type of an already pinned entry."""
-    state = os.fstat(path_fd)
-    if stat.S_ISDIR(state.st_mode):
-        return _hash_directory(path_fd)
-    if stat.S_ISREG(state.st_mode):
-        return _hash_regular_file(path_fd)
-    raise UnsafeTreeError(f"Skill tree contains a link or unsupported entry: {name!a}")
-
-
-def _hash_regular_file(path_fd: int) -> bytes:
-    """Hash the complete contents and mode of a pinned regular file."""
-    with _open_checked_entry(path_fd, directory=False) as (fd, mode):
-        return file_digest_chunks(mode, _read_chunks(fd))
+def _process_chunks(chunks: Iterable[bytes], *consumers: Callable[[bytes], None]) -> None:
+    """Deliver every original chunk to all consumers synchronously through EOF."""
+    for chunk in chunks:
+        for consume in consumers:
+            consume(chunk)
 
 
 def _read_chunks(fd: int) -> Iterator[bytes]:
     """Stream the complete original bytes without interpreting them."""
-    while chunk := os.read(fd, _CHUNK_SIZE):
+    while chunk := os.read(fd, _READ_CHUNK_BYTES):
         yield chunk
 
 
-def _open_directory(name: str, parent_fd: int) -> int:
+@contextmanager
+def _pinned_directory_path(owned_fd: int, components: tuple[str, ...]) -> Generator[int]:
+    """Consume an owned descriptor, pin each component, and close the final descriptor."""
+    pinned_fd = owned_fd
     try:
-        return os.open(name, _DIRECTORY_FLAGS, dir_fd=parent_fd)
+        for component in components:
+            next_fd = _pin_directory(component, pinned_fd)
+            os.close(pinned_fd)
+            pinned_fd = next_fd
+
+        yield pinned_fd
+    finally:
+        os.close(pinned_fd)
+
+
+def _pin_directory(name: str, parent_fd: int) -> int:
+    try:
+        return os.open(name, _PIN_DIRECTORY_FLAGS, dir_fd=parent_fd)
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENOTDIR):
             raise UnsafeTreeError("Directory path contains a link or non-directory") from exc
@@ -178,28 +203,33 @@ def _open_directory(name: str, parent_fd: int) -> int:
 
 
 @contextmanager
-def _open_checked_entry(path_fd: int, *, directory: bool) -> Generator[tuple[int, int]]:
+def _open_checked_entry(pinned_fd: int, *, directory: bool) -> Generator[tuple[int, int]]:
     """Borrow a readable pinned entry; check its mode and stability, then close it."""
     # Reopen the held inode, not its Source pathname. Nonblocking protects special types.
     flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK
     if directory:
         flags |= os.O_DIRECTORY
-    fd = os.open(f"/proc/self/fd/{path_fd}", flags)
+    readable_fd = os.open(f"/proc/self/fd/{pinned_fd}", flags)
     try:
-        before = os.fstat(fd)
-        pinned = os.fstat(path_fd)
-        if (before.st_dev, before.st_ino) != (pinned.st_dev, pinned.st_ino):
+        initial_state = os.fstat(readable_fd)
+        pinned_state = os.fstat(pinned_fd)
+        if (initial_state.st_dev, initial_state.st_ino) != (
+            pinned_state.st_dev,
+            pinned_state.st_ino,
+        ):
             raise ChangedTreeError("filesystem entry was replaced during inspection")
-        if not directory and not stat.S_ISREG(before.st_mode):
+        if not directory and not stat.S_ISREG(initial_state.st_mode):
             raise ChangedTreeError("filesystem entry changed type during inspection")
-        mode = _check_mode(before)
-        yield fd, mode
-        _check_unchanged(before, os.fstat(fd))
+        mode = _permission_mode(initial_state)
+
+        yield readable_fd, mode
+
+        _check_unchanged(initial_state, os.fstat(readable_fd))
     finally:
-        os.close(fd)
+        os.close(readable_fd)
 
 
-def _check_mode(state: os.stat_result) -> int:
+def _permission_mode(state: os.stat_result) -> int:
     """Return ordinary permission bits or refuse special mode bits."""
     mode = stat.S_IMODE(state.st_mode)
     if mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
