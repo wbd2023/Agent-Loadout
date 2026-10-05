@@ -74,6 +74,18 @@ Keep the main input positional and label rules or metadata when position alone o
 Do not reorder natural parent/child pairs such as `(parent_fd, name)`, or namespace/payload pairs
 such as `(domain, payload)`, merely to apply one pattern everywhere.
 
+## Error wording
+
+The message-owning modules keep fixed wording in private constants, grouped by responsibility.
+Names describe refusal reasons, not arbitrary message numbers. Contextual messages use named
+templates and explicit `.format(...)` at the call site; preserve conversions such as `{name!a}`
+for untrusted filesystem names.
+
+Keep error category, diagnostic location and exception handling with their current owners. Do not
+introduce a global message dictionary or formatter, or treat protocol keys and identity domains as
+messages. Tests assert consumer behaviour independently rather than importing production wording.
+Readable wrapping still takes precedence over forcing every return onto one line.
+
 ## Sources
 
 - [PEP 8]: function/variable naming, public usage, and project-level consistency.

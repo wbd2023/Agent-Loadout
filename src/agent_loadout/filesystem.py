@@ -19,6 +19,17 @@ _LINE_BREAKS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 _PIN_DIRECTORY_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _PIN_ENTRY_FLAGS = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
 
+_ABSOLUTE_ROOT_REQUIRED = "expected a normalised absolute Directory root"
+_RELATIVE_SKILL_PATH_REQUIRED = "expected a normalised relative Skill path"
+_TREE_TOO_DEEP = "Skill tree exceeds supported nesting depth"
+_UNSAFE_DIRECTORY_PATH = "Directory path contains a link or non-directory"
+
+_UNSUPPORTED_ENTRY = "Skill tree contains a link or unsupported entry: {name!a}"
+_ENTRY_REPLACED = "filesystem entry was replaced during inspection"
+_ENTRY_TYPE_CHANGED = "filesystem entry changed type during inspection"
+_UNSUPPORTED_MODE_BITS = "Skill tree contains unsupported mode bits"
+_ENTRY_CHANGED = "filesystem entry changed during inspection"
+
 
 class UnsafeTreeError(Exception):
     """A link, unsupported entry or mode, or path escape was encountered."""
@@ -87,7 +98,7 @@ def open_directory_root(root: str) -> Generator[int]:
         or "\x00" in root
         or str(path) != root
     ):
-        raise UnsafeTreeError("expected a normalised absolute Directory root")
+        raise UnsafeTreeError(_ABSOLUTE_ROOT_REQUIRED)
 
     components = path.parts[1:]
     with _pinned_directory_path(os.open("/", _PIN_DIRECTORY_FLAGS), components) as pinned_fd:
@@ -105,13 +116,13 @@ def inspect_skill_tree(root_fd: int, relative_path: str) -> tuple[str, str | Non
         or "\x00" in relative_path
         or str(path) != relative_path
     ):
-        raise UnsafeTreeError("expected a normalised relative Skill path")
+        raise UnsafeTreeError(_RELATIVE_SKILL_PATH_REQUIRED)
 
     try:
         with _pinned_directory_path(os.dup(root_fd), path.parts) as pinned_fd:
             digest, markdown_prefix = _inspect_skill_root(pinned_fd)
     except RecursionError as exc:
-        raise UnsafeTreeError("Skill tree exceeds supported nesting depth") from exc
+        raise UnsafeTreeError(_TREE_TOO_DEEP) from exc
 
     return digest.hex(), markdown_prefix
 
@@ -146,7 +157,7 @@ def _inspect_entry(
             return _inspect_directory(pinned_fd, _inspect_entry)
 
         if not stat.S_ISREG(state.st_mode):
-            raise UnsafeTreeError(f"Skill tree contains a link or unsupported entry: {name!a}")
+            raise UnsafeTreeError(_UNSUPPORTED_ENTRY.format(name=name))
 
         with _open_checked_entry(pinned_fd, directory=False) as (readable_fd, mode):
             hasher = hashlib.sha256()
@@ -198,7 +209,7 @@ def _pin_directory(name: str, parent_fd: int) -> int:
         return os.open(name, _PIN_DIRECTORY_FLAGS, dir_fd=parent_fd)
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-            raise UnsafeTreeError("Directory path contains a link or non-directory") from exc
+            raise UnsafeTreeError(_UNSAFE_DIRECTORY_PATH) from exc
         raise
 
 
@@ -217,9 +228,9 @@ def _open_checked_entry(pinned_fd: int, *, directory: bool) -> Generator[tuple[i
             pinned_state.st_dev,
             pinned_state.st_ino,
         ):
-            raise ChangedTreeError("filesystem entry was replaced during inspection")
+            raise ChangedTreeError(_ENTRY_REPLACED)
         if not directory and not stat.S_ISREG(initial_state.st_mode):
-            raise ChangedTreeError("filesystem entry changed type during inspection")
+            raise ChangedTreeError(_ENTRY_TYPE_CHANGED)
         mode = _permission_mode(initial_state)
 
         yield readable_fd, mode
@@ -233,7 +244,7 @@ def _permission_mode(state: os.stat_result) -> int:
     """Return ordinary permission bits or refuse special mode bits."""
     mode = stat.S_IMODE(state.st_mode)
     if mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
-        raise UnsafeTreeError("Skill tree contains unsupported mode bits")
+        raise UnsafeTreeError(_UNSUPPORTED_MODE_BITS)
     return mode
 
 
@@ -254,4 +265,4 @@ def _check_unchanged(before: os.stat_result, after: os.stat_result) -> None:
         after.st_mtime_ns,
         after.st_ctime_ns,
     ):
-        raise ChangedTreeError("filesystem entry changed during inspection")
+        raise ChangedTreeError(_ENTRY_CHANGED)
