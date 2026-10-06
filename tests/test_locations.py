@@ -40,9 +40,12 @@ class LocationsRecordTests(unittest.TestCase):
             "schema_version": 1,
             "directory_roots": {"local": "/uncreated/skills", "unused": "/"},
         }
+
         locations = parse_locations(json.dumps(record), policy)
+
         assert isinstance(locations, DirectoryLocations)
         self.assertEqual(dict(locations.directory_roots), record["directory_roots"])
+
         with self.assertRaises(TypeError):
             operator.setitem(cast(dict[str, str], locations.directory_roots), "local", "/changed")
         self.assertEqual(locations.directory_roots["local"], "/uncreated/skills")
@@ -51,6 +54,7 @@ class LocationsRecordTests(unittest.TestCase):
         empty = desired_policy_with_sources({})
         omitted = parse_locations(None, empty)
         explicit = parse_locations('{"schema_version":1,"directory_roots":{}}', empty)
+
         assert isinstance(omitted, DirectoryLocations)
         self.assertEqual(omitted, explicit)
 
@@ -66,6 +70,7 @@ class LocationsRecordTests(unittest.TestCase):
         )
         self.assertIsInstance(parse_locations(None, git_only), DirectoryLocations)
         directory_policy = desired_policy_with_sources({"unused": {"kind": "directory"}})
+
         for data in (None, '{"schema_version":1,"directory_roots":{}}'):
             with self.subTest(data=data):
                 result = parse_locations(data, directory_policy)
@@ -80,7 +85,9 @@ class LocationsRecordTests(unittest.TestCase):
             {"local": {"kind": "directory"}, "unused": {"kind": "directory"}}
         )
         data = '{"schema_version":1,"directory_roots":{"local":"/srv/skills"}}'
+
         result = parse_locations(data, policy)
+
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path),
@@ -105,7 +112,9 @@ class LocationsRecordTests(unittest.TestCase):
                     "schema_version": 1,
                     "directory_roots": {"local": "/srv/skills", provider: "/srv/other"},
                 }
+
                 result = parse_locations(json.dumps(record), policy)
+
                 assert isinstance(result, LoadoutError)
                 self.assertEqual(
                     (result.code, result.path),
@@ -171,6 +180,7 @@ class LocationsRecordTests(unittest.TestCase):
             with self.subTest(root=root):
                 data = json.dumps({"schema_version": 1, "directory_roots": {"local": root}})
                 result = parse_locations(data, policy)
+
                 assert isinstance(result, LoadoutError)
                 self.assertEqual(
                     (result.code, result.path),

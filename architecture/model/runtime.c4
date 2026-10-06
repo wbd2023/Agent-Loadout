@@ -8,6 +8,7 @@ model {
 
   agent_loadout.generation_management .calls agent_loadout.source_acquisition
   agent_loadout.generation_management .writes agent_loadout.generations
+
   agent_loadout.applier .reads agent_loadout.plans
   agent_loadout.applier .writes agent_loadout.journals
   agent_loadout.applier .references agent_loadout.generation_management

@@ -60,6 +60,9 @@ path. A `hasher` accumulates bytes; its `digest()` returns digest bytes. Disting
 from `readable_fd`, and make units explicit where bytes and characters differ. Keep short locals
 when their scope already makes their role clear.
 
+Use `draft` and `drafts` for private mutable policy construction, rather than naming temporary
+objects as finished Source policies.
+
 ## Parameter roles
 
 Keep the main input positional and label rules or metadata when position alone obscures their role:
@@ -73,6 +76,33 @@ Keep the main input positional and label rules or metadata when position alone o
 
 Do not reorder natural parent/child pairs such as `(parent_fd, name)`, or namespace/payload pairs
 such as `(domain, payload)`, merely to apply one pattern everywhere.
+
+## Declaration order
+
+Keep value types in dependency and domain order. In operation modules, put cohesive public
+operations first, after constants and types required by evaluated annotations. Follow them with
+private helpers grouped by the actual setup, traversal, streaming and validation phases; keep
+shared leaf checks and refusal factories near the end. Do not sort declarations alphabetically or
+force a strict dependency order through recursive helpers.
+
+Move complete decorated declarations without changing field order, closures, resource scopes or
+validation order. Keep test fixtures before their test classes, and group test methods by behaviour
+rather than the order in which regressions were added. Keep scenario-local helpers inside their
+owning tests.
+
+## Local flow
+
+Use keyword class patterns when they make a variant's small payload clear, such as
+`GitSelection(revision=revision)` or `Archived(reason=reason)`. Keep the owner reference when
+mutating its entries; do not bind every field merely to imitate another language.
+
+Blank lines separate validation, accepted-value continuation and encoding phases. Keep each
+validation beside its refusal. A blank line before a successful return, insertion or publication can
+make the normal path distinct from an early refusal, including after a completed entry is inserted.
+Separate path/hash, state/former-name, and selection/state work where those transitions matter;
+keep trivial wrappers and small loop bodies compact, and avoid decorative alignment.
+Use one blank line between cases in matches with substantial branch bodies; keep tiny dispatches
+compact.
 
 ## Error wording
 

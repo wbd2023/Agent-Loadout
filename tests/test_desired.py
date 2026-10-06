@@ -19,29 +19,6 @@ def empty_desired_record() -> dict[str, object]:
 
 
 class DesiredRecordTests(unittest.TestCase):
-    def test_unsafe_key_diagnostics_are_escaped_without_changing_refusal_categories(self) -> None:
-        unknown = empty_desired_record()
-        unknown["bad\nkey"] = 0
-        provider = empty_desired_record()
-        provider["sources"] = {"bad\nprovider": {"kind": "directory"}}
-        library = empty_desired_record()
-        library["sources"] = {"local": {"kind": "directory"}}
-        library["library"] = {"bad\nskill": {}}
-        cases = (
-            (r'{"\ud800":0}', "'\\ud800'"),
-            (r'{"bad\u001bkey":0,"bad\u001bkey":1}', "'bad\\x1bkey'"),
-            (json.dumps(unknown), "desired.'bad\\nkey'"),
-            (json.dumps(provider), "sources.'bad\\nprovider'"),
-            (json.dumps(library), "library.'bad\\nskill'"),
-        )
-        for data, path in cases:
-            with self.subTest(path=path):
-                result = parse_desired(data)
-                assert isinstance(result, LoadoutError), result
-                self.assertEqual((result.code, result.path), (ErrorCode.INVALID_RECORD, path))
-                self.assertEqual(result.path.encode("utf-8").decode("utf-8"), path)
-                self.assertFalse(any(char in result.path for char in "\r\n\x1b"))
-
     def test_valid_record_groups_skills_by_provider(self) -> None:
         record: dict[str, object] = {
             "schema_version": 1,
@@ -78,6 +55,7 @@ class DesiredRecordTests(unittest.TestCase):
         }
 
         policy = parse_desired(json.dumps(record))
+
         assert isinstance(policy, DesiredPolicy)
         self.assertEqual(set(policy.providers), {"alice", "local"})
 
@@ -107,6 +85,7 @@ class DesiredRecordTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 result = parse_desired(data)
+
                 assert isinstance(result, LoadoutError)
                 self.assertEqual(result.code, ErrorCode.INVALID_RECORD)
                 self.assertEqual(result.path, path)
@@ -115,13 +94,39 @@ class DesiredRecordTests(unittest.TestCase):
         for data in (b"\xff", '"\\ud800"'):
             with self.subTest(data=data):
                 result = parse_desired(data)
+
                 assert isinstance(result, LoadoutError)
                 self.assertEqual(result.code, ErrorCode.INVALID_RECORD)
+
+    def test_unsafe_key_diagnostics_are_escaped_without_changing_refusal_categories(self) -> None:
+        unknown = empty_desired_record()
+        unknown["bad\nkey"] = 0
+        provider = empty_desired_record()
+        provider["sources"] = {"bad\nprovider": {"kind": "directory"}}
+        library = empty_desired_record()
+        library["sources"] = {"local": {"kind": "directory"}}
+        library["library"] = {"bad\nskill": {}}
+        cases = (
+            (r'{"\ud800":0}', "'\\ud800'"),
+            (r'{"bad\u001bkey":0,"bad\u001bkey":1}', "'bad\\x1bkey'"),
+            (json.dumps(unknown), "desired.'bad\\nkey'"),
+            (json.dumps(provider), "sources.'bad\\nprovider'"),
+            (json.dumps(library), "library.'bad\\nskill'"),
+        )
+        for data, path in cases:
+            with self.subTest(path=path):
+                result = parse_desired(data)
+                assert isinstance(result, LoadoutError), result
+                self.assertEqual((result.code, result.path), (ErrorCode.INVALID_RECORD, path))
+                self.assertEqual(result.path.encode("utf-8").decode("utf-8"), path)
+                self.assertFalse(any(char in result.path for char in "\r\n\x1b"))
 
     def test_unsupported_version_and_unknown_fields_are_refused(self) -> None:
         record = empty_desired_record()
         record["schema_version"] = 2
+
         result = parse_desired(json.dumps(record))
+
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path), (ErrorCode.UNSUPPORTED_RECORD, "schema_version")
@@ -129,7 +134,9 @@ class DesiredRecordTests(unittest.TestCase):
 
         record = empty_desired_record()
         record["sources"] = {"local": {"kind": "directory", "priority": 1}}
+
         result = parse_desired(json.dumps(record))
+
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.local.priority")
@@ -164,7 +171,9 @@ class DesiredRecordTests(unittest.TestCase):
                 "minimum_soak_seconds": 0,
             }
         }
+
         policy = parse_desired(json.dumps(record))
+
         assert isinstance(policy, DesiredPolicy)
         alice = policy.providers["alice"]
         assert isinstance(alice, GitPolicy)
@@ -179,7 +188,9 @@ class DesiredRecordTests(unittest.TestCase):
                 "state": "available",
             }
         }
+
         result = parse_desired(json.dumps(record))
+
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.reviewer.path")
@@ -252,7 +263,9 @@ class DesiredRecordTests(unittest.TestCase):
                 "state": "available",
             }
         }
+
         result = parse_desired(json.dumps(record))
+
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path), (ErrorCode.INVALID_RECORD, "library.notes.revision")
@@ -267,7 +280,9 @@ class DesiredRecordTests(unittest.TestCase):
             "state": "available",
         }
         record["library"] = {"notes": entry}
+
         result = parse_desired(json.dumps(record))
+
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.notes.provider")
@@ -288,6 +303,43 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.INVALID_RECORD, "library.notes.tree_sha256")
         )
 
+    def test_global_former_checks_follow_complete_authored_entry_validation(self) -> None:
+        first = {
+            "provider": "local",
+            "path": "first",
+            "tree_sha256": "a" * 64,
+            "state": "available",
+        }
+        for library, path in (
+            (
+                {
+                    "first": {**first, "former_names": ["later"]},
+                    "later": {**first, "path": "later", "tree_sha256": "bad"},
+                },
+                "library.later.tree_sha256",
+            ),
+            (
+                {
+                    "first": {**first, "former_names": ["old-name"]},
+                    "later": {
+                        **first,
+                        "path": "later",
+                        "former_names": ["old-name"],
+                        "revision": "b" * 40,
+                    },
+                },
+                "library.later.revision",
+            ),
+        ):
+            with self.subTest(path=path):
+                record = empty_desired_record()
+                record["sources"] = {"local": {"kind": "directory"}}
+                record["library"] = library
+                record["loadout"] = {"shared": ["z", "a"], "additions": {"omp": [], "claude": []}}
+                result = parse_desired(json.dumps(record))
+                assert isinstance(result, LoadoutError), result
+                self.assertEqual((result.code, result.path), (ErrorCode.INVALID_RECORD, path))
+
     def test_colliding_former_names_and_archived_exposure_are_refused(self) -> None:
         record = empty_desired_record()
         record["sources"] = {"local": {"kind": "directory"}}
@@ -306,7 +358,9 @@ class DesiredRecordTests(unittest.TestCase):
                 "state": "available",
             },
         }
+
         result = parse_desired(json.dumps(record))
+
         assert isinstance(result, LoadoutError)
         self.assertEqual(
             (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.notes.former_names")
@@ -322,7 +376,9 @@ class DesiredRecordTests(unittest.TestCase):
             }
         }
         record["loadout"] = {"shared": ["notes"], "additions": {"omp": [], "claude": []}}
+
         result = parse_desired(json.dumps(record))
+
         assert isinstance(result, LoadoutError)
         self.assertEqual((result.code, result.path), (ErrorCode.INVALID_POLICY, "loadout"))
 
@@ -336,7 +392,9 @@ class DesiredRecordTests(unittest.TestCase):
             "state": "available",
         }
         record["library"] = {"notes": {**entry, "former_names": ["z-old", "a-old"]}}
+
         policy = parse_desired(json.dumps(record))
+
         assert isinstance(policy, DesiredPolicy)
         self.assertEqual(
             policy.providers["local"].entries["notes"].former_names, ("z-old", "a-old")
@@ -356,16 +414,19 @@ class DesiredRecordTests(unittest.TestCase):
         }
         record["loadout"] = {"shared": ["b", "a"], "additions": {"omp": [], "claude": []}}
         result = parse_desired(json.dumps(record))
+
         assert isinstance(result, LoadoutError)
         self.assertEqual(result.path, "loadout.shared")
 
         record["loadout"] = {"shared": ["a"], "additions": {"omp": ["a"], "claude": []}}
         result = parse_desired(json.dumps(record))
+
         assert isinstance(result, LoadoutError)
         self.assertEqual(result.path, "loadout.additions.omp")
 
         record["loadout"] = {"shared": ["a"], "additions": {"omp": ["b"], "claude": ["b"]}}
         policy = parse_desired(json.dumps(record))
+
         assert isinstance(policy, DesiredPolicy)
         self.assertEqual(policy.loadout.omp_additions, ("b",))
         self.assertEqual(policy.loadout.claude_additions, ("b",))

@@ -22,6 +22,7 @@ model {
   agent_loadout.updates .writes agent_loadout.preparations
   agent_loadout.updates .references agent_loadout.domain
   agent_loadout.updates .references agent_loadout.records
+
   agent_loadout.reviews .reads agent_loadout.preparations
   agent_loadout.reviews .writes agent_loadout.review_authority
   agent_loadout.reviews .references agent_loadout.domain

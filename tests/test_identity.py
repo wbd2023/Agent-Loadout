@@ -95,10 +95,12 @@ class CanonicalIdentityTests(unittest.TestCase):
 
     def test_mixed_policy_reconstructs_portable_schema_without_optional_empty_fields(self) -> None:
         policy = parse_desired_record(desired_record())
+
         encoded = encode_desired(policy)
         record = cast(dict[str, object], json.loads(encoded))
         sources = cast(dict[str, dict[str, object]], record["sources"])
         library = cast(dict[str, dict[str, object]], record["library"])
+
         self.assertEqual(sources["upstream"]["repository"], "https://example.org/skills.git")
         self.assertEqual(sources["upstream"]["skill_roots"], ["z", "skills"])
         self.assertEqual(library["reviewer"]["former_names"], ["z-old", "a-old"])
@@ -117,8 +119,10 @@ class CanonicalIdentityTests(unittest.TestCase):
         )
         assert isinstance(first, DesiredPolicy)
         assert isinstance(second, DesiredPolicy)
+
         self.assertEqual(encode_desired(first), encode_desired(second))
         self.assertEqual(desired_id(first), desired_id(second))
+
         policy_with_normalised_origin = parse_desired_record(
             desired_record(repository="https://example.org/skills.git")
         )
@@ -134,6 +138,7 @@ class CanonicalIdentityTests(unittest.TestCase):
         )
         assert isinstance(locations, DirectoryLocations)
         assert isinstance(relocated, DirectoryLocations)
+
         self.assertEqual(
             encode_locations(locations),
             b'{"directory_roots":{"local":"/srv/a"},"schema_version":1}',
@@ -163,6 +168,7 @@ class CanonicalIdentityTests(unittest.TestCase):
         )
         assert isinstance(first, DirectoryLocations)
         assert isinstance(second, DirectoryLocations)
+
         self.assertEqual(encode_locations(first), encode_locations(second))
         self.assertEqual(locations_id(first), locations_id(second))
 
@@ -170,6 +176,7 @@ class CanonicalIdentityTests(unittest.TestCase):
         policy = parse_desired_record(desired_record())
         reordered_roots = parse_desired_record(desired_record(skill_roots=("skills", "z")))
         reordered_former = parse_desired_record(desired_record(former_names=("a-old", "z-old")))
+
         self.assertNotEqual(desired_id(policy), desired_id(reordered_roots))
         self.assertNotEqual(desired_id(policy), desired_id(reordered_former))
         self.assertEqual(parse_desired(encode_desired(policy)), policy)
@@ -179,6 +186,7 @@ class CanonicalIdentityTests(unittest.TestCase):
         policy = parse_desired_record(desired_record(soak_seconds=seconds))
         record = cast(dict[str, object], json.loads(encode_desired(policy)))
         sources = cast(dict[str, dict[str, object]], record["sources"])
+
         self.assertEqual(sources["upstream"]["minimum_soak_seconds"], seconds)
         self.assertEqual(parse_desired(encode_desired(policy)), policy)
 
@@ -191,5 +199,6 @@ class CanonicalIdentityTests(unittest.TestCase):
                 "upstream": replace(git_provider, minimum_soak=timedelta(microseconds=1)),
             },
         )
+
         with self.assertRaises(ValueError):
             _ = encode_desired(invalid_policy)

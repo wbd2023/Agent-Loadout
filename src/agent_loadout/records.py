@@ -28,6 +28,7 @@ def decode_json(data: bytes | str) -> object | LoadoutError:
     try:
         if isinstance(data, bytes):
             data = data.decode("utf-8")
+
         parsed = cast(
             object, json.loads(data, object_pairs_hook=_ObjectPairs, parse_constant=float)
         )
@@ -54,6 +55,7 @@ def record_id(domain: bytes, payload: bytes) -> str:
     hasher = hashlib.sha256(domain)
     hasher.update(b"\0")
     hasher.update(payload)
+
     return hasher.hexdigest()
 
 
@@ -67,11 +69,13 @@ def _materialise(value: object, path: str) -> object | LoadoutError:
     """Check decoded values and replace pair-preserving objects with dicts."""
     if isinstance(value, _ObjectPairs):
         return _materialise_object(value, path)
+
     if isinstance(value, list):
         return _materialise_array(cast(list[object], value), path)
 
     if isinstance(value, str) and _has_surrogate(value):
         return _record_error(path, _UNPAIRED_STRING_SURROGATE)
+
     if isinstance(value, float) and not math.isfinite(value):
         return _record_error(path, _NONFINITE_JSON_NUMBER)
 
@@ -80,6 +84,7 @@ def _materialise(value: object, path: str) -> object | LoadoutError:
 
 def _materialise_object(pairs: _ObjectPairs, path: str) -> dict[str, object] | LoadoutError:
     result: dict[str, object] = {}
+
     for key, child in pairs:
         child_path = field_path(path, key)
         if _has_surrogate(key):
@@ -91,7 +96,9 @@ def _materialise_object(pairs: _ObjectPairs, path: str) -> dict[str, object] | L
         converted = _materialise(child, child_path)
         if isinstance(converted, LoadoutError):
             return converted
+
         result[key] = converted
+
     return result
 
 
@@ -100,7 +107,9 @@ def _materialise_array(items: list[object], path: str) -> list[object] | Loadout
         converted = _materialise(child, field_path(path, str(index)))
         if isinstance(converted, LoadoutError):
             return converted
+
         items[index] = converted
+
     return items
 
 

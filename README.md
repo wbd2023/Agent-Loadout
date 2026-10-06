@@ -51,6 +51,17 @@ still has separate Provider-keyed `sources` and Skill-keyed `library` maps.
 `config.parse_desired(data)` is the fallible seam for UTF-8 desired JSON. It rejects malformed
 records, validates names, Source kinds and Git origins, checks Library and Loadout relationships,
 and returns either a copied immutable `DesiredPolicy` or a structured `LoadoutError` value.
+Source metadata and matching entry dictionaries accumulate in two private typed drafts, one per
+Source kind. Each draft receives a fresh entry dictionary explicitly at construction. Entries are
+inserted where their selection kind is known. After global Library and Loadout validation, direct
+constructors produce the complete immutable Provider policies once.
+Drafts never escape parsing; failed parses discard them. No broad entry attachment or `replace`
+operation is used to bypass constructor field checking.
+
+Closed-union construction, encoding and Loadout eligibility use explicit `match` cases with a
+final `typing.assert_never`. Extending a handled union without covering its new variant is a
+type-check error. Untrusted JSON values still receive structured refusals, not these internal
+exhaustiveness assertions; ordinary error guards and single-kind filters remain simple checks.
 
 `model.DirectoryLocations` holds machine-local Directory roots separately from portable desired
 policy. `config.parse_locations(data, desired)` accepts a locations JSON document or `None` for an

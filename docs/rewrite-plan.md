@@ -284,9 +284,13 @@ The Python desired-policy model groups these entries by Provider: `DirectoryPoli
 Directory selections, and `GitPolicy` owns Git selections. The Provider key remains the
 identity; neither group is a second Provider object. This does not change the human-owned
 `desired.json` layout: its `sources` map stays Provider-keyed and its `library` map stays
-Skill-keyed. `config.parse_desired` strictly checks the authored record, groups the entries by
-Provider, and constructs the immutable model once. The flat JSON maps are not retained as a
-second authority.
+Skill-keyed. `config.parse_desired` strictly checks the authored record using private typed
+Directory/Git construction drafts. Each validated entry is inserted while its Source kind is
+narrowed, preserving selection compatibility in the type checker. Global Library and Loadout
+validation retain their authored traversal and refusal order. Only after success are complete
+immutable policies constructed directly, once, over read-only entry mappings. Mutable drafts
+never escape the parse, and neither the flat JSON maps nor draft state are retained as a second
+authority.
 
 Read-only Directory inspection uses one owned component traversal, one checked directory fold and
 one entry pin/classify/process route. The selected-root coordinator requests metadata only for its

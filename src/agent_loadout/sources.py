@@ -52,6 +52,7 @@ def inspect_directory_skill(
     )
     if isinstance(observed, LoadoutError):
         return observed
+
     tree_sha256, markdown_prefix = observed
 
     if markdown_prefix is None:
@@ -92,6 +93,7 @@ def _read_directory_tree(
     try:
         with open_directory_root(root) as root_fd:
             initial_state = os.fstat(root_fd)
+
             try:
                 tree_sha256, markdown_prefix = inspect_skill_tree(root_fd, relative_path)
             except UnsafeTreeError as exc:
@@ -105,6 +107,7 @@ def _read_directory_tree(
 
             with open_directory_root(root) as reopened_fd:
                 current_state = os.fstat(reopened_fd)
+
             if (initial_state.st_dev, initial_state.st_ino) != (
                 current_state.st_dev,
                 current_state.st_ino,
@@ -123,13 +126,16 @@ def _parse_frontmatter_name(text: str) -> str:
     lines = text.splitlines()
     if not lines or lines[0] != "---":
         raise ValueError(_MISSING_FRONTMATTER)
+
     try:
         stop = lines.index("---", 1)
     except ValueError as exc:
         raise ValueError(_UNTERMINATED_FRONTMATTER) from exc
+
     names = [line[5:].strip() for line in lines[1:stop] if line.startswith("name:")]
     if len(names) != 1:
         raise ValueError(_SINGLE_FRONTMATTER_NAME_REQUIRED)
+
     return names[0]
 
 
