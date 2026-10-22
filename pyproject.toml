@@ -1,3 +1,4 @@
+
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
@@ -7,7 +8,7 @@ name = "agent-loadout"
 version = "0.5.0.dev0"
 description = "Agent Loadout rewrite domain model"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = []
 
 [tool.hatch.build.targets.wheel]
@@ -15,7 +16,13 @@ packages = ["src/agent_loadout"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pyright]
+include = ["src", "tests"]
+extraPaths = ["src"]
+pythonVersion = "3.14"
+typeCheckingMode = "strict"

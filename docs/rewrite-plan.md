@@ -292,18 +292,31 @@ immutable policies constructed directly, once, over read-only entry mappings. Mu
 never escape the parse, and neither the flat JSON maps nor draft state are retained as a second
 authority.
 
-Read-only Directory inspection uses one owned component traversal, one checked directory fold and
-one entry pin/classify/process route. The selected-root coordinator requests metadata only for its
-immediate SKILL.md. Every regular file gets a SHA-256 consumer; only that regular root candidate
-also gets a bounded UTF-8 collector. One synchronous processor delivers each original byte chunk
-to its selected consumers. UTF-8 EOF validation completes within the file's checked scope before
-later siblings, even after the 65,536-character prefix is full. The closing frontmatter delimiter
-must fit within that prefix and end at a real line boundary or true EOF. A following-character probe
-prevents a truncated line from manufacturing a delimiter. Pure v2 framing remains in `integrity.py`.
-Directory recursion uses ordinary entry processing: nested SKILL.md files remain binary payload.
-Descendant operations return only digests. Unsafe entries remain refusals even when root SKILL.md
-is missing or is a directory. Checked scopes retain mode/stability verification and descriptor
-cleanup. This inspection does not freeze the mutable Source.
+Read-only Directory inspection uses the four-module split: `sources.py` composes processing and
+checks selected policy/provenance; `filesystem.py` owns checked traversal and execution;
+`metadata.py` owns strict UTF-8 prefix collection and literal frontmatter parsing; `integrity.py`
+owns fresh hash consumers and canonical v2 framing. Filesystem imports neither processing module.
+
+One owned component traversal and one entry pin/classify/read route serve the complete walk.
+Filesystem explicitly visits children in native directory order, delivers completed values to a
+fresh directory consumer, then finishes it inside the checked scope. Processing cannot skip unsafe
+descendants by ignoring a lazy iterator. Canonical name sorting happens afterward in the hash
+consumer's owned child list, using the same framing implementation without a second pair list.
+
+Every regular file gets a fresh hash consumer. Source attaches metadata only to an immediate regular
+SKILL.md of the selected tree root. The original chunks go to hashing then metadata, synchronously
+through real EOF. Metadata completes before file framing inside the checked file scope, before
+stability verification and later siblings; a read/update failure never invokes completion.
+
+The metadata prefix is bounded to 65,536 characters, not the stream's byte length. Strict decoding
+continues beyond the cap. A following-character probe and complete-line retention prevent truncation
+from manufacturing a closing delimiter. Source parses the retained metadata only after the complete
+walk and final root-binding recheck, before comparing the selected name and hash.
+
+Directory recursion clears root-entry selection: nested SKILL.md remains binary payload, and missing
+or directory metadata never short-circuits safety traversal. Consumer results remain provisional
+until their checked scopes succeed. Descriptor cleanup and root/Skill diagnostic attribution stay
+with their existing owners. This inspection does not freeze the mutable Source.
 
 The streaming composition spike is retained on branch `prototype/stream-fanout-0247984` at
 `prototypes/stream_fanout.py`; it is not part of the runtime implementation.
@@ -917,7 +930,11 @@ Target modules are:
 - `config.py`: strict desired and locations parsing, cross-validation, canonical policy projection,
   and typed identities
 - `reviews.py`: exact approval and sticky revocation authority with strict atomic persistence
-- `sources.py`: Directory and pinned-Git acquisition from explicit resolved inputs
+- `sources.py`: Directory and pinned-Git acquisition from explicit resolved inputs, consumer
+  composition, Source binding checks and selected-policy/provenance comparison
+- `metadata.py`: Source-independent streaming UTF-8 prefix collection and Skill frontmatter parsing
+- `integrity.py`: hash consumers and one canonical implementation of versioned node framing
+- `filesystem.py`: processing-independent checked traversal, byte delivery, completion and cleanup
 - `updates.py`: first-observed state, preparation, soak enforcement, and complete Review material
 - `planning.py`: pure typed intents, semantic before/target Plans, derived changes, and construction
 - `generations.py`: immutable generation materialization and verification
@@ -928,7 +945,7 @@ Target modules are:
   Plan reconstruction, Plan persistence, status assembly, and calls into the Planner and Applier
 - `applier.py`: private journaled attempt execution, Generation and Publication installation,
   selector commit, restoration, settlement, revoked-content removal, and pruning
-- `filesystem.py`, `integrity.py`, `paths.py`, `errors.py`, `cli.py`: focused supporting modules
+- `paths.py`, `errors.py`, `cli.py`: focused supporting modules
 
 Current `manager.py`, `planner.py`, `staging.py`, `runtime.py`, `transactions.py`, and
 `documents.py` are replaced rather than wrapped. The exact useful filesystem, integrity, and Git

@@ -31,6 +31,13 @@ model {
     updates = module 'Update preparation'
     reviews = module 'Review management'
     source_acquisition = module 'Source acquisition'
+    filesystem = module 'Checked filesystem I/O'
+    skill_metadata = module 'Skill metadata' {
+      #pure
+    }
+    integrity = module 'Tree integrity' {
+      #pure
+    }
     inspector = module 'Inspector'
     planner = module 'Planner' {
       #pure

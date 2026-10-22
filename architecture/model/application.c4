@@ -32,6 +32,13 @@ model {
   agent_loadout.source_acquisition .reads sources.git 'Reads requested immutable objects'
   agent_loadout.source_acquisition .writes agent_loadout.source_cache
   agent_loadout.source_acquisition .references agent_loadout.domain
+  agent_loadout.source_acquisition .calls agent_loadout.filesystem 'Executes checked observation'
+  agent_loadout.source_acquisition .references agent_loadout.skill_metadata 'Composes metadata consumers'
+  agent_loadout.source_acquisition .references agent_loadout.integrity 'Composes hash consumers'
+
+  agent_loadout.generation_management .calls agent_loadout.filesystem 'Observes retained payloads'
+  agent_loadout.generation_management .references agent_loadout.skill_metadata 'Verifies declared names'
+  agent_loadout.generation_management .references agent_loadout.integrity 'Recomputes tree identities'
 
   agent_loadout.application .reads agent_loadout.desired
   agent_loadout.application .reads agent_loadout.locations

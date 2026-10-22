@@ -11,6 +11,9 @@ views {
     include agent_loadout.updates
     include agent_loadout.reviews
     include agent_loadout.source_acquisition
+    include agent_loadout.filesystem
+    include agent_loadout.skill_metadata
+    include agent_loadout.integrity
     include agent_loadout.inspector
     include agent_loadout.planner
     include agent_loadout.generation_management

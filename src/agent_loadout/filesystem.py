@@ -1,21 +1,14 @@
 """Read selected Directory trees through pinned, no-follow descriptors."""
 
-import codecs
 import errno
-import hashlib
 import os
 import stat
-from collections.abc import Callable, Generator, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from pathlib import PurePosixPath
-from typing import final
-
-from .integrity import directory_node_digest, file_node_digest
+from typing import Protocol
 
 _READ_CHUNK_BYTES = 1024 * 1024
-_MARKDOWN_PREFIX_CHARS = 65_536
-# Single-character boundaries recognised by str.splitlines().
-_LINE_BREAKS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 _PIN_DIRECTORY_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _PIN_ENTRY_FLAGS = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -40,6 +33,22 @@ class ChangedTreeError(Exception):
     """A filesystem entry changed while it was being inspected."""
 
 
+class FileConsumer[Result](Protocol):
+    """Consume original file bytes and finish only after successful EOF."""
+
+    def update(self, chunk: bytes, /) -> None: ...
+
+    def finish(self) -> Result: ...
+
+
+class DirectoryConsumer[Result](Protocol):
+    """Combine completed child results and finish after every child was inspected."""
+
+    def add_child(self, name: str, value: Result, /) -> None: ...
+
+    def finish(self) -> Result: ...
+
+
 @contextmanager
 def open_directory_root(root: str) -> Generator[int]:
     """Hold a real absolute root reached without following any path component."""
@@ -58,8 +67,21 @@ def open_directory_root(root: str) -> Generator[int]:
         yield pinned_fd
 
 
-def inspect_skill_tree(root_fd: int, relative_path: str) -> tuple[str, str | None]:
-    """Hash a Skill and capture its root SKILL.md prefix in the same walk."""
+def inspect_tree[Result](
+    root_fd: int,
+    relative_path: str,
+    *,
+    file_consumer_factory: Callable[[str, int, bool], FileConsumer[Result]],
+    directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]],
+) -> Result:
+    """Inspect a checked tree with fresh, single-use file and directory consumers.
+
+    Factories receive checked permission modes. File factories also receive the
+    entry name and whether it is an immediate child of the selected tree root.
+    The root descriptor is borrowed; inspection owns and closes its duplicate.
+    Children complete in native directory order before their parent finishes.
+    A finish result is returned only after its checked scope verifies stability.
+    """
     path = PurePosixPath(relative_path)
     if (
         not relative_path
@@ -73,11 +95,14 @@ def inspect_skill_tree(root_fd: int, relative_path: str) -> tuple[str, str | Non
 
     try:
         with _pinned_directory_path(os.dup(root_fd), path.parts) as pinned_fd:
-            digest, markdown_prefix = _inspect_skill_root(pinned_fd)
+            return _inspect_directory(
+                pinned_fd,
+                file_consumer_factory=file_consumer_factory,
+                directory_consumer_factory=directory_consumer_factory,
+                is_root=True,
+            )
     except RecursionError as exc:
         raise UnsafeTreeError(_TREE_TOO_DEEP) from exc
-
-    return digest.hex(), markdown_prefix
 
 
 @contextmanager
@@ -106,115 +131,61 @@ def _pin_directory(name: str, parent_fd: int) -> int:
         raise
 
 
-@final
-class _Utf8PrefixCollector:
-    """Validate a complete UTF-8 stream and retain the selected Skill's text prefix."""
-
-    __slots__ = ("_decoder", "_parts", "_remaining_chars", "_following_char", "_prefix")
-
-    def __init__(self) -> None:
-        self._decoder = codecs.getincrementaldecoder("utf-8")()
-        self._parts: list[str] = []
-        self._remaining_chars = _MARKDOWN_PREFIX_CHARS
-        self._following_char: str | None = None
-        self._prefix: str | None = None
-
-    def update(self, chunk: bytes) -> None:
-        # Retaining no more text must not skip UTF-8 validation.
-        text = self._decoder.decode(chunk)
-
-        if not self._remaining_chars:
-            if self._following_char is None and text:
-                self._following_char = text[0]
-
-            return
-
-        prefix = text[: self._remaining_chars]
-        self._parts.append(prefix)
-        self._remaining_chars -= len(prefix)
-
-        if len(prefix) < len(text):
-            self._following_char = text[len(prefix)]
-
-    def finish(self) -> None:
-        """Validate EOF and publish only complete retained lines or a true EOF line."""
-        _ = self._decoder.decode(b"", final=True)
-
-        prefix = "".join(self._parts)
-        if (
-            self._following_char is not None
-            and self._following_char not in _LINE_BREAKS
-            and prefix[-1] not in _LINE_BREAKS
-        ):
-            # The retention cap is not EOF: omit a line that continues beyond it.
-            last_line = prefix.splitlines(keepends=True)[-1]
-            prefix = prefix[: -len(last_line)]
-
-        self._prefix = prefix
-        self._parts.clear()
-
-    @property
-    def prefix(self) -> str | None:
-        """Return None until successful EOF, including when no regular file was selected."""
-        return self._prefix
-
-
-def _inspect_skill_root(pinned_fd: int) -> tuple[bytes, str | None]:
-    """Select root-only metadata while using the shared directory fold."""
-    prefix_collector = _Utf8PrefixCollector()
-
-    def inspect_child(parent_fd: int, name: str) -> bytes:
-        selected = prefix_collector if name == "SKILL.md" else None
-        return _inspect_entry(parent_fd, name, prefix_collector=selected)
-
-    return _inspect_directory(pinned_fd, inspect_child), prefix_collector.prefix
-
-
-def _inspect_directory(pinned_fd: int, inspect_child: Callable[[int, str], bytes]) -> bytes:
-    """Process every child synchronously and combine its completed node digest."""
+def _inspect_directory[Result](
+    pinned_fd: int,
+    *,
+    file_consumer_factory: Callable[[str, int, bool], FileConsumer[Result]],
+    directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]],
+    is_root: bool,
+) -> Result:
+    """Inspect every child independently of the consumer's result aggregation."""
     with _open_checked_entry(pinned_fd, directory=True) as (readable_fd, mode):
-        children = ((name, inspect_child(readable_fd, name)) for name in os.listdir(readable_fd))
+        consumer = directory_consumer_factory(mode)
+        for name in os.listdir(readable_fd):
+            value = _inspect_entry(
+                readable_fd,
+                name,
+                file_consumer_factory=file_consumer_factory,
+                directory_consumer_factory=directory_consumer_factory,
+                is_root_entry=is_root,
+            )
+            consumer.add_child(name, value)
 
-        return directory_node_digest(children, mode=mode)
+        return consumer.finish()
 
 
-def _inspect_entry(
-    parent_fd: int, name: str, *, prefix_collector: _Utf8PrefixCollector | None = None
-) -> bytes:
+def _inspect_entry[Result](
+    parent_fd: int,
+    name: str,
+    *,
+    file_consumer_factory: Callable[[str, int, bool], FileConsumer[Result]],
+    directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]],
+    is_root_entry: bool,
+) -> Result:
     """Own one entry pin, classify it, and complete its directory or file operation."""
     pinned_fd = os.open(name, _PIN_ENTRY_FLAGS, dir_fd=parent_fd)
 
     try:
         state = os.fstat(pinned_fd)
         if stat.S_ISDIR(state.st_mode):
-            return _inspect_directory(pinned_fd, _inspect_entry)
+            return _inspect_directory(
+                pinned_fd,
+                file_consumer_factory=file_consumer_factory,
+                directory_consumer_factory=directory_consumer_factory,
+                is_root=False,
+            )
 
         if not stat.S_ISREG(state.st_mode):
             raise UnsafeTreeError(_UNSUPPORTED_ENTRY.format(name=name))
 
         with _open_checked_entry(pinned_fd, directory=False) as (readable_fd, mode):
-            hasher = hashlib.sha256()
-            consumers = (
-                (hasher.update,)
-                if prefix_collector is None
-                else (hasher.update, prefix_collector.update)
-            )
+            consumer = file_consumer_factory(name, mode, is_root_entry)
+            for chunk in _read_chunks(readable_fd):
+                consumer.update(chunk)
 
-            _process_chunks(_read_chunks(readable_fd), *consumers)
-
-            if prefix_collector is not None:
-                prefix_collector.finish()
-
-            return file_node_digest(hasher.digest(), mode=mode)
+            return consumer.finish()
     finally:
         os.close(pinned_fd)
-
-
-def _process_chunks(chunks: Iterable[bytes], *consumers: Callable[[bytes], None]) -> None:
-    """Deliver every original chunk to all consumers synchronously through EOF."""
-    for chunk in chunks:
-        for consume in consumers:
-            consume(chunk)
 
 
 def _read_chunks(fd: int) -> Iterator[bytes]:

@@ -81,51 +81,75 @@ escapes non-printable key components in diagnostics, including controls and unpa
 while leaving ordinary field locations unchanged. Domain dataclasses are simple values constructed
 only after validation; their annotations do not validate arbitrary direct Python calls.
 
-`sources.inspect_directory_skill` resolves the configured Provider, selected Skill and machine root,
-observes the directory through a private checked-read operation, then validates the declared name
-and expected tree-hash v2 digest. The checked read owns filesystem-error translation and the final
-root-binding recheck; policy validation runs only after observation succeeds.
-Module-local factories construct policy, mismatch, unsafe-tree and I/O refusals with fixed codes.
-Callers retain the diagnostic paths, messages and exception-handling scopes.
+`sources.inspect_directory_skill` resolves the configured Provider, selected Skill and machine root.
+It composes consumers and observes the tree. After rechecking the Source binding, it compares the
+declared name and expected tree-hash v2 digest. Source owns provenance and maps observation failures
+to structured policy, mismatch, unsafe-tree and I/O refusals at their existing diagnostic scopes.
 
-`filesystem.py` reads the selected tree through pinned no-follow descriptors and refuses symlinks,
-unsupported entry types and special permission bits.
-One owned component-traversal scope resolves both the absolute root and relative Skill path.
-One checked directory fold visits every child; one entry inspector pins, classifies and completes
-each directory or regular file. Checked scopes verify modes and observed stability before returning
-results, and close readable descriptors on success or failure. Root and selected-Skill error scopes
-remain separate for accurate refusal paths.
+`filesystem.py` owns checked I/O, not content processing. `inspect_tree` accepts file and directory
+consumer factories, pins the selected tree through no-follow descriptors, and refuses symlinks,
+unsupported entry types and special permission bits. It explicitly visits every child in native
+directory order before passing completed values to its directory consumer; an uninterested reducer
+cannot skip safety checks. Each factory creates fresh, single-use state after classification and
+permission checks.
 
-The selected-root coordinator requests metadata only for its immediate SKILL.md. The entry inspector
-selects a SHA-256 consumer for every regular file, adding a UTF-8 collector for that candidate.
-One synchronous processor supplies each original chunk to the selected consumers.
-Metadata retention is capped at 65,536 characters, but decoding continues through the entire file.
-One following-character probe distinguishes a real final line from a line cut by the retention cap;
-an incomplete retained last line is omitted rather than interpreted as an artificial EOF delimiter.
-UTF-8 EOF validation completes inside that file's checked scope before later siblings are processed.
-Directory recursion uses ordinary entry processing, so nested SKILL.md remains binary payload.
-Missing or nonregular root metadata does not skip traversal or unsafe-entry refusals.
+`FileConsumer` receives every original byte chunk and finishes only after successful EOF.
+`DirectoryConsumer` receives completed named child values and finishes after its full traversal.
+Completion stays inside checked scopes; results propagate only after stability checks and descriptor
+cleanup succeed. Consumers receive no descriptors or escaping chunk iterators, and cannot request
+early termination. Their result type is generic; filesystem does not require hash results.
 
-`integrity.py` owns the versioned hash framing. `file_node_digest` and `directory_node_digest`
-construct node digests from content SHA-256 or named child digests; neither performs file I/O.
-Node digests bind permissions and content or named children, not just plain content SHA-256.
-An immutable `DirectoryInspection` records the checked `{root, path, tree}` provenance. It does
-not freeze a Source that another process can mutate. Git acquisition, Reviews, Plans, and
+`integrity.py` owns fresh `FileHashConsumer` and `DirectoryHashConsumer` state and the canonical v2
+framing. File digests bind content SHA-256 and checked permissions. Directory digests bind sorted
+names, completed child digests, permissions and lengths. The directory consumer sorts its own list
+in place and shares one framing implementation with the pure `directory_node_digest`; it does not
+copy another child list. Existing pure digest functions remain available without file I/O.
+
+`metadata.py` owns `MetadataConsumer` and `parse_skill_name`. Metadata retention is capped at 65,536
+characters, but strict UTF-8 decoding continues through the entire stream. A following-character
+probe prevents a capped line from manufacturing an EOF delimiter. Successful EOF publishes the
+prefix, not a successful whole-tree inspection; Source uses it only after all observation and
+binding checks succeed. Name extraction remains the existing literal frontmatter rule, not YAML.
+
+Source attaches metadata only to an immediate regular `SKILL.md` of the selected tree root; nested
+same-named files remain binary payload. Its composite feeds hashing before metadata and completes
+UTF-8 before file framing. Read failures never invoke EOF completion. Missing or directory metadata
+does not skip unsafe descendants. Source parses metadata after the binding recheck, preserving the
+existing name/hash refusal order.
+
+An immutable `DirectoryInspection` records checked `{root, path, tree}` provenance; it does not
+freeze a mutable Source. These filesystem, metadata and integrity components are independent of
+Source policy and can be reused by offline verification. Git acquisition, Reviews, Plans and
 Publication are not implemented here.
 
-From the root of this `rewrite` worktree, create the isolated development environment and run
-the Python tests:
+Development uses CPython 3.14.8, selected by the worktree-local `.python-version`. The supported
+minimum is Python 3.14, and Ruff uses its `py314` target. Python 3.12 and 3.13 are no longer
+supported by this rewrite; the deployed v0.4 tool and system Python are unchanged.
+
+From the root of this `rewrite` worktree, create the isolated environment and run the Python tests.
+`uv` uses the pinned interpreter and can download a managed installation if it is not available:
 
 ```sh
-uv sync &&
-uv run python -m unittest discover -s tests
+uv sync --locked &&
+uv run --locked python -m unittest discover -s tests
 ```
 
 For Python function-naming guidance, see [the naming guide](docs/python-function-naming.md).
 
-In VS Code, use **Python: Select Interpreter** to choose this worktree's `.venv/bin/python`.
-The editable installation then resolves `agent_loadout` even when the workspace is a parent or
-your home directory; no `python.analysis.extraPaths` setting is needed.
+For parent-folder VS Code workspaces, enable Pylance's supported
+`python.analysis.useNearestConfiguration` setting. The tracked `[tool.pyright]` configuration in
+this worktree's `pyproject.toml` limits analysis inputs to `src` and `tests` and resolves imports
+through its own `src`. Do not add sibling checkouts to global search paths or `PYTHONPATH`.
+
+Nearest configuration does not select an interpreter. With a rewrite file active, use
+**Python: Select Interpreter** to choose this worktree's `.venv/bin/python`. Confirm it with
+`.venv/bin/python --version`; it should report `Python 3.14.8`. The editable installation points to
+this checkout, while `src/agent_loadout/py.typed` declares inline typing for installed consumers.
+Hatchling includes that marker in the package wheel.
+
+New worktrees inherit the project configuration and marker only from commits containing them.
+Virtual environments and editor interpreter selections remain local setup; no workspace rewrite,
+environment recreation or global source-path injection is required for an already-correct setup.
 
 ## Worktrees
 
