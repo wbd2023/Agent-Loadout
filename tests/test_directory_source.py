@@ -23,7 +23,7 @@ _SPLIT_UTF8_TREE_V2 = "5a9fc9ed850a27583eed8629e4d71de647cef78baa488167bb0d6b2cc
 _MULTIBYTE_PREFIX_TREE_V2 = "3c203273306d8f31fee065b7d58340f40ab0cbfb4ff687ced7e4e24ff7d13a44"
 
 
-def skill_tree(parent: Path) -> tuple[Path, Path]:
+def write_skill_tree(parent: Path) -> tuple[Path, Path]:
     root = parent / "provider"
     skill = root / "skills" / "reviewer"
     (skill / "docs").mkdir(parents=True)
@@ -69,7 +69,7 @@ def selected_directory_config(
 class DirectorySourceTests(unittest.TestCase):
     def test_selected_nested_skill_matches_legacy_v2_hash_and_provenance(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
 
             result = inspect_directory_skill(desired, locations, "local", "reviewer")
@@ -116,7 +116,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_content_and_mode_changes_refuse_the_selected_hash(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             guide = skill / "docs" / "guide.txt"
             _ = guide.write_bytes(b"Changed\n")
@@ -142,7 +142,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_nested_binary_skill_markdown_is_ordinary_payload(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             nested = skill / "docs" / "SKILL.md"
             _ = nested.write_bytes(b"\xff\x00binary\nname: other\n")
             os.chmod(nested, 0o644)
@@ -208,7 +208,7 @@ class DirectorySourceTests(unittest.TestCase):
     def test_missing_roots_paths_and_wrong_provider_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             parent = Path(directory)
-            root, _ = skill_tree(parent)
+            root, _ = write_skill_tree(parent)
             desired, locations = selected_directory_config(parent / "absent")
 
             missing_root = inspect_directory_skill(desired, locations, "local", "reviewer")
@@ -249,7 +249,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_unknown_source_selectors_have_safe_diagnostic_fields(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, _ = skill_tree(Path(directory))
+            root, _ = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             for provider, name, path in (
                 ("\ud800", "reviewer", "sources.'\\ud800'"),
@@ -264,7 +264,7 @@ class DirectorySourceTests(unittest.TestCase):
     def test_root_selection_and_payload_links_are_unsafe(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             parent = Path(directory)
-            root, skill = skill_tree(parent)
+            root, skill = write_skill_tree(parent)
             alias = parent / "alias"
             alias.symlink_to(root, target_is_directory=True)
             desired, locations = selected_directory_config(alias)
@@ -293,7 +293,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_unsafe_filename_refusal_escapes_non_utf8_and_newline(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             os.symlink(b"outside", os.fsencode(skill) + b"/\xff\n")
 
@@ -309,7 +309,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_fifo_special_bits_and_non_utf8_skill_markdown_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             fifo = skill / "pipe"
             os.mkfifo(fifo)
@@ -334,7 +334,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_deep_tree_returns_structured_unsafe_refusal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             child = skill
             for _ in range(110):
                 child /= "d"
@@ -355,7 +355,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_frontmatter_is_required_and_must_match_the_selected_name(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             _ = (skill / "SKILL.md").write_bytes(b"---\nname: other\n---\n")
 
@@ -378,7 +378,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_root_markdown_validates_utf8_beyond_retained_prefix_and_at_eof(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             header = b"---\nname: reviewer\n---\n"
             for suffix in (b"\xff", b"\xc3"):
@@ -469,7 +469,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_in_read_markdown_mutation_is_refused_before_returning_a_hash(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             markdown = skill / "SKILL.md"
             original_read = os.read
@@ -493,7 +493,7 @@ class DirectorySourceTests(unittest.TestCase):
         def assert_rebinding(replacement: str, code: ErrorCode) -> None:
             with tempfile.TemporaryDirectory() as directory:
                 parent = Path(directory)
-                root, skill = skill_tree(parent)
+                root, skill = write_skill_tree(parent)
                 desired, locations = selected_directory_config(root)
                 markdown = skill / "SKILL.md"
                 _ = markdown.write_bytes(b"---\nname: other\n---\n")
@@ -533,7 +533,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_markdown_eof_refusal_precedes_an_unsafe_later_sibling(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             _ = (skill / "SKILL.md").write_bytes(b"---\nname: reviewer\n---\n\xc3")
             (skill / "later").symlink_to(root)
@@ -556,7 +556,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_read_failure_is_not_replaced_by_pending_utf8_eof_refusal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             markdown = skill / "SKILL.md"
             _ = markdown.write_bytes(b"---\nname: reviewer\n---\n\xc3")
@@ -582,7 +582,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_root_markdown_directory_is_walked_before_missing_metadata_refusal(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             markdown = skill / "SKILL.md"
             markdown.unlink()
@@ -603,7 +603,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_missing_markdown_does_not_hide_an_unsafe_descendant(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, skill = skill_tree(Path(directory))
+            root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
             (skill / "SKILL.md").unlink()
             (skill / "docs" / "escape").symlink_to(root)
@@ -667,7 +667,7 @@ class DirectorySourceTests(unittest.TestCase):
             """
         )
         with tempfile.TemporaryDirectory() as directory:
-            root, _ = skill_tree(Path(directory))
+            root, _ = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
 
             result = subprocess.run(

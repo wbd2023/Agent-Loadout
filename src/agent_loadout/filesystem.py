@@ -1,8 +1,9 @@
-"""Read selected Directory trees through pinned, no-follow descriptors."""
+"""Inspect trees through pinned, no-follow descriptors with caller-owned processing."""
 
 import errno
 import os
 import stat
+from abc import abstractmethod
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from pathlib import PurePosixPath
@@ -15,7 +16,6 @@ _PIN_ENTRY_FLAGS = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
 
 _ABSOLUTE_ROOT_REQUIRED = "expected a normalised absolute Directory root"
 _RELATIVE_SKILL_PATH_REQUIRED = "expected a normalised relative Skill path"
-_TREE_TOO_DEEP = "Skill tree exceeds supported nesting depth"
 _UNSAFE_DIRECTORY_PATH = "Directory path contains a link or non-directory"
 
 _UNSUPPORTED_ENTRY = "Skill tree contains a link or unsupported entry: {name!a}"
@@ -36,16 +36,24 @@ class ChangedTreeError(Exception):
 class FileConsumer[Result](Protocol):
     """Consume original file bytes and finish only after successful EOF."""
 
+    __slots__ = ()
+
+    @abstractmethod
     def update(self, chunk: bytes, /) -> None: ...
 
+    @abstractmethod
     def finish(self) -> Result: ...
 
 
 class DirectoryConsumer[Result](Protocol):
     """Combine completed child results and finish after every child was inspected."""
 
-    def add_child(self, name: str, value: Result, /) -> None: ...
+    __slots__ = ()
 
+    @abstractmethod
+    def add(self, name: str, value: Result, /) -> None: ...
+
+    @abstractmethod
     def finish(self) -> Result: ...
 
 
@@ -63,7 +71,7 @@ def open_directory_root(root: str) -> Generator[int]:
         raise UnsafeTreeError(_ABSOLUTE_ROOT_REQUIRED)
 
     components = path.parts[1:]
-    with _pinned_directory_path(os.open("/", _PIN_DIRECTORY_FLAGS), components) as pinned_fd:
+    with _open_pinned_directory_path(os.open("/", _PIN_DIRECTORY_FLAGS), components) as pinned_fd:
         yield pinned_fd
 
 
@@ -81,6 +89,7 @@ def inspect_tree[Result](
     The root descriptor is borrowed; inspection owns and closes its duplicate.
     Children complete in native directory order before their parent finishes.
     A finish result is returned only after its checked scope verifies stability.
+    Processing exceptions propagate without a Skill-specific interpretation.
     """
     path = PurePosixPath(relative_path)
     if (
@@ -93,20 +102,17 @@ def inspect_tree[Result](
     ):
         raise UnsafeTreeError(_RELATIVE_SKILL_PATH_REQUIRED)
 
-    try:
-        with _pinned_directory_path(os.dup(root_fd), path.parts) as pinned_fd:
-            return _inspect_directory(
-                pinned_fd,
-                file_consumer_factory=file_consumer_factory,
-                directory_consumer_factory=directory_consumer_factory,
-                is_root=True,
-            )
-    except RecursionError as exc:
-        raise UnsafeTreeError(_TREE_TOO_DEEP) from exc
+    with _open_pinned_directory_path(os.dup(root_fd), path.parts) as pinned_fd:
+        return _inspect_directory(
+            pinned_fd,
+            file_consumer_factory=file_consumer_factory,
+            directory_consumer_factory=directory_consumer_factory,
+            is_root=True,
+        )
 
 
 @contextmanager
-def _pinned_directory_path(owned_fd: int, components: tuple[str, ...]) -> Generator[int]:
+def _open_pinned_directory_path(owned_fd: int, components: tuple[str, ...]) -> Generator[int]:
     """Consume an owned descriptor, pin each component, and close the final descriptor."""
     pinned_fd = owned_fd
 
@@ -149,7 +155,7 @@ def _inspect_directory[Result](
                 directory_consumer_factory=directory_consumer_factory,
                 is_root_entry=is_root,
             )
-            consumer.add_child(name, value)
+            consumer.add(name, value)
 
         return consumer.finish()
 
@@ -216,7 +222,7 @@ def _open_checked_entry(pinned_fd: int, *, directory: bool) -> Generator[tuple[i
         if not directory and not stat.S_ISREG(initial_state.st_mode):
             raise ChangedTreeError(_ENTRY_TYPE_CHANGED)
 
-        mode = _permission_mode(initial_state)
+        mode = _checked_permission_mode(initial_state)
 
         yield readable_fd, mode
 
@@ -225,7 +231,7 @@ def _open_checked_entry(pinned_fd: int, *, directory: bool) -> Generator[tuple[i
         os.close(readable_fd)
 
 
-def _permission_mode(state: os.stat_result) -> int:
+def _checked_permission_mode(state: os.stat_result) -> int:
     """Return ordinary permission bits or refuse special mode bits."""
     mode = stat.S_IMODE(state.st_mode)
     if mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):

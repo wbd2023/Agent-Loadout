@@ -129,7 +129,7 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     if isinstance(drafts, LoadoutError):
         return drafts
 
-    states = _parse_library(record["library"], drafts)
+    states = _populate_library(record["library"], drafts)
     if isinstance(states, LoadoutError):
         return states
 
@@ -417,9 +417,10 @@ def _parse_skill_roots(value: object, path: str) -> tuple[str, ...] | LoadoutErr
     return tuple(roots)
 
 
-def _parse_library(
+def _populate_library(
     value: object, drafts: Mapping[str, _DirectoryDraft | _GitDraft]
 ) -> dict[str, LibraryState] | LoadoutError:
+    """Populate Provider drafts and return Library states after global name checks."""
     records = _check_object(value, "library")
     if isinstance(records, LoadoutError):
         return records
@@ -433,7 +434,7 @@ def _parse_library(
         if isinstance(checked_name, LoadoutError):
             return checked_name
 
-        entry = _parse_library_entry(value, path, checked_name, drafts)
+        entry = _add_library_entry(value, path, checked_name, drafts)
         if isinstance(entry, LoadoutError):
             return entry
 
@@ -452,7 +453,7 @@ def _parse_library(
     return states
 
 
-def _parse_library_entry(
+def _add_library_entry(
     value: object,
     path: str,
     name: str,

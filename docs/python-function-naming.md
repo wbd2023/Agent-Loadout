@@ -35,8 +35,9 @@ that makes those facts apparent at a call site:
 
 A noun is also appropriate when the call asks for a pure derived value or constructs a value.
 `desired_id(policy)` returns an identity; `field_path(parent, field)` returns a diagnostic path.
-A test fixture such as `desired_record()` builds a record. Do not invent an awkward verb just to
-satisfy a verb-first rule. Factories such as `_record_error(path, message)` name the value produced.
+A fixture such as `desired_record()` builds a value; `write_skill_tree(parent)` mutates files.
+Do not invent an awkward verb just to satisfy a verb-first rule. Factories such as
+`_record_error(path, message)` name the value produced.
 
 ## Read the call, not just the definition
 
@@ -49,16 +50,20 @@ A short private name may be clear within a small module, but a public name must 
 imported alone. Consider changing a name if a reader reasonably mistakes validation for lookup,
 conversion for checking, or I/O for pure computation.
 
+A helper that mutates supplied state should make that effect clear at its call site. Prefer a
+purpose-based operation name to a list of internal steps. Keep ownership and ordering constraints
+beside the implementation rather than making them naming rules.
+
 When a name is weak, inspect its callers, return type, errors, and established owner before
 renaming it. Migrate every caller, test, and document together; do not retain a second alias solely
 for spelling. Avoid helpers whose only purpose is to shorten or reformat a call. Consistency means
 similar responsibilities share vocabulary, not that every function has the same grammatical shape.
 
-Name values by their actual roles. A `markdown_prefix` can contain frontmatter and body text; it is
-not extracted frontmatter. A `field_path` identifies a diagnostic record field, not a filesystem
-path. A `hasher` accumulates bytes; its `digest()` returns digest bytes. Distinguish `pinned_fd`
-from `readable_fd`, and make units explicit where bytes and characters differ. Keep short locals
-when their scope already makes their role clear.
+Name values by their actual roles. A retained markdown prefix may contain frontmatter and body text;
+it is neither extracted frontmatter nor a declared name. A `field_path` identifies a diagnostic
+record field, not a filesystem path. A `hasher` accumulates bytes; its `digest()` returns digest
+bytes. Distinguish `pinned_fd` from `readable_fd`, and make byte and character units explicit.
+Keep short locals when their scope already makes their role clear.
 
 Use `draft` and `drafts` for private mutable policy construction, rather than naming temporary
 objects as finished Source policies.

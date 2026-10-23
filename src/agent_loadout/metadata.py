@@ -1,7 +1,4 @@
-"""Validate Skill metadata streams and parse retained frontmatter.
-
-Each inspection uses a fresh single-use consumer.
-"""
+"""Consume Skill markdown and interpret its declared frontmatter name."""
 
 import codecs
 from typing import final
@@ -17,43 +14,49 @@ _SINGLE_FRONTMATTER_NAME_REQUIRED = "SKILL.md must have exactly one name"
 
 
 @final
-class MetadataConsumer:
-    """Validate a complete UTF-8 stream and retain the selected Skill's text prefix."""
+class SkillMetadataConsumer:
+    """
+    Validate one SKILL.md stream and retain text for deferred name extraction.
 
-    __slots__ = ("_decoder", "_parts", "_remaining_chars", "_following_char", "_prefix")
+    Use a fresh instance for each stream. Call finish() only after successful EOF.
+    Name parsing is a separate operation on the completed stream.
+    """
+
+    __slots__ = (
+        "_decoder",
+        "_prefix_parts",
+        "_remaining_prefix_chars",
+        "_first_char_after_prefix",
+        "_prefix",
+    )
 
     def __init__(self) -> None:
         self._decoder = codecs.getincrementaldecoder("utf-8")()
-        self._parts: list[str] = []
-        self._remaining_chars = _MARKDOWN_PREFIX_CHARS
-        self._following_char: str | None = None
+        self._prefix_parts: list[str] = []
+        self._remaining_prefix_chars = _MARKDOWN_PREFIX_CHARS
+        self._first_char_after_prefix: str | None = None
         self._prefix: str | None = None
 
     def update(self, chunk: bytes) -> None:
-        # Retaining no more text must not skip UTF-8 validation.
+        """Decode the next byte chunk, retaining only the available text prefix."""
+        # Keep validating UTF-8 after the retained prefix is full.
         text = self._decoder.decode(chunk)
+        retained = text[: self._remaining_prefix_chars]
+        if retained:
+            self._prefix_parts.append(retained)
+            self._remaining_prefix_chars -= len(retained)
 
-        if not self._remaining_chars:
-            if self._following_char is None and text:
-                self._following_char = text[0]
-
-            return
-
-        prefix = text[: self._remaining_chars]
-        self._parts.append(prefix)
-        self._remaining_chars -= len(prefix)
-
-        if len(prefix) < len(text):
-            self._following_char = text[len(prefix)]
+        if self._first_char_after_prefix is None and len(retained) < len(text):
+            self._first_char_after_prefix = text[len(retained)]
 
     def finish(self) -> None:
-        """Validate EOF and publish only complete retained lines or a true EOF line."""
+        """Validate EOF and discard any retained line cut by the prefix limit."""
         _ = self._decoder.decode(b"", final=True)
 
-        prefix = "".join(self._parts)
+        prefix = "".join(self._prefix_parts)
         if (
-            self._following_char is not None
-            and self._following_char not in _LINE_BREAKS
+            self._first_char_after_prefix is not None
+            and self._first_char_after_prefix not in _LINE_BREAKS
             and prefix[-1] not in _LINE_BREAKS
         ):
             # The retention cap is not EOF: omit a line that continues beyond it.
@@ -61,30 +64,25 @@ class MetadataConsumer:
             prefix = prefix[: -len(last_line)]
 
         self._prefix = prefix
-        self._parts.clear()
+        self._prefix_parts.clear()
 
-    @property
-    def prefix(self) -> str | None:
-        """Return None until successful EOF, including when no regular file was selected."""
-        return self._prefix
+    def parse_name(self) -> str:
+        """Extract one name: value between literal --- delimiters, or raise ValueError."""
+        prefix = self._prefix
+        if prefix is None:
+            raise ValueError(_MISSING_SKILL_MARKDOWN)
 
+        lines = prefix.splitlines()
+        if not lines or lines[0] != "---":
+            raise ValueError(_MISSING_FRONTMATTER)
 
-def parse_skill_name(prefix: str | None) -> str:
-    """Extract one declared Skill name or refuse missing metadata or malformed frontmatter."""
-    if prefix is None:
-        raise ValueError(_MISSING_SKILL_MARKDOWN)
+        try:
+            stop = lines.index("---", 1)
+        except ValueError as exc:
+            raise ValueError(_UNTERMINATED_FRONTMATTER) from exc
 
-    lines = prefix.splitlines()
-    if not lines or lines[0] != "---":
-        raise ValueError(_MISSING_FRONTMATTER)
+        names = [line[5:].strip() for line in lines[1:stop] if line.startswith("name:")]
+        if len(names) != 1:
+            raise ValueError(_SINGLE_FRONTMATTER_NAME_REQUIRED)
 
-    try:
-        stop = lines.index("---", 1)
-    except ValueError as exc:
-        raise ValueError(_UNTERMINATED_FRONTMATTER) from exc
-
-    names = [line[5:].strip() for line in lines[1:stop] if line.startswith("name:")]
-    if len(names) != 1:
-        raise ValueError(_SINGLE_FRONTMATTER_NAME_REQUIRED)
-
-    return names[0]
+        return names[0]

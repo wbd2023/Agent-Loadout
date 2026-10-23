@@ -94,28 +94,40 @@ cannot skip safety checks. Each factory creates fresh, single-use state after cl
 permission checks.
 
 `FileConsumer` receives every original byte chunk and finishes only after successful EOF.
-`DirectoryConsumer` receives completed named child values and finishes after its full traversal.
+`DirectoryConsumer.add(name, value)` accepts completed child results; `finish()` follows traversal.
 Completion stays inside checked scopes; results propagate only after stability checks and descriptor
 cleanup succeed. Consumers receive no descriptors or escaping chunk iterators, and cannot request
 early termination. Their result type is generic; filesystem does not require hash results.
+Processing exceptions propagate unchanged. Source translates recursion exhaustion of its known
+hash/metadata route into the existing Skill nesting refusal.
 
-`integrity.py` owns fresh `FileHashConsumer` and `DirectoryHashConsumer` state and the canonical v2
-framing. File digests bind content SHA-256 and checked permissions. Directory digests bind sorted
-names, completed child digests, permissions and lengths. The directory consumer sorts its own list
-in place and shares one framing implementation with the pure `directory_node_digest`; it does not
-copy another child list. Existing pure digest functions remain available without file I/O.
+The consumer interfaces are structural protocols, not mandatory inheritance hierarchies. Pyright
+checks conformance at Source's typed factories and composite parameters. Their methods are abstract
+for explicit subclasses, so omitted operations prevent runtime construction; empty protocol slots
+preserve slotted subclass layouts. Signature compatibility remains a static check, and traversal
+enforces lifecycle ordering. Pure metadata and integrity modules do not import filesystem.
 
-`metadata.py` owns `MetadataConsumer` and `parse_skill_name`. Metadata retention is capped at 65,536
-characters, but strict UTF-8 decoding continues through the entire stream. A following-character
-probe prevents a capped line from manufacturing an EOF delimiter. Successful EOF publishes the
-prefix, not a successful whole-tree inspection; Source uses it only after all observation and
-binding checks succeed. Name extraction remains the existing literal frontmatter rule, not YAML.
+`integrity.py` owns fresh `FileHashConsumer` and `DirectoryHashConsumer` state and canonical v2
+framing. A private SHA-256 factory creates fresh state for every content and node hash. File digests
+bind content SHA-256 and checked permissions. `DirectoryHashConsumer.finish()` owns directory
+sorting and framing; `directory_node_digest()` feeds batch input through that consumer without
+mutating the caller's collection. Streaming traversal sorts its owned child list in place without
+creating another sorted list. Both digest functions remain available without file I/O.
+
+`metadata.py` owns `SkillMetadataConsumer`. Each instance consumes one `SKILL.md` byte stream.
+`update()` decodes every chunk, retaining a prefix of at most 65,536 characters. The first decoded
+character beyond that prefix distinguishes a real line boundary from truncation. `finish()`
+validates EOF and removes any retained line cut by the limit. `parse_name()` extracts one literal
+`name:` field between `---` delimiter lines; it is not a general Markdown or YAML parser.
 
 Source attaches metadata only to an immediate regular `SKILL.md` of the selected tree root; nested
-same-named files remain binary payload. Its composite feeds hashing before metadata and completes
-UTF-8 before file framing. Read failures never invoke EOF completion. Missing or directory metadata
-does not skip unsafe descendants. Source parses metadata after the binding recheck, preserving the
-existing name/hash refusal order.
+same-named files remain binary payload. Its private composite has a result-producing primary and
+an immutable tuple of observers. Updates reach the primary first, then observers in tuple order.
+Observers finish in that same order before the primary; only the primary result is returned.
+For selected markdown, hashing is primary and metadata is an observer. Other files use hashing
+directly. A failure stops processing, and failed reads or updates never invoke EOF completion.
+Missing or directory metadata does not skip unsafe descendants. Source parses the name after the
+complete walk and root-binding recheck, preserving the existing name/hash refusal order.
 
 An immutable `DirectoryInspection` records checked `{root, path, tree}` provenance; it does not
 freeze a mutable Source. These filesystem, metadata and integrity components are independent of

@@ -1,8 +1,9 @@
-"""Checked traversal completes non-hash results without delegating entry visitation."""
+"""Checked traversal preserves complete content, descendant safety and consumer failures."""
 
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 from agent_loadout.filesystem import UnsafeTreeError, inspect_tree, open_directory_root
 
@@ -25,7 +26,7 @@ class _DirectorySummary:
         self._bytes: int = 0
         self._file_count: int = 0
 
-    def add_child(self, _name: str, value: _TreeSummary) -> None:
+    def add(self, _name: str, value: _TreeSummary) -> None:
         byte_count, file_count = value
         self._bytes += byte_count
         self._file_count += file_count
@@ -35,7 +36,7 @@ class _DirectorySummary:
 
 
 class _IgnoringDirectory:
-    def add_child(self, _name: str, _value: _TreeSummary) -> None:
+    def add(self, _name: str, _value: _TreeSummary) -> None:
         return
 
     def finish(self) -> _TreeSummary:
@@ -99,3 +100,39 @@ class FilesystemTests(unittest.TestCase):
                     file_consumer_factory=_file_consumer,
                     directory_consumer_factory=_ignoring_directory_consumer,
                 )
+
+    def test_consumer_recursion_is_not_misreported_as_unsafe_tree_depth(self) -> None:
+        failure = RecursionError("consumer recursion")
+
+        class RecursiveFileSummary(_FileSummary):
+            @override
+            def update(self, chunk: bytes) -> None:
+                raise failure
+
+        def recursive_file_consumer(
+            _name: str, _mode: int, _is_root_entry: bool
+        ) -> RecursiveFileSummary:
+            return RecursiveFileSummary()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _ = (root / "payload").write_bytes(b"x")
+
+            with open_directory_root(str(root)) as root_fd:
+                with self.assertRaises(RecursionError) as raised:
+                    _ = inspect_tree(
+                        root_fd,
+                        ".",
+                        file_consumer_factory=recursive_file_consumer,
+                        directory_consumer_factory=_directory_consumer,
+                    )
+
+                self.assertIs(raised.exception, failure)
+                result = inspect_tree(
+                    root_fd,
+                    ".",
+                    file_consumer_factory=_file_consumer,
+                    directory_consumer_factory=_directory_consumer,
+                )
+
+                self.assertEqual(result, (1, 1))
