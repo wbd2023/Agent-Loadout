@@ -114,11 +114,12 @@ sorting and framing; `directory_node_digest()` feeds batch input through that co
 mutating the caller's collection. Streaming traversal sorts its owned child list in place without
 creating another sorted list. Both digest functions remain available without file I/O.
 
-`metadata.py` owns `SkillMetadataConsumer`. Each instance consumes one `SKILL.md` byte stream.
-`update()` decodes every chunk, retaining a prefix of at most 65,536 characters. The first decoded
-character beyond that prefix distinguishes a real line boundary from truncation. `finish()`
-validates EOF and removes any retained line cut by the limit. `parse_name()` extracts one literal
-`name:` field between `---` delimiter lines; it is not a general Markdown or YAML parser.
+`metadata.py` owns `SkillMetadataConsumer`. Its incremental decoder validates the whole UTF-8
+stream. An append-only text buffer retains at most 65,537 characters: a 65,536-character parsing
+prefix and one character of cutoff evidence. The buffer position supplies the character count, and
+line endings are preserved. `finish()` validates EOF, closes the working buffer and publishes
+complete retained lines or a true EOF line. `parse_name()` extracts one literal `name:` field
+between `---` delimiter lines; it is not a general Markdown or YAML parser.
 
 Source attaches metadata only to an immediate regular `SKILL.md` of the selected tree root; nested
 same-named files remain binary payload. Its private composite has a result-producing primary and

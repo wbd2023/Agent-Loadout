@@ -203,12 +203,11 @@ def _read_chunks(fd: int) -> Iterator[bytes]:
 @contextmanager
 def _open_checked_entry(pinned_fd: int, *, directory: bool) -> Generator[tuple[int, int]]:
     """Borrow a readable pinned entry; check its mode and stability, then close it."""
-    # Reopen the held inode, not its Source pathname. Nonblocking protects special types.
-    flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK
+    flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK  # Avoid blocking on special entries.
     if directory:
         flags |= os.O_DIRECTORY
 
-    readable_fd = os.open(f"/proc/self/fd/{pinned_fd}", flags)
+    readable_fd = os.open(f"/proc/self/fd/{pinned_fd}", flags)  # Never reopen the Source path.
 
     try:
         initial_state = os.fstat(readable_fd)

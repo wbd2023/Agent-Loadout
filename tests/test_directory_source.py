@@ -418,6 +418,27 @@ class DirectorySourceTests(unittest.TestCase):
                 (ErrorCode.SOURCE_MISMATCH, "library.reviewer.path"),
             )
 
+    def test_prefix_limit_counts_crlf_without_newline_translation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, skill = write_skill_tree(Path(directory))
+            desired, locations = selected_directory_config(root)
+
+            # Normalizing CRLF would move the closing delimiter inside the limit.
+            header = "---\r\nname: reviewer\r\nnote: "
+            closing = "\r\n---"
+            padding = "x" * (65_537 - len(header) - len(closing))
+            _ = (skill / "SKILL.md").write_bytes(
+                (header + padding + closing + "\r\n").encode("utf-8")
+            )
+
+            result = inspect_directory_skill(desired, locations, "local", "reviewer")
+
+            assert isinstance(result, LoadoutError), result
+            self.assertEqual(
+                (result.code, result.path),
+                (ErrorCode.SOURCE_MISMATCH, "library.reviewer.path"),
+            )
+
     def test_retained_delimiter_requires_a_real_line_boundary(self) -> None:
         cases = (
             ("", "0bb91e43c5791ddd12b147cebd8a6e4bebf2d0f306722be4a22fa735e46ec1a6", True),

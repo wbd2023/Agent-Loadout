@@ -109,6 +109,11 @@ keep trivial wrappers and small loop bodies compact, and avoid decorative alignm
 Use one blank line between cases in matches with substantial branch bodies; keep tiny dispatches
 compact.
 
+Put comments about a single statement inline, separated from the code by two spaces.
+Keep comments about a block or phase above that group, separated from the preceding phase.
+Respect the configured line length without dropping the reason for a comment. Leave tool directives
+in their required positions.
+
 ## Error wording
 
 The message-owning modules keep fixed wording in private constants, grouped by responsibility.

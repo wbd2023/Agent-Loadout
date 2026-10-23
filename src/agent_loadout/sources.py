@@ -139,8 +139,7 @@ def _inspect_skill_tree(
         )
     except UnsafeTreeError as exc:
         return _unsafe_tree_error(error_path, str(exc))
-    except RecursionError:
-        # These hash/metadata consumers do not recurse; exhaustion belongs to traversal.
+    except RecursionError:  # Only traversal recurses; these consumers do not.
         return _unsafe_tree_error(error_path, _TREE_TOO_DEEP)
     except ChangedTreeError as exc:
         return _mismatch_error(error_path, str(exc))

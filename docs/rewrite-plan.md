@@ -316,11 +316,12 @@ alone propagates to directory hashing. For selected markdown, metadata completes
 inside the checked file scope, before stability verification and later siblings. A read/update
 failure never invokes completion. Other files use their hash consumer directly.
 
-The metadata consumer privately retains a prefix bounded to 65,536 characters, not the stream's byte
-length. One retention rule handles all decoded chunks, and strict decoding continues beyond the cap.
-The first character after the prefix and complete-line retention prevent truncation from
-manufacturing a closing delimiter. Source requests the declared name only after the complete walk
-and final root-binding recheck, before policy comparisons.
+The metadata consumer uses an append-only text buffer holding at most 65,537 decoded characters. Its
+position supplies the character count, eliminating separate budget and lookahead fields. Only the
+first 65,536 characters can enter the parsing prefix; the extra character distinguishes a real line
+boundary from truncation. Line endings are preserved, and strict decoding continues through EOF even
+after the buffer fills. Source requests the declared name only after the complete walk and final
+root-binding recheck, before policy comparisons.
 
 Directory recursion clears root-entry selection: nested SKILL.md remains binary payload, and missing
 or directory metadata never short-circuits safety traversal. Consumer results remain provisional
