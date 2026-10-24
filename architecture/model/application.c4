@@ -14,6 +14,13 @@ model {
   agent_loadout.configuration .reads agent_loadout.locations
   agent_loadout.configuration .references agent_loadout.domain
   agent_loadout.configuration .references agent_loadout.records
+  agent_loadout.configuration .references agent_loadout.fields
+  agent_loadout.configuration .references agent_loadout.schema
+  agent_loadout.configuration .references agent_loadout.errors
+  agent_loadout.schema .references agent_loadout.fields
+  agent_loadout.records .references agent_loadout.fields
+  agent_loadout.records .references agent_loadout.errors
+  agent_loadout.errors .references agent_loadout.fields
   agent_loadout.path_resolution .reads environment
   agent_loadout.path_resolution .references agent_loadout.domain
 
@@ -35,6 +42,9 @@ model {
   agent_loadout.source_acquisition .calls agent_loadout.filesystem 'Executes checked observation'
   agent_loadout.source_acquisition .references agent_loadout.skill_metadata 'Composes metadata consumers'
   agent_loadout.source_acquisition .references agent_loadout.integrity 'Composes hash consumers'
+  agent_loadout.source_acquisition .references agent_loadout.schema
+  agent_loadout.source_acquisition .references agent_loadout.fields
+  agent_loadout.source_acquisition .references agent_loadout.errors
 
   agent_loadout.generation_management .calls agent_loadout.filesystem 'Observes retained payloads'
   agent_loadout.generation_management .references agent_loadout.skill_metadata 'Verifies declared names'

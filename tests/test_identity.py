@@ -110,6 +110,9 @@ class CanonicalIdentityTests(unittest.TestCase):
         self.assertEqual(library["notes"]["archive_reason"], "retiré")
         self.assertNotIn(b"\n", encoded)
         self.assertEqual(parse_desired(encoded), policy)
+        self.assertEqual(
+            desired_id(policy), "6c9a4903c64a8bae8fc6dcfbf75d5e1feacc9571236371e0ed5c6992e0289776"
+        )
 
     def test_identity_ignores_key_order_whitespace_and_unicode_escape_spelling(self) -> None:
         record = desired_record()

@@ -5,6 +5,9 @@ views {
     include agent_loadout.cli
     include agent_loadout.application
     include agent_loadout.domain
+    include agent_loadout.fields
+    include agent_loadout.schema
+    include agent_loadout.errors
     include agent_loadout.records
     include agent_loadout.configuration
     include agent_loadout.path_resolution

@@ -71,7 +71,10 @@ $XDG_CONFIG_HOME/agent-loadout/locations.json
   "schema_version": 1,
   "sources": {},
   "library": {},
-  "loadout": {}
+  "loadout": {
+    "shared": [],
+    "additions": {"omp": [], "claude": []}
+  }
 }
 ```
 
@@ -291,6 +294,20 @@ validation retain their authored traversal and refusal order. Only after success
 immutable policies constructed directly, once, over read-only entry mappings. Mutable drafts
 never escape the parse, and neither the flat JSON maps nor draft state are retained as a second
 authority.
+
+The external v1 field vocabulary lives in `schema.py`, independently of the Provider-grouped
+domain model. Its immutable field objects are shared by fixed-record reads and writes,
+required/optional key specifications, and diagnostic addresses. The neutral `fields.py` supplies
+owner-checked `Record` access and shape-checked `Address` navigation for record fields, dynamic map
+keys and sequence indices. Reads remain untrusted `object` values until the existing validators
+check them; the schema mechanism does not generate domain validation or model serialisation.
+
+Generic raw JSON materialisation uses raw addresses without consulting configuration declarations.
+Known and unknown diagnostics share one renderer, preserving existing root labels, dot-separated
+array indices and printable/non-printable component treatment. Typed addresses are carried
+internally and rendered by `LoadoutError.at()`, leaving the public error fields and string paths
+unchanged. Canonical bytes, ID domains, optional omissions and authored array order remain
+v1-compatible.
 
 Read-only Directory inspection uses the four-module split: `sources.py` composes processing and
 checks selected policy/provenance; `filesystem.py` owns checked traversal and execution;

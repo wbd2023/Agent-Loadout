@@ -34,7 +34,7 @@ that makes those facts apparent at a call site:
 - `is_*` and `has_*` should answer a boolean question, not return a parsed object or an error value.
 
 A noun is also appropriate when the call asks for a pure derived value or constructs a value.
-`desired_id(policy)` returns an identity; `field_path(parent, field)` returns a diagnostic path.
+`desired_id(policy)` returns an identity; `Address.render()` produces a diagnostic path.
 A fixture such as `desired_record()` builds a value; `write_skill_tree(parent)` mutates files.
 Do not invent an awkward verb just to satisfy a verb-first rule. Factories such as
 `_record_error(path, message)` name the value produced.
@@ -46,9 +46,9 @@ Do not invent an awkward verb just to satisfy a verb-first rule. Factories such 
 These are different contracts even though none performs file I/O. Their return annotations tell the
 caller whether to expect bytes, an ID, or a possible `LoadoutError`.
 
-A short private name may be clear within a small module, but a public name must also work when
-imported alone. Consider changing a name if a reader reasonably mistakes validation for lookup,
-conversion for checking, or I/O for pure computation.
+Assess a name in its module, receiver and call-site context. Avoid repeating context already
+supplied there. Prefer direct imports for frequent, unambiguous types; qualify names where that
+resolves a real collision. Retain units and domain distinctions rather than shortening them to fit.
 
 A helper that mutates supplied state should make that effect clear at its call site. Prefer a
 purpose-based operation name to a list of internal steps. Keep ownership and ordering constraints
@@ -60,9 +60,9 @@ for spelling. Avoid helpers whose only purpose is to shorten or reformat a call.
 similar responsibilities share vocabulary, not that every function has the same grammatical shape.
 
 Name values by their actual roles. A retained markdown prefix may contain frontmatter and body text;
-it is neither extracted frontmatter nor a declared name. A `field_path` identifies a diagnostic
-record field, not a filesystem path. A `hasher` accumulates bytes; its `digest()` returns digest
-bytes. Distinguish `pinned_fd` from `readable_fd`, and make byte and character units explicit.
+it is neither extracted frontmatter nor a declared name. An `Address` identifies a diagnostic record
+location, not a filesystem path. A `hasher` accumulates bytes; its `digest()` returns digest bytes.
+Distinguish `pinned_fd` from `readable_fd`, and make byte and character units explicit.
 Keep short locals when their scope already makes their role clear.
 
 Use `draft` and `drafts` for private mutable policy construction, rather than naming temporary
@@ -74,10 +74,10 @@ Keep the main input positional and label rules or metadata when position alone o
 
 - `file_node_digest(content_sha256, mode=mode)` and `directory_node_digest(children, mode=mode)`
   take data first and require permissions by keyword.
-- `_check_hex(value, path, width=width)` keeps the value and diagnostic path together; width is
+- `_check_hex(value, address, width=width)` pairs the value with its diagnostic address; width is
   keyword-only.
-- `_check_fields(value, path, required=required, optional=optional)` labels the field rules,
-  rather than relying on the order of two tuples.
+- `_check_fields(value, address, spec=spec)` labels the structural specification rather than relying
+  on argument position.
 
 Do not reorder natural parent/child pairs such as `(parent_fd, name)`, or namespace/payload pairs
 such as `(domain, payload)`, merely to apply one pattern everywhere.

@@ -76,10 +76,29 @@ those bytes under separate versioned domains. Whitespace, object-key order, and 
 in authored input do not affect these IDs; Git `skill_roots` and Library `former_names` retain their
 authored order in version 1.
 
-`records.decode_json` preserves duplicate keys long enough to refuse them. `records.field_path`
-escapes non-printable key components in diagnostics, including controls and unpaired surrogates,
-while leaving ordinary field locations unchanged. Domain dataclasses are simple values constructed
-only after validation; their annotations do not validate arbitrary direct Python calls.
+`fields.py` owns immutable field definitions, structural record specifications, owner-checked
+`Record` access and typed `Address` navigation. `schema.py` declares the complete
+desired/locations v1 vocabulary once. The parser, encoder and Source diagnostics use those same
+field objects; model dataclasses do not define the external format.
+
+A fixed-record read still returns `object`: field selection does not validate a value or replace
+domain checks. Required-field order, conditional revision/archive rules, authored map traversal and
+canonical encoding remain explicit in `config.py`. Dynamic maps stay ordinary dictionaries.
+Addresses distinguish record fields, map selectors and sequence indices; unknown fields continue
+through raw JSON navigation.
+
+```python
+from agent_loadout.schema import LIBRARY, LibraryEntry
+
+address = LIBRARY.key("reviewer").field(LibraryEntry.path)
+assert address.render() == "library.reviewer.path"
+```
+
+`records.decode_json` preserves duplicate keys and materialises the entire JSON tree before
+configuration validation, including unknown subtrees. `Address.render()` is the sole diagnostic
+renderer, preserving dot-decimal indices, contextual roots and escaping of non-printable components.
+`LoadoutError.at()` renders only at error construction; its public `path` remains a string. Domain
+dataclasses are ordinary values constructed after validation.
 
 `sources.inspect_directory_skill` resolves the configured Provider, selected Skill and machine root.
 It composes consumers and observes the tree. After rechecking the Source binding, it compares the

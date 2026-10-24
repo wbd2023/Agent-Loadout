@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Self
+
+from .fields import Address
 
 
 class ErrorCode(StrEnum):
@@ -18,3 +21,7 @@ class LoadoutError:
     code: ErrorCode
     path: str
     message: str
+
+    @classmethod
+    def at[Node](cls, code: ErrorCode, address: Address[Node], message: str) -> Self:
+        return cls(code, address.render(), message)

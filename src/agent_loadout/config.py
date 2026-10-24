@@ -10,7 +10,9 @@ from types import MappingProxyType
 from typing import assert_never, cast
 from urllib.parse import urlsplit
 
+from . import model, schema
 from .errors import ErrorCode, LoadoutError
+from .fields import Address, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
 from .model import (
     Archived,
     Available,
@@ -20,15 +22,12 @@ from .model import (
     DirectorySelection,
     GitPolicy,
     GitSelection,
-    LibraryEntry,
     LibraryState,
-    Loadout,
     ProviderPolicy,
 )
-from .records import decode_json, encode_canonical_json, field_path, record_id
+from .records import decode_json, encode_canonical_json, record_id
+from .schema import Additions, Desired, LibraryEntry, Loadout, Locations, Source
 
-_DESIRED_SCHEMA_VERSION = 1
-_LOCATIONS_SCHEMA_VERSION = 1
 _DESIRED_ID_DOMAIN = b"agent-loadout-desired-v1"
 _LOCATIONS_ID_DOMAIN = b"agent-loadout-locations-v1"
 
@@ -91,12 +90,12 @@ _LOWERCASE_HEX_REQUIRED = "expected {width}-character lowercase hex"
 _ABSOLUTE_PATH_REQUIRED = "expected normalised absolute POSIX path"
 _RELATIVE_PATH_REQUIRED = "expected normalised relative POSIX path"
 
-type _Entry = LibraryEntry[DirectorySelection] | LibraryEntry[GitSelection]
+type _Entry = model.LibraryEntry[DirectorySelection] | model.LibraryEntry[GitSelection]
 
 
 @dataclass(slots=True)
 class _DirectoryDraft:
-    entries: dict[str, LibraryEntry[DirectorySelection]]
+    entries: dict[str, model.LibraryEntry[DirectorySelection]]
 
 
 @dataclass(slots=True)
@@ -104,7 +103,7 @@ class _GitDraft:
     repository: str
     skill_roots: tuple[str, ...]
     minimum_soak: timedelta
-    entries: dict[str, LibraryEntry[GitSelection]]
+    entries: dict[str, model.LibraryEntry[GitSelection]]
 
 
 def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
@@ -113,27 +112,29 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     if isinstance(decoded, LoadoutError):
         return decoded
 
-    record = _check_fields(
-        decoded, "desired", required=("schema_version", "sources", "library", "loadout")
-    )
+    record = _check_fields(decoded, schema.DESIRED_CONTEXT, spec=schema.DESIRED_SPEC)
     if isinstance(record, LoadoutError):
         return record
 
-    version = record["schema_version"]
+    version = record[Desired.schema_version]
     if type(version) is not int:
-        return _record_error("schema_version", _INTEGER_VERSION_REQUIRED)
-    if version != _DESIRED_SCHEMA_VERSION:
-        return _unsupported_error("schema_version", _UNSUPPORTED_VERSION)
+        return _record_error(
+            schema.DESIRED_ROOT.field(Desired.schema_version), _INTEGER_VERSION_REQUIRED
+        )
+    if version != schema.DESIRED_VERSION:
+        return _unsupported_error(
+            schema.DESIRED_ROOT.field(Desired.schema_version), _UNSUPPORTED_VERSION
+        )
 
-    drafts = _parse_sources(record["sources"])
+    drafts = _parse_sources(record[Desired.sources])
     if isinstance(drafts, LoadoutError):
         return drafts
 
-    states = _populate_library(record["library"], drafts)
+    states = _populate_library(record[Desired.library], drafts)
     if isinstance(states, LoadoutError):
         return states
 
-    loadout = _parse_loadout(record["loadout"], states)
+    loadout = _parse_loadout(record[Desired.loadout], states)
     if isinstance(loadout, LoadoutError):
         return loadout
 
@@ -163,42 +164,42 @@ def encode_desired(policy: DesiredPolicy) -> bytes:
     library: dict[str, object] = {}
 
     for provider, source in policy.providers.items():
+        source_record = Record[Source]()
         match source:
             case DirectoryPolicy():
-                sources[provider] = {"kind": "directory"}
+                source_record[Source.kind] = schema.DIRECTORY_KIND
 
             case GitPolicy(minimum_soak=soak):
                 seconds = soak.days * _SECONDS_PER_DAY + soak.seconds
                 if seconds < 0 or soak.microseconds:
                     raise ValueError(_WHOLE_SECOND_SOAK_REQUIRED)
 
-                sources[provider] = {
-                    "kind": "git",
-                    "repository": source.repository,
-                    "skill_roots": source.skill_roots,
-                    "minimum_soak_seconds": seconds,
-                }
+                source_record[Source.kind] = schema.GIT_KIND
+                source_record[Source.repository] = source.repository
+                source_record[Source.skill_roots] = source.skill_roots
+                source_record[Source.minimum_soak_seconds] = seconds
 
             case _:
                 assert_never(source)
 
+        sources[provider] = source_record.value
         for name, entry in source.entries.items():
             library[name] = _library_entry_record(provider, entry)
 
-    return encode_canonical_json(
-        {
-            "schema_version": _DESIRED_SCHEMA_VERSION,
-            "sources": sources,
-            "library": library,
-            "loadout": {
-                "shared": policy.loadout.shared,
-                "additions": {
-                    "omp": policy.loadout.omp_additions,
-                    "claude": policy.loadout.claude_additions,
-                },
-            },
-        }
-    )
+    additions = Record[Additions]()
+    additions[Additions.omp] = policy.loadout.omp_additions
+    additions[Additions.claude] = policy.loadout.claude_additions
+
+    loadout = Record[Loadout]()
+    loadout[Loadout.shared] = policy.loadout.shared
+    loadout[Loadout.additions] = additions.value
+
+    record = Record[Desired]()
+    record[Desired.schema_version] = schema.DESIRED_VERSION
+    record[Desired.sources] = sources
+    record[Desired.library] = library
+    record[Desired.loadout] = loadout.value
+    return encode_canonical_json(record.value)
 
 
 def desired_id(policy: DesiredPolicy) -> str:
@@ -217,28 +218,32 @@ def parse_locations(
         if isinstance(decoded, LoadoutError):
             return decoded
 
-        record = _check_fields(decoded, "locations", required=("schema_version", "directory_roots"))
+        record = _check_fields(decoded, schema.LOCATIONS_CONTEXT, spec=schema.LOCATIONS_SPEC)
         if isinstance(record, LoadoutError):
             return record
 
-        version = record["schema_version"]
+        version = record[Locations.schema_version]
         if type(version) is not int:
-            return _record_error("schema_version", _INTEGER_VERSION_REQUIRED)
-        if version != _LOCATIONS_SCHEMA_VERSION:
-            return _unsupported_error("schema_version", _UNSUPPORTED_VERSION)
+            return _record_error(
+                schema.LOCATIONS_ROOT.field(Locations.schema_version), _INTEGER_VERSION_REQUIRED
+            )
+        if version != schema.LOCATIONS_VERSION:
+            return _unsupported_error(
+                schema.LOCATIONS_ROOT.field(Locations.schema_version), _UNSUPPORTED_VERSION
+            )
 
-        bindings = _check_object(record["directory_roots"], "directory_roots")
+        bindings = _check_object(record[Locations.directory_roots], schema.DIRECTORY_ROOTS)
         if isinstance(bindings, LoadoutError):
             return bindings
 
     roots: dict[str, str] = {}
     for provider, raw_root in bindings.items():
-        binding_path = field_path("directory_roots", provider)
-        name = _check_name(provider, binding_path)
+        address = schema.DIRECTORY_ROOTS.key(provider)
+        name = _check_name(provider, address)
         if isinstance(name, LoadoutError):
             return name
 
-        root = _check_absolute_path(raw_root, binding_path)
+        root = _check_absolute_path(raw_root, address)
         if isinstance(root, LoadoutError):
             return root
 
@@ -252,24 +257,22 @@ def parse_locations(
     missing = required - roots.keys()
     if missing:
         provider = min(missing)
-        return _policy_error(f"directory_roots.{provider}", _MISSING_DIRECTORY_ROOT)
+        return _policy_error(schema.DIRECTORY_ROOTS.key(provider), _MISSING_DIRECTORY_ROOT)
 
     extra = roots.keys() - required
     if extra:
         provider = min(extra)
-        return _policy_error(f"directory_roots.{provider}", _NON_DIRECTORY_ROOT)
+        return _policy_error(schema.DIRECTORY_ROOTS.key(provider), _NON_DIRECTORY_ROOT)
 
     return DirectoryLocations(MappingProxyType(roots))
 
 
 def encode_locations(locations: DirectoryLocations) -> bytes:
     """Encode parser-validated machine-local roots without a trailing newline."""
-    return encode_canonical_json(
-        {
-            "schema_version": _LOCATIONS_SCHEMA_VERSION,
-            "directory_roots": dict(locations.directory_roots),
-        }
-    )
+    record = Record[Locations]()
+    record[Locations.schema_version] = schema.LOCATIONS_VERSION
+    record[Locations.directory_roots] = dict(locations.directory_roots)
+    return encode_canonical_json(record.value)
 
 
 def locations_id(locations: DirectoryLocations) -> str:
@@ -279,70 +282,71 @@ def locations_id(locations: DirectoryLocations) -> str:
 
 def _parse_sources(value: object) -> dict[str, _DirectoryDraft | _GitDraft] | LoadoutError:
     """Validate all Source metadata into privately owned construction drafts."""
-    records = _check_object(value, "sources")
+    records = _check_object(value, schema.SOURCES)
     if isinstance(records, LoadoutError):
         return records
 
     drafts: dict[str, _DirectoryDraft | _GitDraft] = {}
     for provider, value in records.items():
-        path = field_path("sources", provider)
-        name = _check_name(provider, path)
+        address = schema.SOURCES.key(provider)
+        name = _check_name(provider, address)
         if isinstance(name, LoadoutError):
             return name
 
-        candidate = _check_object(value, path)
-        if isinstance(candidate, LoadoutError):
-            return candidate
+        candidate_value = _check_object(value, address)
+        if isinstance(candidate_value, LoadoutError):
+            return candidate_value
 
-        if "kind" not in candidate:
-            return _record_error(f"{path}.kind", _MISSING_SOURCE_KIND)
+        candidate = Record[Source](candidate_value)
+        if not candidate.has(Source.kind):
+            return _record_error(address.field(Source.kind), _MISSING_SOURCE_KIND)
 
-        kind = candidate["kind"]
+        kind = candidate[Source.kind]
         if not isinstance(kind, str):
-            return _record_error(f"{path}.kind", _SOURCE_KIND_STRING_REQUIRED)
+            return _record_error(address.field(Source.kind), _SOURCE_KIND_STRING_REQUIRED)
 
-        if kind == "directory":
-            source = _check_fields(candidate, path, required=("kind",))
+        if kind == schema.DIRECTORY_KIND:
+            source = _check_fields(candidate.value, address, spec=schema.DIRECTORY_SOURCE_SPEC)
             if isinstance(source, LoadoutError):
                 return source
 
             drafts[name] = _DirectoryDraft(entries={})
             continue
 
-        if kind != "git":
-            return _unsupported_error(f"{path}.kind", _UNKNOWN_SOURCE_KIND)
+        if kind != schema.GIT_KIND:
+            return _unsupported_error(address.field(Source.kind), _UNKNOWN_SOURCE_KIND)
 
-        source = _check_fields(
-            candidate,
-            path,
-            required=("kind", "repository", "skill_roots", "minimum_soak_seconds"),
-        )
+        source = _check_fields(candidate.value, address, spec=schema.GIT_SOURCE_SPEC)
         if isinstance(source, LoadoutError):
             return source
 
-        repository = _parse_git_repository(source["repository"], f"{path}.repository")
+        repository = _parse_git_repository(
+            source[Source.repository], address.field(Source.repository)
+        )
         if isinstance(repository, LoadoutError):
             return repository
 
-        roots = _parse_skill_roots(source["skill_roots"], f"{path}.skill_roots")
+        roots = _parse_skill_roots(source[Source.skill_roots], address.field(Source.skill_roots))
         if isinstance(roots, LoadoutError):
             return roots
 
-        seconds = source["minimum_soak_seconds"]
+        seconds = source[Source.minimum_soak_seconds]
         if type(seconds) is not int or seconds < 0:
-            return _record_error(f"{path}.minimum_soak_seconds", _NONNEGATIVE_SOAK_REQUIRED)
+            return _record_error(
+                address.field(Source.minimum_soak_seconds), _NONNEGATIVE_SOAK_REQUIRED
+            )
 
         try:
             soak = timedelta(seconds=seconds)
         except OverflowError:
-            return _record_error(f"{path}.minimum_soak_seconds", _SOAK_OUT_OF_RANGE)
+            return _record_error(address.field(Source.minimum_soak_seconds), _SOAK_OUT_OF_RANGE)
 
         drafts[name] = _GitDraft(repository, roots, soak, entries={})
 
     return drafts
 
 
-def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
+def _parse_git_repository(value: object, address: Address[ValueNode]) -> str | LoadoutError:
     if (
         not isinstance(value, str)
         or not value.isascii()
@@ -351,14 +355,14 @@ def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
         or "?" in value
         or "#" in value
     ):
-        return _record_error(path, _GIT_REPOSITORY_URL_REQUIRED)
+        return _record_error(address, _GIT_REPOSITORY_URL_REQUIRED)
 
     try:
         url = urlsplit(value)
         host = url.hostname
         port = url.port
     except ValueError:
-        return _record_error(path, _INVALID_GIT_REPOSITORY_URL)
+        return _record_error(address, _INVALID_GIT_REPOSITORY_URL)
 
     if (
         url.scheme != "https"
@@ -367,13 +371,13 @@ def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
         or url.password is not None
         or port == 0
     ):
-        return _record_error(path, _CREDENTIAL_FREE_HTTPS_REQUIRED)
+        return _record_error(address, _CREDENTIAL_FREE_HTTPS_REQUIRED)
 
     if ":" in host:
         try:
             host = f"[{ipaddress.IPv6Address(host).compressed}]"
         except ValueError:
-            return _record_error(path, _INVALID_REPOSITORY_HOST)
+            return _record_error(address, _INVALID_REPOSITORY_HOST)
 
     elif any(
         not label
@@ -383,36 +387,38 @@ def _parse_git_repository(value: object, path: str) -> str | LoadoutError:
         or any(char not in _HOST_LABEL_CHARS for char in label)
         for label in host.split(".")
     ):
-        return _record_error(path, _INVALID_REPOSITORY_HOST)
+        return _record_error(address, _INVALID_REPOSITORY_HOST)
 
     url_path = url.path.rstrip("/")
     if not url_path.startswith("/") or "%" in url_path:
-        return _record_error(path, _INVALID_REPOSITORY_PATH)
-    relative = _check_relative_path(url_path[1:], path)
+        return _record_error(address, _INVALID_REPOSITORY_PATH)
+    relative = _check_relative_path(url_path[1:], address)
     if isinstance(relative, LoadoutError) or relative == ".":
-        return _record_error(path, _INVALID_REPOSITORY_PATH)
+        return _record_error(address, _INVALID_REPOSITORY_PATH)
 
     authority = host if port in (None, 443) else f"{host}:{port}"
     return f"https://{authority}/{relative}"
 
 
-def _parse_skill_roots(value: object, path: str) -> tuple[str, ...] | LoadoutError:
+def _parse_skill_roots(
+    value: object, address: Address[SequenceNode[ValueNode]]
+) -> tuple[str, ...] | LoadoutError:
     if not isinstance(value, list) or not value:
-        return _record_error(path, _SKILL_ROOTS_REQUIRED)
+        return _record_error(address, _SKILL_ROOTS_REQUIRED)
 
     roots: list[str] = []
     for index, raw in enumerate(cast(list[object], value)):
-        root = _check_relative_path(raw, f"{path}.{index}")
+        root = _check_relative_path(raw, address.index(index))
         if isinstance(root, LoadoutError):
             return root
 
         roots.append(root)
 
     if ("." in roots and len(roots) != 1) or len(set(roots)) != len(roots):
-        return _policy_error(path, _UNIQUE_NONOVERLAPPING_ROOTS_REQUIRED)
+        return _policy_error(address, _UNIQUE_NONOVERLAPPING_ROOTS_REQUIRED)
 
     if any(child.startswith(parent + "/") for parent in roots for child in roots):
-        return _policy_error(path, _OVERLAPPING_SKILL_ROOTS)
+        return _policy_error(address, _OVERLAPPING_SKILL_ROOTS)
 
     return tuple(roots)
 
@@ -421,86 +427,89 @@ def _populate_library(
     value: object, drafts: Mapping[str, _DirectoryDraft | _GitDraft]
 ) -> dict[str, LibraryState] | LoadoutError:
     """Populate Provider drafts and return Library states after global name checks."""
-    records = _check_object(value, "library")
+    records = _check_object(value, schema.LIBRARY)
     if isinstance(records, LoadoutError):
         return records
 
     states: dict[str, LibraryState] = {}
-    former: dict[str, str] = {}
+    former: dict[str, Address[LibraryEntry]] = {}
 
     for name, value in records.items():
-        path = field_path("library", name)
-        checked_name = _check_name(name, path)
+        address = schema.LIBRARY.key(name)
+        checked_name = _check_name(name, address)
         if isinstance(checked_name, LoadoutError):
             return checked_name
 
-        entry = _add_library_entry(value, path, checked_name, drafts)
+        entry = _add_library_entry(value, address, checked_name, drafts)
         if isinstance(entry, LoadoutError):
             return entry
 
         for old_name in entry.former_names:
             if old_name in former:
-                return _policy_error(f"{path}.former_names", _FORMER_NAME_OWNER_CONFLICT)
+                return _policy_error(
+                    address.field(LibraryEntry.former_names), _FORMER_NAME_OWNER_CONFLICT
+                )
 
-            former[old_name] = path
+            former[old_name] = address
 
         states[name] = entry.state
 
     for old_name, owner in former.items():
         if old_name in states:
-            return _policy_error(f"{owner}.former_names", _FORMER_NAME_IS_CURRENT)
+            return _policy_error(owner.field(LibraryEntry.former_names), _FORMER_NAME_IS_CURRENT)
 
     return states
 
 
 def _add_library_entry(
     value: object,
-    path: str,
+    address: Address[LibraryEntry],
     name: str,
     drafts: Mapping[str, _DirectoryDraft | _GitDraft],
 ) -> _Entry | LoadoutError:
     """Validate one Library row and insert its typed entry into the owning draft."""
-    record = _check_fields(
-        value,
-        path,
-        required=("provider", "path", "tree_sha256", "state"),
-        optional=("revision", "former_names", "archive_reason"),
-    )
+    record = _check_fields(value, address, spec=schema.LIBRARY_ENTRY_SPEC)
     if isinstance(record, LoadoutError):
         return record
 
-    provider = _check_name(record["provider"], f"{path}.provider")
+    provider = _check_name(record[LibraryEntry.provider], address.field(LibraryEntry.provider))
     if isinstance(provider, LoadoutError):
         return provider
 
     draft = drafts.get(provider)
     if draft is None:
-        return _policy_error(f"{path}.provider", _UNKNOWN_PROVIDER)
+        return _policy_error(address.field(LibraryEntry.provider), _UNKNOWN_PROVIDER)
 
-    skill_path = _check_relative_path(record["path"], f"{path}.path")
+    skill_path = _check_relative_path(record[LibraryEntry.path], address.field(LibraryEntry.path))
     if isinstance(skill_path, LoadoutError):
         return skill_path
 
     tree_sha256 = _check_hex(
-        record["tree_sha256"], f"{path}.tree_sha256", width=_TREE_SHA256_HEX_DIGITS
+        record[LibraryEntry.tree_sha256],
+        address.field(LibraryEntry.tree_sha256),
+        width=_TREE_SHA256_HEX_DIGITS,
     )
     if isinstance(tree_sha256, LoadoutError):
         return tree_sha256
 
-    state = _parse_library_state(record, path)
+    state = _parse_library_state(record, address)
     if isinstance(state, LoadoutError):
         return state
 
-    former_names = _parse_names(record.get("former_names", []), f"{path}.former_names")
+    former_names = _parse_names(
+        record.get(LibraryEntry.former_names, []), address.field(LibraryEntry.former_names)
+    )
     if isinstance(former_names, LoadoutError):
         return former_names
 
     match draft:
         case _DirectoryDraft():
-            if "revision" in record:
-                return _record_error(f"{path}.revision", _DIRECTORY_REVISION_FORBIDDEN)
+            if record.has(LibraryEntry.revision):
+                return _record_error(
+                    address.field(LibraryEntry.revision), _DIRECTORY_REVISION_FORBIDDEN
+                )
 
-            directory_entry = LibraryEntry(
+            directory_entry = model.LibraryEntry(
                 DirectorySelection(skill_path), tree_sha256, state, former_names
             )
             draft.entries[name] = directory_entry
@@ -508,11 +517,13 @@ def _add_library_entry(
             return directory_entry
 
         case _GitDraft():
-            if "revision" not in record:
-                return _record_error(f"{path}.revision", _MISSING_GIT_REVISION)
+            if not record.has(LibraryEntry.revision):
+                return _record_error(address.field(LibraryEntry.revision), _MISSING_GIT_REVISION)
 
             revision = _check_hex(
-                record["revision"], f"{path}.revision", width=_GIT_REVISION_HEX_DIGITS
+                record[LibraryEntry.revision],
+                address.field(LibraryEntry.revision),
+                width=_GIT_REVISION_HEX_DIGITS,
             )
             if isinstance(revision, LoadoutError):
                 return revision
@@ -521,9 +532,9 @@ def _add_library_entry(
                 root == "." or skill_path == root or skill_path.startswith(root + "/")
                 for root in draft.skill_roots
             ):
-                return _policy_error(f"{path}.path", _OUTSIDE_SKILL_ROOTS)
+                return _policy_error(address.field(LibraryEntry.path), _OUTSIDE_SKILL_ROOTS)
 
-            git_entry = LibraryEntry(
+            git_entry = model.LibraryEntry(
                 GitSelection(revision, skill_path), tree_sha256, state, former_names
             )
             draft.entries[name] = git_entry
@@ -534,158 +545,171 @@ def _add_library_entry(
             assert_never(draft)
 
 
-def _parse_library_state(record: Mapping[str, object], path: str) -> LibraryState | LoadoutError:
-    value = record["state"]
-    if value == "available":
-        if "archive_reason" in record:
-            return _record_error(f"{path}.archive_reason", _AVAILABLE_ARCHIVE_REASON_FORBIDDEN)
+def _parse_library_state(
+    record: Record[LibraryEntry], address: Address[LibraryEntry]
+) -> LibraryState | LoadoutError:
+    value = record[LibraryEntry.state]
+    if value == schema.AVAILABLE_STATE:
+        if record.has(LibraryEntry.archive_reason):
+            return _record_error(
+                address.field(LibraryEntry.archive_reason), _AVAILABLE_ARCHIVE_REASON_FORBIDDEN
+            )
 
         return Available()
 
-    if value != "archived":
-        return _record_error(f"{path}.state", _UNKNOWN_LIBRARY_STATE)
+    if value != schema.ARCHIVED_STATE:
+        return _record_error(address.field(LibraryEntry.state), _UNKNOWN_LIBRARY_STATE)
 
-    reason = record.get("archive_reason")
+    reason = record.get(LibraryEntry.archive_reason)
     if not isinstance(reason, str) or not reason.strip():
-        return _record_error(f"{path}.archive_reason", _ARCHIVE_REASON_REQUIRED)
+        return _record_error(address.field(LibraryEntry.archive_reason), _ARCHIVE_REASON_REQUIRED)
 
     return Archived(reason)
 
 
-def _parse_loadout(value: object, states: Mapping[str, LibraryState]) -> Loadout | LoadoutError:
-    record = _check_fields(value, "loadout", required=("shared", "additions"))
+def _parse_loadout(
+    value: object, states: Mapping[str, LibraryState]
+) -> model.Loadout | LoadoutError:
+    record = _check_fields(value, schema.LOADOUT, spec=schema.LOADOUT_SPEC)
     if isinstance(record, LoadoutError):
         return record
 
-    additions = _check_fields(record["additions"], "loadout.additions", required=("omp", "claude"))
+    additions = _check_fields(
+        record[Loadout.additions], schema.ADDITIONS, spec=schema.ADDITIONS_SPEC
+    )
     if isinstance(additions, LoadoutError):
         return additions
 
-    shared = _parse_loadout_names(record["shared"], "loadout.shared")
+    shared = _parse_loadout_names(record[Loadout.shared], schema.LOADOUT.field(Loadout.shared))
     if isinstance(shared, LoadoutError):
         return shared
 
-    omp = _parse_loadout_names(additions["omp"], "loadout.additions.omp")
+    omp = _parse_loadout_names(additions[Additions.omp], schema.ADDITIONS.field(Additions.omp))
     if isinstance(omp, LoadoutError):
         return omp
 
-    claude = _parse_loadout_names(additions["claude"], "loadout.additions.claude")
+    claude = _parse_loadout_names(
+        additions[Additions.claude], schema.ADDITIONS.field(Additions.claude)
+    )
     if isinstance(claude, LoadoutError):
         return claude
 
     shared_names = set(shared)
     if not shared_names.isdisjoint(omp):
-        return _policy_error("loadout.additions.omp", _SHARED_OMP_OVERLAP)
+        return _policy_error(schema.ADDITIONS.field(Additions.omp), _SHARED_OMP_OVERLAP)
     if not shared_names.isdisjoint(claude):
-        return _policy_error("loadout.additions.claude", _SHARED_CLAUDE_OVERLAP)
+        return _policy_error(schema.ADDITIONS.field(Additions.claude), _SHARED_CLAUDE_OVERLAP)
 
     for name in chain(shared, omp, claude):
         state = states.get(name)
         if state is None:
-            return _policy_error("loadout", _SKILL_ABSENT_FROM_LIBRARY.format(name=name))
+            return _policy_error(schema.LOADOUT, _SKILL_ABSENT_FROM_LIBRARY.format(name=name))
 
         match state:
             case Available():
                 continue
             case Archived():
-                return _policy_error("loadout", _SKILL_ARCHIVED.format(name=name))
+                return _policy_error(schema.LOADOUT, _SKILL_ARCHIVED.format(name=name))
             case _:
                 assert_never(state)
 
-    return Loadout(shared, omp, claude)
+    return model.Loadout(shared, omp, claude)
 
 
-def _parse_loadout_names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
-    names = _parse_names(value, path)
+def _parse_loadout_names(
+    value: object, address: Address[SequenceNode[ValueNode]]
+) -> tuple[str, ...] | LoadoutError:
+    names = _parse_names(value, address)
     if isinstance(names, LoadoutError):
         return names
 
     if names != tuple(sorted(names)):
-        return _policy_error(path, _SORTED_LOADOUT_REQUIRED)
+        return _policy_error(address, _SORTED_LOADOUT_REQUIRED)
 
     return names
 
 
-def _parse_names(value: object, path: str) -> tuple[str, ...] | LoadoutError:
+def _parse_names(
+    value: object, address: Address[SequenceNode[ValueNode]]
+) -> tuple[str, ...] | LoadoutError:
     if not isinstance(value, list):
-        return _record_error(path, _NAME_ARRAY_REQUIRED)
+        return _record_error(address, _NAME_ARRAY_REQUIRED)
 
     names: list[str] = []
     for index, raw in enumerate(cast(list[object], value)):
-        name = _check_name(raw, f"{path}.{index}")
+        name = _check_name(raw, address.index(index))
         if isinstance(name, LoadoutError):
             return name
 
         names.append(name)
 
     if len(set(names)) != len(names):
-        return _policy_error(path, _UNIQUE_NAMES_REQUIRED)
+        return _policy_error(address, _UNIQUE_NAMES_REQUIRED)
 
     return tuple(names)
 
 
 def _library_entry_record(provider: str, entry: _Entry) -> dict[str, object]:
     selection = entry.selection
-    record: dict[str, object] = {
-        "provider": provider,
-        "path": selection.path,
-        "tree_sha256": entry.tree_sha256,
-    }
+    record = Record[LibraryEntry]()
+    record[LibraryEntry.provider] = provider
+    record[LibraryEntry.path] = selection.path
+    record[LibraryEntry.tree_sha256] = entry.tree_sha256
 
     match selection:
         case DirectorySelection():
             pass
         case GitSelection(revision=revision):
-            record["revision"] = revision
+            record[LibraryEntry.revision] = revision
         case _:
             assert_never(selection)
 
     state = entry.state
     match state:
         case Available():
-            record["state"] = "available"
+            record[LibraryEntry.state] = schema.AVAILABLE_STATE
         case Archived(reason=reason):
-            record["state"] = "archived"
-            record["archive_reason"] = reason
+            record[LibraryEntry.state] = schema.ARCHIVED_STATE
+            record[LibraryEntry.archive_reason] = reason
         case _:
             assert_never(state)
 
     if entry.former_names:
-        record["former_names"] = entry.former_names
-    return record
+        record[LibraryEntry.former_names] = entry.former_names
+    return record.value
 
 
-def _check_fields(
+def _check_fields[Owner: RecordNode](
     value: object,
-    path: str,
+    address: Address[Owner],
     *,
-    required: tuple[str, ...],
-    optional: tuple[str, ...] = (),
-) -> dict[str, object] | LoadoutError:
-    record = _check_object(value, path)
-    if isinstance(record, LoadoutError):
-        return record
+    spec: RecordSpec[Owner],
+) -> Record[Owner] | LoadoutError:
+    fields = _check_object(value, address)
+    if isinstance(fields, LoadoutError):
+        return fields
 
-    for key in required:
-        if key not in record:
-            return _record_error(field_path(path, key), _MISSING_REQUIRED_FIELD)
+    record = Record[Owner](fields)
+    for field in spec.required:
+        if not record.has(field):
+            return _record_error(address.field(field), _MISSING_REQUIRED_FIELD)
 
-    extra = record.keys() - set(required) - set(optional)
+    extra = record.value.keys() - spec.allowed
     if extra:
         key = min(extra)
-        return _record_error(field_path(path, key), _UNKNOWN_FIELD)
+        return _record_error(address.unknown_field(key), _UNKNOWN_FIELD)
 
     return record
 
 
-def _check_object(value: object, path: str) -> dict[str, object] | LoadoutError:
+def _check_object[Node](value: object, address: Address[Node]) -> dict[str, object] | LoadoutError:
     if not isinstance(value, dict):
-        return _record_error(path, _OBJECT_REQUIRED)
+        return _record_error(address, _OBJECT_REQUIRED)
 
     return cast(dict[str, object], value)
 
 
-def _check_name(value: object, path: str) -> str | LoadoutError:
+def _check_name[Node](value: object, address: Address[Node]) -> str | LoadoutError:
     if (
         not isinstance(value, str)
         or not value
@@ -694,21 +718,21 @@ def _check_name(value: object, path: str) -> str | LoadoutError:
         or "--" in value
         or any(char not in _NAME_CHARS for char in value)
     ):
-        return _record_error(path, _CLEAN_NAME_REQUIRED)
+        return _record_error(address, _CLEAN_NAME_REQUIRED)
 
     return value
 
 
-def _check_hex(value: object, path: str, *, width: int) -> str | LoadoutError:
+def _check_hex(value: object, address: Address[ValueNode], *, width: int) -> str | LoadoutError:
     if not isinstance(value, str) or len(value) != width or any(char not in _HEX for char in value):
-        return _record_error(path, _LOWERCASE_HEX_REQUIRED.format(width=width))
+        return _record_error(address, _LOWERCASE_HEX_REQUIRED.format(width=width))
 
     return value
 
 
-def _check_absolute_path(value: object, field_path: str) -> str | LoadoutError:
+def _check_absolute_path(value: object, address: Address[ValueNode]) -> str | LoadoutError:
     if not isinstance(value, str) or "\x00" in value:
-        return _record_error(field_path, _ABSOLUTE_PATH_REQUIRED)
+        return _record_error(address, _ABSOLUTE_PATH_REQUIRED)
 
     posix_path = PurePosixPath(value)
     if (
@@ -717,29 +741,29 @@ def _check_absolute_path(value: object, field_path: str) -> str | LoadoutError:
         or ".." in posix_path.parts
         or str(posix_path) != value
     ):
-        return _record_error(field_path, _ABSOLUTE_PATH_REQUIRED)
+        return _record_error(address, _ABSOLUTE_PATH_REQUIRED)
 
     return value
 
 
-def _check_relative_path(value: object, field_path: str) -> str | LoadoutError:
+def _check_relative_path(value: object, address: Address[ValueNode]) -> str | LoadoutError:
     if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
-        return _record_error(field_path, _RELATIVE_PATH_REQUIRED)
+        return _record_error(address, _RELATIVE_PATH_REQUIRED)
 
     posix_path = PurePosixPath(value)
     if posix_path.is_absolute() or ".." in posix_path.parts or str(posix_path) != value:
-        return _record_error(field_path, _RELATIVE_PATH_REQUIRED)
+        return _record_error(address, _RELATIVE_PATH_REQUIRED)
 
     return value
 
 
-def _record_error(path: str, message: str) -> LoadoutError:
-    return LoadoutError(ErrorCode.INVALID_RECORD, path, message)
+def _record_error[Node](address: Address[Node], message: str) -> LoadoutError:
+    return LoadoutError.at(ErrorCode.INVALID_RECORD, address, message)
 
 
-def _policy_error(path: str, message: str) -> LoadoutError:
-    return LoadoutError(ErrorCode.INVALID_POLICY, path, message)
+def _policy_error[Node](address: Address[Node], message: str) -> LoadoutError:
+    return LoadoutError.at(ErrorCode.INVALID_POLICY, address, message)
 
 
-def _unsupported_error(path: str, message: str) -> LoadoutError:
-    return LoadoutError(ErrorCode.UNSUPPORTED_RECORD, path, message)
+def _unsupported_error[Node](address: Address[Node], message: str) -> LoadoutError:
+    return LoadoutError.at(ErrorCode.UNSUPPORTED_RECORD, address, message)

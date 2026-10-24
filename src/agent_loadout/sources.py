@@ -4,6 +4,7 @@ import os
 from typing import final
 
 from .errors import ErrorCode, LoadoutError
+from .fields import Address, ValueNode
 from .filesystem import (
     ChangedTreeError,
     FileConsumer,
@@ -14,7 +15,7 @@ from .filesystem import (
 from .integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsumer
 from .metadata import SkillMetadataConsumer
 from .model import DesiredPolicy, DirectoryInspection, DirectoryLocations, DirectoryPolicy
-from .records import field_path
+from .schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry
 
 _DIRECTORY_SOURCE_REQUIRED = "expected a configured Directory Source"
 _SKILL_NOT_SELECTED = "Skill is not selected for this Provider"
@@ -36,24 +37,24 @@ def inspect_directory_skill(
     """Check one selected Skill's Source bytes and exact Directory provenance."""
     provider_policy = desired.providers.get(provider)
     if not isinstance(provider_policy, DirectoryPolicy):
-        return _policy_error(field_path("sources", provider), _DIRECTORY_SOURCE_REQUIRED)
+        return _policy_error(SOURCES.key(provider), _DIRECTORY_SOURCE_REQUIRED)
 
     entry = provider_policy.entries.get(name)
     if entry is None:
-        return _policy_error(field_path("library", name), _SKILL_NOT_SELECTED)
+        return _policy_error(LIBRARY.key(name), _SKILL_NOT_SELECTED)
 
     root = locations.directory_roots.get(provider)
-    root_field_path = field_path("directory_roots", provider)
+    root_address = DIRECTORY_ROOTS.key(provider)
     if root is None:
-        return _policy_error(root_field_path, _MISSING_DIRECTORY_ROOT)
+        return _policy_error(root_address, _MISSING_DIRECTORY_ROOT)
 
-    library_field = field_path("library", name)
-    skill_field_path = field_path(library_field, "path")
+    entry_address = LIBRARY.key(name)
+    skill_address = entry_address.field(LibraryEntry.path)
     observed = _read_directory_tree(
         root,
         entry.selection.path,
-        root_field_path=root_field_path,
-        skill_field_path=skill_field_path,
+        root_address=root_address,
+        skill_address=skill_address,
     )
     if isinstance(observed, LoadoutError):
         return observed
@@ -61,12 +62,10 @@ def inspect_directory_skill(
     tree_sha256, declared_name = observed
 
     if declared_name != name:
-        return _mismatch_error(skill_field_path, _SKILL_NAME_MISMATCH)
+        return _mismatch_error(skill_address, _SKILL_NAME_MISMATCH)
 
     if tree_sha256 != entry.tree_sha256:
-        return _mismatch_error(
-            field_path(library_field, "tree_sha256"), _SKILL_TREE_MISMATCH
-        )
+        return _mismatch_error(entry_address.field(LibraryEntry.tree_sha256), _SKILL_TREE_MISMATCH)
 
     return DirectoryInspection(
         provider=provider,
@@ -82,8 +81,8 @@ def _read_directory_tree(
     root: str,
     relative_path: str,
     *,
-    root_field_path: str,
-    skill_field_path: str,
+    root_address: Address[ValueNode],
+    skill_address: Address[ValueNode],
 ) -> tuple[str, str] | LoadoutError:
     """Read the tree digest and declared name, checking the Directory root for replacement."""
     try:
@@ -91,7 +90,7 @@ def _read_directory_tree(
             initial_state = os.fstat(root_fd)
             metadata = SkillMetadataConsumer()
             digest = _inspect_skill_tree(
-                root_fd, relative_path, metadata, error_path=skill_field_path
+                root_fd, relative_path, metadata, error_address=skill_address
             )
             if isinstance(digest, LoadoutError):
                 return digest
@@ -100,17 +99,17 @@ def _read_directory_tree(
                 current_state = os.fstat(reopened_fd)
 
             if not os.path.samestat(initial_state, current_state):
-                return _mismatch_error(root_field_path, _DIRECTORY_ROOT_CHANGED)
+                return _mismatch_error(root_address, _DIRECTORY_ROOT_CHANGED)
     except UnsafeTreeError as exc:
-        return _unsafe_tree_error(root_field_path, str(exc))
+        return _unsafe_tree_error(root_address, str(exc))
     except OSError as exc:
-        return _io_error(root_field_path, _CANNOT_INSPECT_DIRECTORY_ROOT.format(cause=exc))
+        return _io_error(root_address, _CANNOT_INSPECT_DIRECTORY_ROOT.format(cause=exc))
 
     # Keep tree and root-binding refusals ahead of frontmatter errors.
     try:
         declared_name = metadata.parse_name()
     except ValueError as exc:
-        return _mismatch_error(skill_field_path, str(exc))
+        return _mismatch_error(skill_address, str(exc))
 
     return digest.hex(), declared_name
 
@@ -120,9 +119,10 @@ def _inspect_skill_tree(
     relative_path: str,
     metadata: FileConsumer[None],
     *,
-    error_path: str,
+    error_address: Address[ValueNode],
 ) -> bytes | LoadoutError:
     """Return the checked tree digest, collecting metadata and attributing Skill failures."""
+
     def file_consumer_factory(name: str, mode: int, is_root_entry: bool) -> FileConsumer[bytes]:
         primary = FileHashConsumer(mode)
         if is_root_entry and name == "SKILL.md":
@@ -138,15 +138,15 @@ def _inspect_skill_tree(
             directory_consumer_factory=DirectoryHashConsumer,
         )
     except UnsafeTreeError as exc:
-        return _unsafe_tree_error(error_path, str(exc))
+        return _unsafe_tree_error(error_address, str(exc))
     except RecursionError:  # Only traversal recurses; these consumers do not.
-        return _unsafe_tree_error(error_path, _TREE_TOO_DEEP)
+        return _unsafe_tree_error(error_address, _TREE_TOO_DEEP)
     except ChangedTreeError as exc:
-        return _mismatch_error(error_path, str(exc))
+        return _mismatch_error(error_address, str(exc))
     except UnicodeDecodeError as exc:
-        return _mismatch_error(error_path, _SKILL_NOT_UTF8.format(cause=exc))
+        return _mismatch_error(error_address, _SKILL_NOT_UTF8.format(cause=exc))
     except OSError as exc:
-        return _io_error(error_path, _CANNOT_INSPECT_SKILL.format(cause=exc))
+        return _io_error(error_address, _CANNOT_INSPECT_SKILL.format(cause=exc))
 
 
 @final
@@ -181,17 +181,17 @@ class _ObservedFileConsumer[Result]:
         return self._primary.finish()
 
 
-def _policy_error(path: str, message: str) -> LoadoutError:
-    return LoadoutError(ErrorCode.INVALID_POLICY, path, message)
+def _policy_error[Node](path: Address[Node], message: str) -> LoadoutError:
+    return LoadoutError.at(ErrorCode.INVALID_POLICY, path, message)
 
 
-def _mismatch_error(path: str, message: str) -> LoadoutError:
-    return LoadoutError(ErrorCode.SOURCE_MISMATCH, path, message)
+def _mismatch_error[Node](path: Address[Node], message: str) -> LoadoutError:
+    return LoadoutError.at(ErrorCode.SOURCE_MISMATCH, path, message)
 
 
-def _unsafe_tree_error(path: str, message: str) -> LoadoutError:
-    return LoadoutError(ErrorCode.UNSAFE_TREE, path, message)
+def _unsafe_tree_error[Node](path: Address[Node], message: str) -> LoadoutError:
+    return LoadoutError.at(ErrorCode.UNSAFE_TREE, path, message)
 
 
-def _io_error(path: str, message: str) -> LoadoutError:
-    return LoadoutError(ErrorCode.IO_FAILURE, path, message)
+def _io_error[Node](path: Address[Node], message: str) -> LoadoutError:
+    return LoadoutError.at(ErrorCode.IO_FAILURE, path, message)

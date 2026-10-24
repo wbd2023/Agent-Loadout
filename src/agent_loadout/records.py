@@ -6,8 +6,7 @@ import math
 from typing import cast
 
 from .errors import ErrorCode, LoadoutError
-
-_JSON_ROOT_PATH = "$"
+from .fields import JSON_ROOT, Address, RawJsonNode
 
 _INVALID_UTF8 = "Invalid UTF-8: {cause}"
 _INVALID_JSON = "Invalid JSON: {cause}"
@@ -33,14 +32,14 @@ def decode_json(data: bytes | str) -> object | LoadoutError:
             object, json.loads(data, object_pairs_hook=_ObjectPairs, parse_constant=float)
         )
     except UnicodeDecodeError as exc:
-        return _record_error(_JSON_ROOT_PATH, _INVALID_UTF8.format(cause=exc))
+        return _record_error(JSON_ROOT, _INVALID_UTF8.format(cause=exc))
     except (ValueError, RecursionError) as exc:
-        return _record_error(_JSON_ROOT_PATH, _INVALID_JSON.format(cause=exc))
+        return _record_error(JSON_ROOT, _INVALID_JSON.format(cause=exc))
 
     try:
-        return _materialise(parsed, _JSON_ROOT_PATH)
+        return _materialise(parsed, JSON_ROOT)
     except RecursionError:
-        return _record_error(_JSON_ROOT_PATH, _JSON_TOO_DEEP)
+        return _record_error(JSON_ROOT, _JSON_TOO_DEEP)
 
 
 def encode_canonical_json(value: object) -> bytes:
@@ -59,13 +58,7 @@ def record_id(domain: bytes, payload: bytes) -> str:
     return hasher.hexdigest()
 
 
-def field_path(parent: str, field: str) -> str:
-    """Append a diagnostic field component, escaping non-printable key text."""
-    component = field if field.isprintable() else ascii(field)
-    return component if parent == _JSON_ROOT_PATH else f"{parent}.{component}"
-
-
-def _materialise(value: object, path: str) -> object | LoadoutError:
+def _materialise(value: object, path: Address[RawJsonNode]) -> object | LoadoutError:
     """Check decoded values and replace pair-preserving objects with dicts."""
     if isinstance(value, _ObjectPairs):
         return _materialise_object(value, path)
@@ -82,11 +75,13 @@ def _materialise(value: object, path: str) -> object | LoadoutError:
     return value
 
 
-def _materialise_object(pairs: _ObjectPairs, path: str) -> dict[str, object] | LoadoutError:
+def _materialise_object(
+    pairs: _ObjectPairs, path: Address[RawJsonNode]
+) -> dict[str, object] | LoadoutError:
     result: dict[str, object] = {}
 
     for key, child in pairs:
-        child_path = field_path(path, key)
+        child_path = path.raw_member(key)
         if _has_surrogate(key):
             return _record_error(child_path, _UNPAIRED_KEY_SURROGATE)
 
@@ -102,9 +97,11 @@ def _materialise_object(pairs: _ObjectPairs, path: str) -> dict[str, object] | L
     return result
 
 
-def _materialise_array(items: list[object], path: str) -> list[object] | LoadoutError:
+def _materialise_array(
+    items: list[object], path: Address[RawJsonNode]
+) -> list[object] | LoadoutError:
     for index, child in enumerate(items):
-        converted = _materialise(child, field_path(path, str(index)))
+        converted = _materialise(child, path.raw_index(index))
         if isinstance(converted, LoadoutError):
             return converted
 
@@ -117,5 +114,5 @@ def _has_surrogate(text: str) -> bool:
     return any("\ud800" <= character <= "\udfff" for character in text)
 
 
-def _record_error(path: str, message: str) -> LoadoutError:
-    return LoadoutError(ErrorCode.INVALID_RECORD, path, message)
+def _record_error(path: Address[RawJsonNode], message: str) -> LoadoutError:
+    return LoadoutError.at(ErrorCode.INVALID_RECORD, path, message)

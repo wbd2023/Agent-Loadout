@@ -21,6 +21,9 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
+[tool.ruff.lint.per-file-ignores]
+"src/agent_loadout/fields.py" = ["UP046"]  # Preserve explicit owner/shape variance.
+
 [tool.pyright]
 include = ["src", "tests"]
 extraPaths = ["src"]

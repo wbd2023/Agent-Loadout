@@ -23,6 +23,15 @@ model {
     domain = module 'Domain model' {
       #pure
     }
+    fields = module 'Typed fields and addresses' {
+      #pure
+    }
+    schema = module 'Configuration schema' {
+      #pure
+    }
+    errors = module 'Structured refusals' {
+      #pure
+    }
     records = module 'Strict records' {
       #pure
     }
