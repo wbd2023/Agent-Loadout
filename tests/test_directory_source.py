@@ -67,6 +67,49 @@ def selected_directory_config(
 
 
 class DirectorySourceTests(unittest.TestCase):
+    def test_unsupported_filesystem_runtime_is_a_global_refusal(self) -> None:
+        script = textwrap.dedent(
+            """
+            import sys
+            from agent_loadout.config import parse_desired, parse_locations
+            from agent_loadout.errors import LoadoutError
+            from agent_loadout.model import DesiredPolicy, DirectoryLocations
+            from agent_loadout.sources import inspect_directory_skill
+
+            desired = parse_desired(sys.argv[1])
+            assert isinstance(desired, DesiredPolicy), desired
+            locations = parse_locations(sys.argv[2], desired)
+            assert isinstance(locations, DirectoryLocations), locations
+            assert sys.getfilesystemencoding() == "ascii"
+            result = inspect_directory_skill(desired, locations, "local", "reviewer")
+            assert isinstance(result, LoadoutError), result
+            assert (result.code.value, result.path) == ("unsupported-runtime", "$"), result
+            """
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root, _ = write_skill_tree(Path(directory) / "caf\u00e9")
+            desired, locations = selected_directory_config(root)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    script,
+                    encode_desired(desired).decode("utf-8"),
+                    json.dumps(json.loads(encode_locations(locations))),
+                ],
+                env={
+                    **os.environ,
+                    "LC_ALL": "C",
+                    "PYTHONCOERCECLOCALE": "0",
+                    "PYTHONUTF8": "0",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_selected_nested_skill_matches_legacy_v2_hash_and_provenance(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, skill = write_skill_tree(Path(directory))

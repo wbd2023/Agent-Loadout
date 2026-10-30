@@ -1,11 +1,21 @@
 """Checked traversal preserves complete content, descendant safety and consumer failures."""
 
+import os
+import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from typing import override
+from unittest.mock import patch
 
-from agent_loadout.filesystem import UnsafeTreeError, inspect_tree, open_directory_root
+from agent_loadout.filesystem import (
+    UnsafeTreeError,
+    UnsupportedRuntimeError,
+    inspect_tree,
+    open_directory_root,
+)
 
 type _TreeSummary = tuple[int, int]
 
@@ -56,6 +66,67 @@ def _ignoring_directory_consumer(_mode: int) -> _IgnoringDirectory:
 
 
 class FilesystemTests(unittest.TestCase):
+    def test_ascii_runtime_cannot_open_or_traverse_borrowed_roots(self) -> None:
+        script = textwrap.dedent(
+            """
+            import os, sys
+            from agent_loadout.filesystem import (
+                UnsupportedRuntimeError, inspect_tree, open_directory_root
+            )
+
+            assert sys.getfilesystemencoding() == "ascii"
+            try:
+                with open_directory_root(sys.argv[1] + "/caf\\u00e9"):
+                    raise AssertionError("unsupported root opener succeeded")
+            except UnsupportedRuntimeError:
+                pass
+
+            def unexpected_consumer(*args):
+                raise AssertionError("unsupported traversal created a consumer")
+
+            fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                before = os.fstat(fd)
+                try:
+                    inspect_tree(
+                        fd, ".",
+                        file_consumer_factory=unexpected_consumer,
+                        directory_consumer_factory=unexpected_consumer,
+                    )
+                except UnsupportedRuntimeError:
+                    pass
+                else:
+                    raise AssertionError("borrowed descriptor bypassed runtime requirement")
+                assert os.path.samestat(before, os.fstat(fd))
+            finally:
+                os.close(fd)
+            """
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, "-c", script, directory],
+                env={
+                    **os.environ,
+                    "LC_ALL": "C",
+                    "PYTHONCOERCECLOCALE": "0",
+                    "PYTHONUTF8": "0",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_utf8_encoding_with_an_incompatible_error_handler_is_refused(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("sys.getfilesystemencodeerrors", return_value="strict"),
+            self.assertRaises(UnsupportedRuntimeError),
+            open_directory_root(directory),
+        ):
+            self.fail("unsupported filename error handler was accepted")
+
     def test_non_hash_consumers_count_binary_empty_and_nested_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "provider"

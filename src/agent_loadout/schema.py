@@ -104,8 +104,8 @@ LOCATIONS_ROOT: Final[Address[Locations]] = Address()
 DESIRED_CONTEXT: Final[Address[Desired]] = Address(context="desired")
 LOCATIONS_CONTEXT: Final[Address[Locations]] = Address(context="locations")
 
-SOURCES: Final = DESIRED_ROOT.field(Desired.sources)
-LIBRARY: Final = DESIRED_ROOT.field(Desired.library)
-LOADOUT: Final = DESIRED_ROOT.field(Desired.loadout)
-ADDITIONS: Final = LOADOUT.field(Loadout.additions)
-DIRECTORY_ROOTS: Final = LOCATIONS_ROOT.field(Locations.directory_roots)
+SOURCES: Final = DESIRED_ROOT[Desired.sources]
+LIBRARY: Final = DESIRED_ROOT[Desired.library]
+LOADOUT: Final = DESIRED_ROOT[Desired.loadout]
+ADDITIONS: Final = LOADOUT[Loadout.additions]
+DIRECTORY_ROOTS: Final = LOCATIONS_ROOT[Locations.directory_roots]

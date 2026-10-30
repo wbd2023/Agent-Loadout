@@ -1,7 +1,6 @@
 """Tree-hash v2 framing and fresh single-use consumers for files and directories."""
 
 import hashlib
-import os
 from collections.abc import Iterable
 from typing import final
 
@@ -70,7 +69,7 @@ class DirectoryHashConsumer:
         hasher.update(len(self._children).to_bytes(8, "big"))
 
         for name, child_hash in self._children:
-            encoded = os.fsencode(name)
+            encoded = name.encode("utf-8", "surrogateescape")
             hasher.update(len(encoded).to_bytes(8, "big"))
             hasher.update(encoded)
             hasher.update(child_hash)

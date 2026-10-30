@@ -4,11 +4,12 @@ import os
 from typing import final
 
 from .errors import ErrorCode, LoadoutError
-from .fields import Address, ValueNode
+from .fields import JSON_ROOT, Address, ValueNode
 from .filesystem import (
     ChangedTreeError,
     FileConsumer,
     UnsafeTreeError,
+    UnsupportedRuntimeError,
     inspect_tree,
     open_directory_root,
 )
@@ -37,24 +38,21 @@ def inspect_directory_skill(
     """Check one selected Skill's Source bytes and exact Directory provenance."""
     provider_policy = desired.providers.get(provider)
     if not isinstance(provider_policy, DirectoryPolicy):
-        return _policy_error(SOURCES.key(provider), _DIRECTORY_SOURCE_REQUIRED)
+        return _policy_error(SOURCES[provider], _DIRECTORY_SOURCE_REQUIRED)
 
     entry = provider_policy.entries.get(name)
     if entry is None:
-        return _policy_error(LIBRARY.key(name), _SKILL_NOT_SELECTED)
+        return _policy_error(LIBRARY[name], _SKILL_NOT_SELECTED)
 
     root = locations.directory_roots.get(provider)
-    root_address = DIRECTORY_ROOTS.key(provider)
     if root is None:
-        return _policy_error(root_address, _MISSING_DIRECTORY_ROOT)
+        return _policy_error(DIRECTORY_ROOTS[provider], _MISSING_DIRECTORY_ROOT)
 
-    entry_address = LIBRARY.key(name)
-    skill_address = entry_address.field(LibraryEntry.path)
     observed = _read_directory_tree(
         root,
         entry.selection.path,
-        root_address=root_address,
-        skill_address=skill_address,
+        root_address=DIRECTORY_ROOTS[provider],
+        skill_address=LIBRARY[name][LibraryEntry.path],
     )
     if isinstance(observed, LoadoutError):
         return observed
@@ -62,10 +60,10 @@ def inspect_directory_skill(
     tree_sha256, declared_name = observed
 
     if declared_name != name:
-        return _mismatch_error(skill_address, _SKILL_NAME_MISMATCH)
+        return _mismatch_error(LIBRARY[name][LibraryEntry.path], _SKILL_NAME_MISMATCH)
 
     if tree_sha256 != entry.tree_sha256:
-        return _mismatch_error(entry_address.field(LibraryEntry.tree_sha256), _SKILL_TREE_MISMATCH)
+        return _mismatch_error(LIBRARY[name][LibraryEntry.tree_sha256], _SKILL_TREE_MISMATCH)
 
     return DirectoryInspection(
         provider=provider,
@@ -100,6 +98,8 @@ def _read_directory_tree(
 
             if not os.path.samestat(initial_state, current_state):
                 return _mismatch_error(root_address, _DIRECTORY_ROOT_CHANGED)
+    except UnsupportedRuntimeError as exc:
+        return LoadoutError.at(ErrorCode.UNSUPPORTED_RUNTIME, JSON_ROOT, str(exc))
     except UnsafeTreeError as exc:
         return _unsafe_tree_error(root_address, str(exc))
     except OSError as exc:

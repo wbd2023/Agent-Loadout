@@ -84,13 +84,14 @@ field objects; model dataclasses do not define the external format.
 A fixed-record read still returns `object`: field selection does not validate a value or replace
 domain checks. Required-field order, conditional revision/archive rules, authored map traversal and
 canonical encoding remain explicit in `config.py`. Dynamic maps stay ordinary dictionaries.
-Addresses distinguish record fields, map selectors and sequence indices; unknown fields continue
-through raw JSON navigation.
+Addresses use typed indexing for owned record fields, string map keys and integer sequence indices.
+Indexing builds locations, not value lookups; field ownership and shape are checked statically.
+Addresses are not iterable. Unknown fields continue through explicit raw JSON navigation.
 
 ```python
 from agent_loadout.schema import LIBRARY, LibraryEntry
 
-address = LIBRARY.key("reviewer").field(LibraryEntry.path)
+address = LIBRARY["reviewer"][LibraryEntry.path]
 assert address.render() == "library.reviewer.path"
 ```
 
@@ -112,6 +113,13 @@ directory order before passing completed values to its directory consumer; an un
 cannot skip safety checks. Each factory creates fresh, single-use state after classification and
 permission checks.
 
+Native observation requires Python's filesystem encoding and error handler to be UTF-8 and
+`surrogateescape`. Both `open_directory_root` and `inspect_tree` check this before native I/O and
+raise `UnsupportedRuntimeError` otherwise. Source returns an `UNSUPPORTED_RUNTIME` refusal at `"$"`,
+not a Source-field error. Start Python with `-X utf8` or `PYTHONUTF8=1` when needed; a UTF-8 locale
+already satisfies the requirement without that flag. Binary payloads and raw non-UTF-8 filenames
+remain supported; this restriction concerns native filename decoding, not file contents.
+
 `FileConsumer` receives every original byte chunk and finishes only after successful EOF.
 `DirectoryConsumer.add(name, value)` accepts completed child results; `finish()` follows traversal.
 Completion stays inside checked scopes; results propagate only after stability checks and descriptor
@@ -131,7 +139,9 @@ framing. A private SHA-256 factory creates fresh state for every content and nod
 bind content SHA-256 and checked permissions. `DirectoryHashConsumer.finish()` owns directory
 sorting and framing; `directory_node_digest()` feeds batch input through that consumer without
 mutating the caller's collection. Streaming traversal sorts its owned child list in place without
-creating another sorted list. Both digest functions remain available without file I/O.
+creating another sorted list. Names retain string ordering and are encoded explicitly with UTF-8 and
+`surrogateescape`, preserving v2 on supported runtimes without using native filesystem encoding.
+Both digest functions remain usable without file I/O, including under other filesystem encodings.
 
 `metadata.py` owns `SkillMetadataConsumer`. Its incremental decoder validates the whole UTF-8
 stream. An append-only text buffer retains at most 65,537 characters: a 65,536-character parsing

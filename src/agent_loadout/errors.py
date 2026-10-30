@@ -11,6 +11,7 @@ class ErrorCode(StrEnum):
     INVALID_POLICY = "invalid-policy"
     INVALID_RECORD = "invalid-record"
     UNSUPPORTED_RECORD = "unsupported-record"
+    UNSUPPORTED_RUNTIME = "unsupported-runtime"
     SOURCE_MISMATCH = "source-mismatch"
     UNSAFE_TREE = "unsafe-tree"
     IO_FAILURE = "io-failure"

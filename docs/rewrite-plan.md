@@ -318,6 +318,11 @@ Concrete content consumers need not import or inherit from traversal. Explicit s
 receive abstract-method enforcement and empty protocol slots; static analysis checks signatures at
 typed seams, while traversal enforces execution and completion order.
 
+Native filename observation requires UTF-8 filesystem encoding with `surrogateescape`. Both public
+filesystem entry points check that runtime precondition before opening or traversing paths. Hashing
+itself remains pure: directory names retain string ordering and use explicit UTF-8/surrogateescape
+encoding, preserving the supported v2 format independently of native filesystem encoding.
+
 One owned component traversal and one entry pin/classify/read route serve the complete walk.
 Filesystem explicitly visits children in native directory order, delivers completed values to a
 fresh directory consumer, then finishes it inside the checked scope. Processing cannot skip unsafe
@@ -1014,6 +1019,8 @@ Required future codes cover unmanaged state, busy lock, stale Plan, unapproved o
 pending soak, Source mismatch, unsafe trees, collisions, corrupt generations, journal mismatch,
 Recovery drift, unsupported Harness topology, OMP setting drift, and I/O failure. Unexpected
 programmer defects still raise exceptions.
+Unsupported native filename decoding returns `UNSUPPORTED_RUNTIME` at `"$"`, rather than attributing
+the process precondition to a configuration field, unsafe tree, or changed Source content.
 
 Unsafe-tree refusals escape included filesystem entry names as ASCII, so non-UTF-8 names and control
 characters cannot disrupt UTF-8 diagnostics.

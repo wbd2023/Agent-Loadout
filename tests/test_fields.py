@@ -24,40 +24,41 @@ from agent_loadout.schema import (
 
 class AddressTests(unittest.TestCase):
     def test_record_map_and_sequence_navigation_leave_parent_addresses_unchanged(self) -> None:
-        provider = DESIRED_ROOT.field(Desired.sources).key("upstream")
-        roots = provider.field(Source.skill_roots)
+        provider = DESIRED_ROOT[Desired.sources]["upstream"]
+        roots = provider[Source.skill_roots]
 
-        self.assertEqual(roots.index(12).render(), "sources.upstream.skill_roots.12")
-        self.assertEqual(provider.field(Source.repository).render(), "sources.upstream.repository")
+        self.assertEqual(roots[12].render(), "sources.upstream.skill_roots.12")
+        self.assertEqual(provider[Source.repository].render(), "sources.upstream.repository")
         self.assertEqual(roots.render(), "sources.upstream.skill_roots")
         self.assertEqual(provider.render(), "sources.upstream")
         self.assertEqual(SOURCES.render(), "sources")
         self.assertEqual(DESIRED_ROOT.render(), "$")
 
+    def test_addresses_are_not_iterable_collections(self) -> None:
+        for address in (SOURCES, LIBRARY["notes"], ADDITIONS[Additions.omp]):
+            with self.subTest(address=address.render()):
+                self.assertRaises(TypeError, iter, address)
+
     def test_nested_loadout_and_library_sequences_use_dot_decimal_indices(self) -> None:
+        self.assertEqual(ADDITIONS[Additions.omp][2].render(), "loadout.additions.omp.2")
+        self.assertEqual(LOADOUT[Loadout.shared][0].render(), "loadout.shared.0")
         self.assertEqual(
-            ADDITIONS.field(Additions.omp).index(2).render(), "loadout.additions.omp.2"
-        )
-        self.assertEqual(LOADOUT.field(Loadout.shared).index(0).render(), "loadout.shared.0")
-        self.assertEqual(
-            LIBRARY.key("notes").field(LibraryEntry.former_names).index(1).render(),
+            LIBRARY["notes"][LibraryEntry.former_names][1].render(),
             "library.notes.former_names.1",
         )
-        self.assertEqual(DIRECTORY_ROOTS.key("local").render(), "directory_roots.local")
+        self.assertEqual(DIRECTORY_ROOTS["local"].render(), "directory_roots.local")
 
     def test_contextual_roots_and_bare_version_value_addresses_are_distinct(self) -> None:
         self.assertEqual(DESIRED_CONTEXT.render(), "desired")
         self.assertEqual(LOCATIONS_CONTEXT.render(), "locations")
         self.assertEqual(LOCATIONS_ROOT.render(), "$")
+        self.assertEqual(DESIRED_CONTEXT[Desired.schema_version].render(), "desired.schema_version")
+        self.assertEqual(DESIRED_ROOT[Desired.schema_version].render(), "schema_version")
         self.assertEqual(
-            DESIRED_CONTEXT.field(Desired.schema_version).render(), "desired.schema_version"
-        )
-        self.assertEqual(DESIRED_ROOT.field(Desired.schema_version).render(), "schema_version")
-        self.assertEqual(
-            LOCATIONS_CONTEXT.field(Locations.directory_roots).render(),
+            LOCATIONS_CONTEXT[Locations.directory_roots].render(),
             "locations.directory_roots",
         )
-        self.assertEqual(LOCATIONS_ROOT.field(Locations.schema_version).render(), "schema_version")
+        self.assertEqual(LOCATIONS_ROOT[Locations.schema_version].render(), "schema_version")
 
     def test_arbitrary_members_preserve_printable_text_and_escape_whole_unsafe_text(self) -> None:
         for member, expected in (
@@ -83,7 +84,7 @@ class AddressTests(unittest.TestCase):
         ):
             with self.subTest(member=ascii(member)):
                 self.assertEqual(JSON_ROOT.raw_member(member).render(), expected)
-                self.assertEqual(SOURCES.key(member).render(), f"sources.{expected}")
+                self.assertEqual(SOURCES[member].render(), f"sources.{expected}")
 
     def test_dollar_and_empty_members_preserve_the_legacy_root_fold(self) -> None:
         self.assertEqual(JSON_ROOT.raw_member("$").raw_member("value").render(), "value")
@@ -114,7 +115,7 @@ class AddressTests(unittest.TestCase):
         self.assertEqual(nested.render(), "desired.'future\\nsetting'.1.a.b.0")
         self.assertEqual(unknown.render(), "desired.'future\\nsetting'")
         self.assertEqual(
-            LIBRARY.key("notes").unknown_field("extra").raw_member("$").raw_index(2).render(),
+            LIBRARY["notes"].unknown_field("extra").raw_member("$").raw_index(2).render(),
             "library.notes.extra.$.2",
         )
         self.assertEqual(

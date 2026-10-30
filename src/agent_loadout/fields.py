@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import Generic, Self, TypeVar
+from typing import Generic, Self, TypeVar, overload
 
 
 class RecordNode:
@@ -96,7 +96,9 @@ _Node = TypeVar("_Node")
 
 @dataclass(frozen=True, slots=True, init=False)
 class Address(Generic[_Node]):
-    """An immutable diagnostic location with shape-restricted navigation."""
+    """An immutable diagnostic location with shape-restricted indexing."""
+
+    __iter__ = None  # An address is not an iterable collection.
 
     _context: str | None
     _segments: tuple[str | int, ...]
@@ -105,16 +107,27 @@ class Address(Generic[_Node]):
         object.__setattr__(self, "_context", context)
         object.__setattr__(self, "_segments", ())
 
-    def field[Owner: RecordNode, Child](
-        self: Address[Owner], field: Field[Owner, Child]
-    ) -> Address[Child]:
-        return Address[Child]._from_segments(self._context, (*self._segments, field.name))
+    @overload
+    def __getitem__[Owner: RecordNode, Child](
+        self: Address[Owner], selector: Field[Owner, Child]
+    ) -> Address[Child]: ...
 
-    def key[Item](self: Address[MapNode[Item]], key: str) -> Address[Item]:
-        return Address[Item]._from_segments(self._context, (*self._segments, key))
+    @overload
+    def __getitem__[Item](self: Address[MapNode[Item]], selector: str) -> Address[Item]: ...
 
-    def index[Item](self: Address[SequenceNode[Item]], index: int) -> Address[Item]:
-        return Address[Item]._from_segments(self._context, (*self._segments, index))
+    @overload
+    def __getitem__[Item](self: Address[SequenceNode[Item]], selector: int) -> Address[Item]: ...
+
+    def __getitem__(self, selector: object) -> object:
+        """Build a child address from an owned field, map key, or sequence index."""
+        if isinstance(selector, Field):
+            segment = selector.name
+        elif isinstance(selector, (str, int)):
+            segment = selector
+        else:
+            raise TypeError("Expected a field, map key or sequence index")
+
+        return Address[object]._from_segments(self._context, (*self._segments, segment))
 
     def unknown_field[Owner: RecordNode](self: Address[Owner], key: str) -> Address[RawJsonNode]:
         return Address[RawJsonNode]._from_segments(self._context, (*self._segments, key))

@@ -3,6 +3,7 @@
 import errno
 import os
 import stat
+import sys
 from abc import abstractmethod
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
@@ -14,6 +15,11 @@ _READ_CHUNK_BYTES = 1024 * 1024
 _PIN_DIRECTORY_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _PIN_ENTRY_FLAGS = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
 
+_UTF8_FILESYSTEM_REQUIRED = (
+    "Filesystem inspection requires UTF-8 filename encoding with surrogateescape; "
+    "restart Python with -X utf8 or PYTHONUTF8=1"
+)
+
 _ABSOLUTE_ROOT_REQUIRED = "expected a normalised absolute Directory root"
 _RELATIVE_SKILL_PATH_REQUIRED = "expected a normalised relative Skill path"
 _UNSAFE_DIRECTORY_PATH = "Directory path contains a link or non-directory"
@@ -23,6 +29,10 @@ _ENTRY_REPLACED = "filesystem entry was replaced during inspection"
 _ENTRY_TYPE_CHANGED = "filesystem entry changed type during inspection"
 _UNSUPPORTED_MODE_BITS = "Skill tree contains unsupported mode bits"
 _ENTRY_CHANGED = "filesystem entry changed during inspection"
+
+
+class UnsupportedRuntimeError(Exception):
+    """Native filename handling does not satisfy the supported runtime contract."""
 
 
 class UnsafeTreeError(Exception):
@@ -60,6 +70,7 @@ class DirectoryConsumer[Result](Protocol):
 @contextmanager
 def open_directory_root(root: str) -> Generator[int]:
     """Hold a real absolute root reached without following any path component."""
+    _require_utf8_runtime()
     path = PurePosixPath(root)
     if (
         not path.is_absolute()
@@ -82,7 +93,8 @@ def inspect_tree[Result](
     file_consumer_factory: Callable[[str, int, bool], FileConsumer[Result]],
     directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]],
 ) -> Result:
-    """Inspect a checked tree with fresh, single-use file and directory consumers.
+    """
+    Inspect a checked tree with fresh, single-use file and directory consumers.
 
     Factories receive checked permission modes. File factories also receive the
     entry name and whether it is an immediate child of the selected tree root.
@@ -91,6 +103,7 @@ def inspect_tree[Result](
     A finish result is returned only after its checked scope verifies stability.
     Processing exceptions propagate without a Skill-specific interpretation.
     """
+    _require_utf8_runtime()
     path = PurePosixPath(relative_path)
     if (
         not relative_path
@@ -109,6 +122,14 @@ def inspect_tree[Result](
             directory_consumer_factory=directory_consumer_factory,
             is_root=True,
         )
+
+
+def _require_utf8_runtime() -> None:
+    if (
+        sys.getfilesystemencoding() != "utf-8"
+        or sys.getfilesystemencodeerrors() != "surrogateescape"
+    ):
+        raise UnsupportedRuntimeError(_UTF8_FILESYSTEM_REQUIRED)
 
 
 @contextmanager
