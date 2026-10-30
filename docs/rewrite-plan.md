@@ -318,6 +318,20 @@ Concrete content consumers need not import or inherit from traversal. Explicit s
 receive abstract-method enforcement and empty protocol slots; static analysis checks signatures at
 typed seams, while traversal enforces execution and completion order.
 
+`sources.inspect_skill` is the selected-inspection entry point. One construction function narrows
+Source policy, retrieves the typed entry and resolves its machine binding before constructing a
+bound tree reader. Missing-entry refusal remains ahead of missing-root refusal. The private reader
+protocol exposes `observe()`; Directory is the real implementation, with no placeholder Git reader.
+Backend acquisition owns its resource and binding lifetime. A shared observation helper owns content
+processing and deferred name parsing, and common selected inspection owns name/hash acceptance.
+
+Private observations do not escape as successful inspections. `SkillInspection` contains the
+Provider/name association, tree identity and the resolved `SourceProvenance` data union. Directory
+provenance binds root/path; Git provenance binds repository/revision/path. These are closed data
+records, not runtime acquisition implementations or authorization. Future preparation can use
+observation without an invented expected hash; materialization still requires fresh checked copying
+and independent verification rather than treating an observation as retained bytes.
+
 Native filename observation requires UTF-8 filesystem encoding with `surrogateescape`. Both public
 filesystem entry points check that runtime precondition before opening or traversing paths. Hashing
 itself remains pure: directory names retain string ordering and use explicit UTF-8/surrogateescape

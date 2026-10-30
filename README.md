@@ -101,10 +101,21 @@ renderer, preserving dot-decimal indices, contextual roots and escaping of non-p
 `LoadoutError.at()` renders only at error construction; its public `path` remains a string. Domain
 dataclasses are ordinary values constructed after validation.
 
-`sources.inspect_directory_skill` resolves the configured Provider, selected Skill and machine root.
-It composes consumers and observes the tree. After rechecking the Source binding, it compares the
-declared name and expected tree-hash v2 digest. Source owns provenance and maps observation failures
-to structured policy, mismatch, unsafe-tree and I/O refusals at their existing diagnostic scopes.
+`sources.inspect_skill` resolves the configured Provider, selected entry and machine binding in that
+order, then constructs a reader for that exact tree. Its private `observe()` protocol keeps backend
+acquisition separate from common selected-name/hash acceptance. Directory is implemented;
+Git acquisition remains unsupported rather than using a placeholder.
+
+A Directory reader owns checked I/O and root-binding verification. Shared observation processing
+owns consumer composition and deferred name parsing. Its private report contains measured content
+and provenance, not approval. Only a successful selection check returns `SkillInspection`;
+callers do not receive an unchecked report or need to perform a second acceptance step.
+
+A frozen `SkillInspection` records Provider/name association, tree identity and typed provenance:
+`DirectoryProvenance(root, path)` or `GitProvenance(repository, revision, path)`. Defining the Git
+provenance record does not implement Git acquisition. An inspection does not freeze a mutable Source
+or grant approval. Filesystem, metadata and integrity remain reusable for offline verification
+without a Source reader. Git acquisition, Reviews, Plans and Publication are not implemented here.
 
 `filesystem.py` owns checked I/O, not content processing. `inspect_tree` accepts file and directory
 consumer factories, pins the selected tree through no-follow descriptors, and refuses symlinks,
@@ -158,11 +169,6 @@ For selected markdown, hashing is primary and metadata is an observer. Other fil
 directly. A failure stops processing, and failed reads or updates never invoke EOF completion.
 Missing or directory metadata does not skip unsafe descendants. Source parses the name after the
 complete walk and root-binding recheck, preserving the existing name/hash refusal order.
-
-An immutable `DirectoryInspection` records checked `{root, path, tree}` provenance; it does not
-freeze a mutable Source. These filesystem, metadata and integrity components are independent of
-Source policy and can be reused by offline verification. Git acquisition, Reviews, Plans and
-Publication are not implemented here.
 
 Development uses CPython 3.14.8, selected by the worktree-local `.python-version`. The supported
 minimum is Python 3.14, and Ruff uses its `py314` target. Python 3.12 and 3.13 are no longer

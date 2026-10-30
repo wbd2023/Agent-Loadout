@@ -93,12 +93,31 @@ class DirectoryLocations:
 
 
 @dataclass(frozen=True, slots=True)
-class DirectoryInspection:
-    """Checked Directory Skill content and its exact Source provenance."""
+class DirectoryProvenance:
+    """The exact resolved Directory origin of observed Skill content."""
+
+    root: str
+    path: str
+
+
+@dataclass(frozen=True, slots=True)
+class GitProvenance:
+    """The exact repository, commit and path identifying Git Skill content."""
+
+    repository: str
+    revision: str
+    path: str
+
+
+type SourceProvenance = DirectoryProvenance | GitProvenance
+
+
+@dataclass(frozen=True, slots=True)
+class SkillInspection:
+    """Observed Skill identity and provenance that match the selected policy."""
 
     provider: str
     name: str
-    root: str
-    path: str
+    provenance: SourceProvenance
     tree_hash_version: int
     tree_sha256: str

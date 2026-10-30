@@ -1,7 +1,9 @@
-"""Read-only inspection of explicitly selected Directory Skills."""
+"""Inspect selected Skill content through bound Source readers."""
 
 import os
-from typing import final
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol, final
 
 from .errors import ErrorCode, LoadoutError
 from .fields import JSON_ROOT, Address, ValueNode
@@ -15,7 +17,15 @@ from .filesystem import (
 )
 from .integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsumer
 from .metadata import SkillMetadataConsumer
-from .model import DesiredPolicy, DirectoryInspection, DirectoryLocations, DirectoryPolicy
+from .model import (
+    DesiredPolicy,
+    DirectoryLocations,
+    DirectoryPolicy,
+    DirectoryProvenance,
+    DirectorySelection,
+    SkillInspection,
+    SourceProvenance,
+)
 from .schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry
 
 _DIRECTORY_SOURCE_REQUIRED = "expected a configured Directory Source"
@@ -32,10 +42,54 @@ _DIRECTORY_ROOT_CHANGED = "Directory root changed during inspection"
 _CANNOT_INSPECT_DIRECTORY_ROOT = "cannot inspect Directory root: {cause}"
 
 
-def inspect_directory_skill(
+@dataclass(frozen=True, slots=True)
+class _Observation:
+    provenance: SourceProvenance
+    declared_name: str
+    tree_hash_version: int
+    tree_sha256: str
+
+
+class _Tree(Protocol):
+    """Observe one bound tree without granting trust or retaining its bytes."""
+
+    __slots__ = ()
+
+    def observe(self) -> _Observation | LoadoutError: ...
+
+
+def inspect_skill(
     desired: DesiredPolicy, locations: DirectoryLocations, provider: str, name: str
-) -> DirectoryInspection | LoadoutError:
-    """Check one selected Skill's Source bytes and exact Directory provenance."""
+) -> SkillInspection | LoadoutError:
+    """Check one selected Skill's content and provenance; currently supports Directory Sources."""
+    resolved = _selected_tree(desired, locations, provider, name)
+    if isinstance(resolved, LoadoutError):
+        return resolved
+
+    tree, expected_hash = resolved
+    observed = tree.observe()
+    if isinstance(observed, LoadoutError):
+        return observed
+
+    if observed.declared_name != name:
+        return _mismatch_error(LIBRARY[name][LibraryEntry.path], _SKILL_NAME_MISMATCH)
+
+    if observed.tree_sha256 != expected_hash:
+        return _mismatch_error(LIBRARY[name][LibraryEntry.tree_sha256], _SKILL_TREE_MISMATCH)
+
+    return SkillInspection(
+        provider=provider,
+        name=name,
+        provenance=observed.provenance,
+        tree_hash_version=observed.tree_hash_version,
+        tree_sha256=observed.tree_sha256,
+    )
+
+
+def _selected_tree(
+    desired: DesiredPolicy, locations: DirectoryLocations, provider: str, name: str
+) -> tuple[_Tree, str] | LoadoutError:
+    """Bind a typed selection after preserving Provider, entry and root refusal order."""
     provider_policy = desired.providers.get(provider)
     if not isinstance(provider_policy, DirectoryPolicy):
         return _policy_error(SOURCES[provider], _DIRECTORY_SOURCE_REQUIRED)
@@ -48,70 +102,74 @@ def inspect_directory_skill(
     if root is None:
         return _policy_error(DIRECTORY_ROOTS[provider], _MISSING_DIRECTORY_ROOT)
 
-    observed = _read_directory_tree(
-        root,
-        entry.selection.path,
-        root_address=DIRECTORY_ROOTS[provider],
-        skill_address=LIBRARY[name][LibraryEntry.path],
-    )
-    if isinstance(observed, LoadoutError):
-        return observed
-
-    tree_sha256, declared_name = observed
-
-    if declared_name != name:
-        return _mismatch_error(LIBRARY[name][LibraryEntry.path], _SKILL_NAME_MISMATCH)
-
-    if tree_sha256 != entry.tree_sha256:
-        return _mismatch_error(LIBRARY[name][LibraryEntry.tree_sha256], _SKILL_TREE_MISMATCH)
-
-    return DirectoryInspection(
-        provider=provider,
-        name=name,
-        root=root,
-        path=entry.selection.path,
-        tree_hash_version=TREE_HASH_VERSION,
-        tree_sha256=tree_sha256,
+    return (
+        _DirectoryTree(
+            root=root,
+            selection=entry.selection,
+            root_address=DIRECTORY_ROOTS[provider],
+            skill_address=LIBRARY[name][LibraryEntry.path],
+        ),
+        entry.tree_sha256,
     )
 
 
-def _read_directory_tree(
-    root: str,
-    relative_path: str,
-    *,
-    root_address: Address[ValueNode],
-    skill_address: Address[ValueNode],
-) -> tuple[str, str] | LoadoutError:
-    """Read the tree digest and declared name, checking the Directory root for replacement."""
-    try:
-        with open_directory_root(root) as root_fd:
-            initial_state = os.fstat(root_fd)
-            metadata = SkillMetadataConsumer()
-            digest = _inspect_skill_tree(
-                root_fd, relative_path, metadata, error_address=skill_address
-            )
-            if isinstance(digest, LoadoutError):
-                return digest
+@dataclass(frozen=True, slots=True)
+class _DirectoryTree:
+    root: str
+    selection: DirectorySelection
+    root_address: Address[ValueNode]
+    skill_address: Address[ValueNode]
 
-            with open_directory_root(root) as reopened_fd:
-                current_state = os.fstat(reopened_fd)
+    def observe(self) -> _Observation | LoadoutError:
+        return _observe_tree(
+            self._read,
+            DirectoryProvenance(self.root, self.selection.path),
+            self.skill_address,
+        )
 
-            if not os.path.samestat(initial_state, current_state):
-                return _mismatch_error(root_address, _DIRECTORY_ROOT_CHANGED)
-    except UnsupportedRuntimeError as exc:
-        return LoadoutError.at(ErrorCode.UNSUPPORTED_RUNTIME, JSON_ROOT, str(exc))
-    except UnsafeTreeError as exc:
-        return _unsafe_tree_error(root_address, str(exc))
-    except OSError as exc:
-        return _io_error(root_address, _CANNOT_INSPECT_DIRECTORY_ROOT.format(cause=exc))
+    def _read(self, metadata: FileConsumer[None]) -> bytes | LoadoutError:
+        try:
+            with open_directory_root(self.root) as root_fd:
+                initial_state = os.fstat(root_fd)
+                digest = _inspect_skill_tree(
+                    root_fd, self.selection.path, metadata, error_address=self.skill_address
+                )
+                if isinstance(digest, LoadoutError):
+                    return digest
+
+                with open_directory_root(self.root) as reopened_fd:
+                    current_state = os.fstat(reopened_fd)
+
+                if not os.path.samestat(initial_state, current_state):
+                    return _mismatch_error(self.root_address, _DIRECTORY_ROOT_CHANGED)
+        except UnsupportedRuntimeError as exc:
+            return LoadoutError.at(ErrorCode.UNSUPPORTED_RUNTIME, JSON_ROOT, str(exc))
+        except UnsafeTreeError as exc:
+            return _unsafe_tree_error(self.root_address, str(exc))
+        except OSError as exc:
+            return _io_error(self.root_address, _CANNOT_INSPECT_DIRECTORY_ROOT.format(cause=exc))
+
+        return digest
+
+
+def _observe_tree(
+    read: Callable[[FileConsumer[None]], bytes | LoadoutError],
+    provenance: SourceProvenance,
+    error_address: Address[ValueNode],
+) -> _Observation | LoadoutError:
+    """Share processing and defer name parsing until acquisition and binding checks finish."""
+    metadata = SkillMetadataConsumer()
+    digest = read(metadata)
+    if isinstance(digest, LoadoutError):
+        return digest
 
     # Keep tree and root-binding refusals ahead of frontmatter errors.
     try:
         declared_name = metadata.parse_name()
     except ValueError as exc:
-        return _mismatch_error(skill_address, str(exc))
+        return _mismatch_error(error_address, str(exc))
 
-    return digest.hex(), declared_name
+    return _Observation(provenance, declared_name, TREE_HASH_VERSION, digest.hex())
 
 
 def _inspect_skill_tree(
