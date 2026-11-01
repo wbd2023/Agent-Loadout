@@ -1,0 +1,1579 @@
+model {
+  extend agent_loadout.domain {
+    target_loadout = type 'Loadout (target schema2)' {
+      #planned #pure #portable
+      description 'Clean target replacement for the implemented fixed-v1 Loadout, not a parallel runtime alias. Fields shared: tuple[str, ...] and additions: Mapping[str, tuple[str, ...]] are immutable sorted unique name sets. Addition-set keys are clean portable names, not machine binding IDs or Harness kinds. Every member is Available in the globally unique Library; shared is disjoint from each group, while groups may overlap each other. Empty Library, shared, groups and group map are valid. Every portable group remains complete policy and receives both addition/effective generation Views even when no machine binding uses it.'
+      metadata {
+        design 'Target desired schema2; replaces fixed omp_additions/claude_additions at clean cutover'
+        intended_module 'model.py'
+        symbol 'Loadout'
+        fields 'shared: tuple[str, ...]; additions: Mapping[str, tuple[str, ...]]'
+      }
+    }
+    target_desired_policy = type 'DesiredPolicy (target schema2)' {
+      #planned #pure #portable
+      description 'Complete immutable portable policy: providers: Mapping[str, ProviderPolicy], loadout: Loadout. Existing DirectoryPolicy/GitPolicy and typed LibraryEntry associations retain their meanings. Provider identity stays a string key; the global Library stays the unique union of selected entries, including archived and unexposed entries. Desired identity includes the complete canonical schema2 document; planning alone owns the narrower relevant projection and must not bind global desired_id. No machine path, binding instance, Review approval or ownership attestation enters this value.'
+      metadata {
+        design 'Future schema2 replacement; existing implemented DesiredPolicy remains honest v1 evidence'
+        intended_module 'model.py'
+        symbol 'DesiredPolicy'
+        fields 'providers: Mapping[str, ProviderPolicy]; loadout: Loadout'
+      }
+    }
+    machine_bindings = type 'MachineBindings' {
+      #planned #pure #machine_local
+      description 'Target locations schema2 value with immutable directory_roots: Mapping[str, str] and harness_bindings: Mapping[str, BindingPolicy]. Directory-root keys exactly match all configured Directory Providers, including unused Providers. Harness binding IDs are clean machine-local instance names, independent of portable addition-set names. Several instances may select one group and several profiles of one native kind may select different groups. Empty harness_bindings means no local exposure, never implicit legacy defaults. Absolute POSIX paths may contain literal backslashes; this is not portable relative-path grammar. No third configuration overlay or resolved capability is stored.'
+      metadata {
+        design 'Clean replacement for DirectoryLocations in locations schema2'
+        intended_module 'model.py'
+        symbol 'MachineBindings'
+        fields 'directory_roots: Mapping[str, str]; harness_bindings: Mapping[str, BindingPolicy]'
+      }
+    }
+    binding_policy = type 'BindingPolicy' {
+      #planned #pure #machine_local
+      description 'Closed union ViewLinkBinding | ClaudeHomeBinding | OmpProfileBinding, discriminated on the wire by kind=view_link|claude_home|omp_profile. This is finite data, not a plugin, operation language or backend protocol. Each variant has only its meaningful fields; unknown kind/fields refuse. Binding ID belongs to the owning MachineBindings map, not to the variant or a portable group.'
+      metadata {
+        design 'Closed schema2 machine integration policy'
+        intended_module 'model.py'
+        symbol 'BindingPolicy'
+      }
+    }
+    view_selection = type 'ViewSelection' {
+      #planned #pure #portable
+      description 'Closed union Shared | Additions(addition_set: str) | Effective(addition_set: str). Shared selects exactly Loadout.shared; Additions selects one named additions group; Effective selects sorted shared union that group. Group selectors require one existing clean group key; Shared forbids a group field. Selection denotes a stable semantic generation-local path, not a machine binding ID, per-view stored member map or membership hash.'
+      metadata {
+        design 'Stable semantic selector; generation layout4 derives membership once from Loadout'
+        intended_module 'model.py'
+        symbol 'ViewSelection'
+      }
+    }
+    shared_selection = type 'Shared' {
+      #planned #pure
+      description 'Fieldless ViewSelection variant with wire kind=shared. Stable selector views/shared; only the shared set is exposed. No addition_set is permitted.'
+      metadata {
+        design 'Semantic selector, not an independent membership authority'
+        intended_module 'model.py'
+        symbol 'Shared'
+      }
+    }
+    addition_selection = type 'Additions' {
+      #planned #pure
+      description 'ViewSelection variant with addition_set: str and wire kind=additions. Stable selector views/additions/<group>; exposes exactly that named group, not shared. Native OMP consumes this alongside its separately required native Shared root.'
+      metadata {
+        design 'One portable group reference'
+        intended_module 'model.py'
+        symbol 'Additions'
+        fields 'addition_set: str'
+      }
+    }
+    effective_selection = type 'Effective' {
+      #planned #pure
+      description 'ViewSelection variant with addition_set: str and wire kind=effective. Stable selector views/effective/<group>; exposes sorted Shared union that group. Native Claude always uses this selector; groups need not be bound locally to exist.'
+      metadata {
+        design 'Derived full view, never duplicated stored membership'
+        intended_module 'model.py'
+        symbol 'Effective'
+        fields 'addition_set: str'
+      }
+    }
+    view_link_binding = type 'ViewLinkBinding' {
+      #planned #pure #machine_local
+      description 'Fields path: str and view: ViewSelection. Owns one exact generated link at an explicit absolute destination. Guarantees only link geometry/ownership and the selected generation View, not native discovery, launcher configuration, account setup or client isolation. Codex/Gemini may use a documented HOME/.agents/skills destination through this explicit variant; arbitrary other destinations require actual consumer support outside the link guarantee.'
+      metadata {
+        design 'Finite explicit-link binding; wire kind=view_link'
+        intended_module 'model.py'
+        symbol 'ViewLinkBinding'
+        fields 'path: str; view: ViewSelection'
+      }
+    }
+    claude_home_binding = type 'ClaudeHomeBinding' {
+      #planned #pure #machine_local
+      description 'Fields home: str and addition_set: str. home is the existing real launch HOME, not an arbitrary Skill directory or Agent Loadout state root. Derives home/.claude/skills and forces Effective(addition_set). No undocumented Claude configuration-directory environment override is invented. Actual Claude must run in this recorded HOME and honor the proven discovery/reload contract.'
+      metadata {
+        design 'Finite native Claude binding; wire kind=claude_home'
+        intended_module 'model.py'
+        symbol 'ClaudeHomeBinding'
+        fields 'home: str; addition_set: str'
+      }
+    }
+    omp_profile_binding = type 'OmpProfileBinding' {
+      #planned #pure #machine_local
+      description 'Fields home: str, agent_directory: str and addition_set: str. Native OMP is compound: HOME/.agents/skills selects Shared, while the scoped skills.customDirectories array selects Additions(addition_set). agent_directory scopes configuration with PI_CODING_AGENT_DIR; OMP_PROFILE and PI_PROFILE are cleared. It never relocates the native Shared root or promises custom-only isolation. Several profiles sharing one HOME share that native root. Agent Loadout does not configure launchers/accounts; the client must launch in the recorded context.'
+      metadata {
+        design 'Finite native OMP binding; wire kind=omp_profile'
+        intended_module 'model.py'
+        symbol 'OmpProfileBinding'
+        fields 'home: str; agent_directory: str; addition_set: str'
+      }
+    }
+  }
+
+  extend agent_loadout.configuration {
+    target_parse_desired = operation 'parse_desired (target2)' {
+      #planned #pure
+      description 'parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError. Strict duplicate-key/nonfinite/surrogate JSON rejection, exact required/allowed fields and integer schema_version=2 precede existing typed Source/Library validation and target named-group Loadout validation. Returns a complete immutable policy or a structured refusal, never a partial value. Existing v1 node describes only current implementation; the target symbol replaces it at cutover. No file loading, existence checks, authority effects or compatibility parser.'
+      metadata {
+        design 'Schema2 pure parser replacement'
+        intended_module 'config.py'
+        symbol 'parse_desired'
+        signature '(data: bytes | str) -> DesiredPolicy | LoadoutError'
+        wire 'required schema_version=2, sources, library, loadout; loadout requires shared and additions map'
+      }
+    }
+    target_parse_locations = operation 'parse_locations (target2)' {
+      #planned #pure
+      description 'parse_locations(data: bytes | str | None, desired: DesiredPolicy) -> MachineBindings | LoadoutError. Strict schema_version=2, directory_roots and harness_bindings fields; exhaustive variant fields and selectors, clean distinct map-key roles, absolute path grammar, exact Directory Provider key set, and referenced group existence. Missing data yields only the explicit empty machine value when no Directory roots are required; no integrations are inferred. It does not promise requested native exposure without an authored binding. Empty bindings are valid. No filesystem/process/environment effects or resolved ownership checks.'
+      metadata {
+        design 'Schema2 pure machine parser replacement'
+        intended_module 'config.py'
+        symbol 'parse_locations'
+        signature '(data: bytes | str | None, desired: DesiredPolicy) -> MachineBindings | LoadoutError'
+        wire 'required schema_version=2, directory_roots, harness_bindings; no overlay or unknown variant fields'
+      }
+    }
+    target_encode_desired = operation 'encode_desired (target2)' {
+      #planned #pure
+      description 'encode_desired(policy: DesiredPolicy) -> bytes. Explicit exhaustive typed projection into the complete schema2 sources/library/loadout wire record and strict canonical UTF-8 JSON, not dataclass reflection. All named groups including empty and unbound groups are encoded; machine bindings and approvals are excluded. No I/O.'
+      metadata {
+        design 'Complete owning-document canonical projection'
+        intended_module 'config.py'
+        symbol 'encode_desired'
+        signature '(policy: DesiredPolicy) -> bytes'
+      }
+    }
+    target_encode_locations = operation 'encode_locations (target2)' {
+      #planned #pure
+      description 'encode_locations(bindings: MachineBindings) -> bytes. Explicit exhaustive closed-variant projection into locations schema2, preserving every Directory Provider root and every binding instance/context/selector. Canonical record ordering does not confuse binding IDs with group keys. No resolved resource evidence, native settings snapshot or I/O.'
+      metadata {
+        design 'Complete machine owning-document canonical projection'
+        intended_module 'config.py'
+        symbol 'encode_locations'
+        signature '(bindings: MachineBindings) -> bytes'
+      }
+    }
+    target_desired_id = operation 'desired_id (target2)' {
+      #planned #pure
+      description 'desired_id(policy: DesiredPolicy) -> str. Domain-separated v2 identity of encode_desired(policy). Includes complete authored Source policy including minimum_soak and unused Sources; it is a document/proposal identity, never the relevant Plan requirement. Canonical record mechanics are reused from records.'
+      metadata {
+        design 'Desired identity domain v2'
+        intended_module 'config.py'
+        symbol 'desired_id'
+        signature '(policy: DesiredPolicy) -> str'
+      }
+    }
+    target_locations_id = operation 'locations_id (target2)' {
+      #planned #pure
+      description 'locations_id(bindings: MachineBindings) -> str. Domain-separated v2 identity of the complete canonical machine document. It includes unused Directory roots and all binding instances, so replay binds planning-owned relevant inputs instead of this global ID. No I/O.'
+      metadata {
+        design 'Machine document identity domain v2'
+        intended_module 'config.py'
+        symbol 'locations_id'
+        signature '(bindings: MachineBindings) -> str'
+      }
+    }
+  }
+
+  extend agent_loadout.path_resolution {
+    invocation_environment = type 'InvocationEnvironment' {
+      #planned #immutable
+      description 'One process-invocation snapshot: environment: Mapping[str, str], invocation_cwd: str and execution_path: tuple[str, ...]. capture() snapshots cwd/environment once, uses os.get_exec_path(environment), and anchors EVERY raw PATH component with os.path.join(invocation_cwd, component), preserving order, empty entries and default-PATH behavior. NEVER abspath/normpath/realpath these components: an absolute /alias/../bin can depend on symlink traversal. The prepared PATH is shared by executable lookup and child /usr/bin/env lookup even when subprocess cwd changes. No import-time defaults or per-tool alternate anchoring. Git/OMP own only finite security/profile overlays over this same prepared base.'
+      metadata {
+        design 'Sole cwd/PATH preparation owner'
+        intended_module 'paths.py'
+        symbol 'InvocationEnvironment'
+        fields 'environment: Mapping[str, str]; invocation_cwd: str; execution_path: tuple[str, ...]'
+        methods 'capture() -> InvocationEnvironment; execution_environment() -> Mapping[str, str]'
+      }
+    }
+    resolved_paths = type 'ResolvedPaths' {
+      #planned #immutable
+      description 'Invocation placement, not installation readiness: installation_home, config_root, requested_state_root, cache_root, runtime_root and canonical binding_path plus derived fixed record/store paths. HOME is captured with an explicit user-home fallback. Empty/relative XDG_CONFIG_HOME, XDG_STATE_HOME and XDG_CACHE_HOME use HOME defaults; absolute values resolve once. Runtime is HOME/.agents/agent-loadout; anchor is HOME/.agents/agent-loadout.binding.json. No Provider-derived paths, user-configurable tool geometry or import-time singleton. Machine consumer homes and Source roots are separate policy; changing XDG after binding must refuse rather than create another authority.'
+      metadata {
+        design 'Standard placement is a value; checked directory resources are filesystem-owned'
+        intended_module 'paths.py'
+        symbol 'ResolvedPaths'
+        fields 'installation_home: str; config_root: str; requested_state_root: str; cache_root: str; runtime_root: str; binding_path: str'
+      }
+    }
+    installation_binding = type 'InstallationBinding' {
+      #planned #immutable
+      description 'Strict schema1 closed record union PendingBinding | BoundBinding at the ONE HOME-derived anchor. It alone selects runtime -> state root/permanent lock identity before any candidate authority exists. Unknown fields/versions/invalid absolute paths/nonces or record ID mismatch refuse. Canonical ID is derived under the binding-v1 domain, never stored inside the body. Pending->Bound is the sole normal transition; Bound is immutable during ordinary operation. StateRootBinding is only its resolved view, not another persisted ledger, header or readiness receipt.'
+      metadata {
+        design 'One necessary identity authority, not a replicated ready/Review record'
+        intended_module 'paths.py'
+        symbol 'InstallationBinding'
+        methods 'parse_binding(data: bytes) -> InstallationBinding | LoadoutError; encode_binding(value: InstallationBinding) -> bytes; binding_id(value: InstallationBinding) -> str'
+        persistence 'mode0600 canonical anchor; Pending NOREPLACE and parent sync before candidate state creation'
+      }
+    }
+    pending_binding = type 'PendingBinding' {
+      #planned #immutable
+      description 'Fields schema_version=1, runtime_root: str, state_root: str and bootstrap_nonce: str. A durably NOREPLACE-claimed anchor elects exactly one requested state root for this HOME before candidate state/lock/authority creation. No PID/timestamp/expiry/ready field. The nonce deterministically derives ONE same-filesystem state sibling stage; same-claim contenders create/open the same future permanent catalog.lock inode. Pending plus present final state is impossible under the protocol and refuses, even if the root looks empty.'
+      metadata {
+        design 'Pre-authority identity claim'
+        intended_module 'paths.py'
+        symbol 'PendingBinding'
+        fields 'schema_version: Literal[1]; runtime_root: str; state_root: str; bootstrap_nonce: str'
+      }
+    }
+    bound_binding = type 'BoundBinding' {
+      #planned #immutable
+      description 'Fields schema_version=1, runtime_root: str, state_root: str, bootstrap_nonce: str and lock_identity: (device: int, inode: int). Captures fstat of the HELD staged future permanent catalog.lock and is durably installed BEFORE state-directory NOREPLACE installation. Fresh bootstrap creates its OWN new inode, never captures or promotes an old/unmanaged installation lock. Bound is identity, not empty authority forever. Initial bootstrap sealing/Bound-stage promotion verifies exact complete EMPTY records and durability. Ordinary existing-final ReadyFinal verifies canonical Bound/final-root ownership, confinement/path identity, parent durability and the recorded held inode ONLY; it never gates lock acquisition on all record health. Missing root/lock or conflicting stage is binding damage; missing/corrupt individual records belong to their semantic owners and never authorize fresh Reviews.'
+      metadata {
+        design 'Identity becomes immutable before final state installation'
+        intended_module 'paths.py'
+        symbol 'BoundBinding'
+        fields 'schema_version: Literal[1]; runtime_root: str; state_root: str; bootstrap_nonce: str; lock_identity: tuple[int, int]'
+      }
+    }
+    state_root_binding = type 'StateRootBinding' {
+      #planned #immutable
+      description 'Resolved Bound view: binding_id: str, runtime_root: str, state_root: str, bootstrap_nonce: str and lock_identity: tuple[int, int]. Recomputed from canonical Bound, never independently written. Plans/Publications/journals reference its immutable ID. A serialized value is not a lock or permission: recheck final-root/held-inode identity under the live guard. Ordinary final identity validation does NOT parse every authority/observation record; each use case invokes only its required record owners. Strict complete initial records remain a bootstrap/stage-promotion precondition, not a permanent health gate.'
+      metadata {
+        design 'Immutable reference, not a second mutable installation record'
+        intended_module 'paths.py'
+        symbol 'StateRootBinding'
+        fields 'binding_id: str; runtime_root: str; state_root: str; bootstrap_nonce: str; lock_identity: tuple[int, int]'
+      }
+    }
+    startup_route = type 'StartupRoute' {
+      #planned
+      description 'Read-only routing sum: Unbound(proven_fresh_absence, requested_paths); PendingBootstrap(exact PendingBinding, derived nonce-stage locator, observed phase); BoundStartup(exact BoundBinding, phase=FinalCandidate|BoundStagePendingInstall). Pending+final present, Bound missing both stage/final, both present, wrong inode, corrupt/missing anchor with runtime/authority, or changed requested state root return LoadoutError, not a permissive route. Probe evidence is provisional: it is neither coherent inspector ObservedState nor mutation authority. Read-only status may report fresh/pending/identity-bound-not-ready without inventing empty authority.'
+      metadata {
+        design 'Bootstrap routing precedes inspector Absent/Managed/Interrupted'
+        intended_module 'paths.py'
+        symbol 'StartupRoute'
+        fields 'Unbound(fresh_absence, requested_paths) | PendingBootstrap(claim, nonce_stage, phase) | BoundStartup(binding, phase)'
+      }
+    }
+    nonce_stage = type 'NonceStage' {
+      #planned #internal
+      description 'The ONE bootstrap state stage is derived as <state-parent>/.<state-name>.bootstrap-<nonce>, never chosen from a persisted arbitrary path. It contains the future permanent mode0600 catalog.lock, initial empty schema1 ReviewAuthority, honest empty RevisionObservationState with clock_floor=trusted bootstrap UTC, and required empty stores inside mode0700 state. Pending permits creating/opening only this scaffold; stage records may be completed only while its common exclusive lock is held. Crash between mkdir and lock permits O_EXCL|O_NOFOLLOW create-or-open after checking the exact claim-owned scaffold. Busy losers NEVER delete this shared stage/lock. After Bound, only the recorded existing inode and complete sealed empty stage are admissible; missing material cannot be filled in.'
+      metadata {
+        design 'Claim-scoped shared bootstrap resource; not a second temporary lock or disposable unique stage'
+        intended_module 'paths.py'
+        symbol '_NonceStage'
+        fields 'claim: PendingBinding | BoundBinding; derived_path: str; checked_directory: CheckedDirectory; held_lock_identity: tuple[int, int]'
+      }
+    }
+    resolve_paths = operation 'resolve_paths' {
+      #planned
+      description 'resolve_paths(invocation: InvocationEnvironment, user_home_fallback: str) -> ResolvedPaths | LoadoutError. Resolve standard placement once, validate supported native path/runtime encoding and explicit absolute inputs; pin real directories only at the filesystem effect seam. No state/cache/runtime creation or authority read/write. Literal POSIX backslashes in machine paths are not rewritten as separators.'
+      metadata {
+        design 'Placement before routing/effects'
+        intended_module 'paths.py'
+        symbol 'resolve_paths'
+        signature '(invocation: InvocationEnvironment, user_home_fallback: str) -> ResolvedPaths | LoadoutError'
+      }
+    }
+    probe_binding = operation 'probe_binding' {
+      #planned
+      description 'Read-only fixed-anchor/runtime/state/stage routing BEFORE candidate authority creation. Bound selects recorded state/inode and refuses changed XDG. Missing/corrupt anchor with old/unmanaged runtime, state or partial authority refuses foreign/damaged evidence; manual quiescence and setting it aside must precede a genuinely fresh start. No old-state decoder, adoption, inode promotion or authority reset. Application explicitly selects LifecycleLock.acquire for an existing FINAL route or bootstrap_state only where first setup is already permitted; provisional probe evidence is not a live guard. Probe never reads all record health, creates replacement authority or repairs damage. Existing-final record damage is left to required semantic owners after identity-only acquisition; stage/final identity conflicts still refuse.'
+      metadata {
+        design 'Read-only routing only'
+        intended_module 'paths.py'
+        symbol 'probe_binding'
+        signature '(paths: ResolvedPaths) -> StartupRoute | LoadoutError'
+      }
+    }
+    claim_pending_binding = operation '_claim_pending_binding' {
+      #planned #internal
+      description 'Finite pre-lock binding election owned by paths, not ordinary authority mutation. Only explicit bootstrap calls it. Open the checked existing HOME and fixed anchor parent, creating missing storage-parent components0700 without chmod of existing directories; synchronize/recheck newly created ancestry. Encode complete canonical proposed Pending, then use the shared private filesystem record mechanics with expected Absent at the ONE fixed binding leaf. Never create candidate state, catalog.lock or initial authority before the winning claim is durably verified.'
+      metadata {
+        intended_module 'src/agent_loadout/paths.py'
+        signature '(paths: ResolvedPaths, proposed: PendingBinding) -> PendingBinding | LoadoutError'
+        winner 'NOREPLACE selects one complete record. On existing entry, strictly read the canonical winner: matching requested runtime/state placement uses the WINNER nonce, never the losing proposed nonce; changed placement, foreign/unsupported/corrupt entry or phase drift refuses. Synchronize and recheck that exact winning record and parent binding before returning Pending. Unconfirmed visibility/unknown persistence returns exact RecordPersistence/BindingProblem evidence and no permission to allocate candidate state. No retry against another snapshot.'
+        lifetime 'Own and close all parent/record descriptors on every exit; use a private complete sibling, never exclusive-open-and-partially-write the public anchor. The helper constructs no fake LockGuard and makes no optional-guard exception in replace_record. Only fixed Pending publication may call the shared private mechanics before a guard exists.'
+      }
+    }
+    bootstrap_state = operation 'bootstrap_state' {
+      #planned
+      description 'Explicit first-setup acquisition -> ContextManager[LockGuard | LoadoutError] | LoadoutError. Fresh absence claims synchronized NOREPLACE Pending; unequal contenders refuse. Pending/final-absent creates/opens ONLY its OWN nonce-stage future permanent lock, exclusive NONBLOCK, reloads claim and strictly completes/synchronizes EMPTY initial authority/observations/stores. While SAME fd is held, durably install Bound with exact fstat identity BEFORE NOREPLACE state-stage-to-final rename and parent sync; verify complete sealed records and consumed stage. Existing Bound-stage promotion remains exact complete EMPTY-state-only, no recreation. Explicit resume at exact Bound FINAL instead validates final-root/held-inode identity and durability ONLY; record damage is not bootstrap permission or an acquisition-health gate. Pending+final, both paths, missing/wrong inode or absent Bound material refuse. Application handles immediate LoadoutError unchanged; otherwise enters this context ONCE, returns any entry-yielded LoadoutError unchanged with no dependent work and borrows the SAME ReadyFinal on success. This acquisition owns release/close exactly once on normal return, exception or cancellation; borrowers neither re-enter nor close the guard, and original exceptions propagate. Ordinary final scopes directly select LifecycleLock.acquire; Pending/Bound-stage work is bootstrap-only. Uncertainty preserves refs/no dependent effects. No marker/header/expiry/force/authority reset or old-inode adoption; runtime Init remains separately journaled.'
+      metadata {
+        design 'Canonical anchor-before-authority; staged inode Bound-before-final install'
+        intended_module 'paths.py'
+        symbol 'bootstrap_state'
+        signature '(paths: ResolvedPaths, route: StartupRoute, now: datetime) -> ContextManager[LockGuard | LoadoutError] | LoadoutError'
+        restart 'Pending absent stage=create exact scaffold; Pending existing stage=create-or-open common lock then complete EMPTY scaffold; Bound exact existing stage=verify complete EMPTY seal and finish install; Bound exact final=identity-only existing-root/held-inode check, record health belongs to owners; missing/mismatched bound material/conflicting stage refuses, never recreates authority'
+        pre_lock 'Unbound setup delegates fixed-parent creation and complete Pending publication to _claim_pending_binding; a returned claim is durable, not a provisional route. State-parent/scaffold allocation belongs to the later Pending acquisition.'
+      }
+    }
+    external_tool_invocation = type 'ExternalToolInvocation' {
+      #planned #internal
+      description 'Finite internally constructed command value, not process ownership. Fields tool: Literal[git, omp], argv: tuple[str, ...], cwd: str and environment: Mapping[str, str]. Environment starts with the SAME InvocationEnvironment.execution_environment/anchored PATH; Git/OMP apply their own safe overlays. No shell, Source-controlled executable/hook, initial stdin copy or alternate lookup. All input/output goes through the one scoped ProcessRunner lease.'
+      metadata {
+        design 'Per-tool policy value; execution ownership belongs to the injected runner'
+        intended_module 'paths.py'
+        symbol 'ExternalToolInvocation'
+        fields 'tool: Literal[git, omp]; argv: tuple[str, ...]; cwd: str; environment: Mapping[str, str]'
+      }
+    }
+    process_runner = contract 'ProcessRunner' {
+      #planned #internal
+      description 'The ONE injected process-execution seam. __call__(invocation, /) -> ContextManager[ScopedProcess | LoadoutError]. Constructing the context manager spawns nothing; entry yields a usable lease OR a returned refusal after cleaning any possibly started child. Concrete driver is bound at CLI composition, never constructed by Sources/OMP. The driver alone owns child/pipes, concurrent stderr drain, waiting/reaping, cancellation and closure. No completed-only run/capture engine or whole-stdout buffer.'
+      metadata {
+        intended_module 'paths.py'
+        methods '__call__(invocation: ExternalToolInvocation, /) -> ContextManager[ScopedProcess | LoadoutError]'
+        normal_exit 'Close stdin, drain remaining stdout incrementally without retaining whole output, finish stderr draining, wait/reap and close every owned resource exactly once; record terminal facts. Consumers query completion AFTER context exit and before reporting success. An operational exit failure is terminal evidence, not a raised LoadoutError or proof of no effect.'
+        exceptional_exit 'Abort only owned child/transport-helper execution, reap and close every pipe, preserving the ORIGINAL consumer exception unchanged. Bounded abort cleanup must not signal the caller process group or replace the original exception with a secondary cleanup failure. No fd/Popen/pipe or live iterator escapes.'
+        diagnostics 'Drain stderr concurrently before borrower I/O and while stdout applies backpressure. Retain only a fixed private diagnostic-prefix limit, with explicit stderr_truncated; keep draining discarded bytes. This bound never truncates stdout, object identity or Review material. No new configuration surface.'
+        effects 'NotInvoked requires positive evidence that the target tool never executed; any possibly started failure requires owner reobservation. Exit success never erases earlier transport/finalization failure. Error values remain values, not exceptions.'
+      }
+    }
+    scoped_process = contract 'ScopedProcess' {
+      #planned #internal
+      description 'One borrowed process-I/O lease, not one resource per pipe. Finite tool protocol belongs to Git/OMP; the runner owns execution. Synchronous single-consumer I/O supports bounded Git request/response exchanges and complete native JSON collection. Only terminal completion data may be queried after release; no I/O/handle/iterator survives scope exit.'
+      metadata {
+        intended_module 'paths.py'
+        methods 'read_stdout(max_bytes: int > 0, /) -> bytes | LoadoutError; write_stdin(data: bytes, /) -> None | LoadoutError; close_stdin() -> None | LoadoutError; completion() -> ProcessExit | LoadoutError'
+        io 'read_stdout returns at most max_bytes, with b-empty ONLY for actual EOF, never pipe failure. write_stdin writes ALL bytes with partial-write/EINTR handling; close_stdin is idempotent and closes once. A transport failure invalidates further I/O. No unbounded pending conversation or arbitrary concurrent-I/O framework.'
+        completion 'completion is valid ONLY after the runner context has exited; it returns the recorded immutable terminal evidence/failure without rerunning or waiting again. Before finalization, or I/O after release, is a programming error. Callers must not return success from inside the with scope and skip finalization evidence.'
+      }
+    }
+    process_exit = type 'ProcessExit' {
+      #planned #pure #internal
+      description 'Terminal native evidence only: exit_code: int, stderr: bytes and stderr_truncated: bool. No stdout copy, approval, content verification, setting preimage or operation-authority claim. Nonzero/signal status is interpreted by the tool owner; renderer safely escapes diagnostics. Transport/finalization failure is a separate LoadoutError and cannot be hidden by exit_code=0.'
+      metadata {
+        intended_module 'paths.py'
+        fields 'exit_code: int; stderr: bytes; stderr_truncated: bool'
+      }
+    }
+  }
+
+  extend agent_loadout.filesystem {
+    checked_directory = type 'CheckedDirectory' {
+      #planned #internal
+      description 'Pinned no-follow real directory resource with owned descriptor, device/inode and checked path binding. Constructor/open scopes explicitly own their descriptors; a borrowing operation neither steals nor silently duplicates ownership. No raw descriptor or unconstrained path escapes to policy/planner/consumers. close() ends validity; child bytes names reject empty, slash, NUL, dot and dotdot. Recheck binding before/after effects; unexpected type/owner/mode/drift refuses. Existing inspection walker remains the ONE native checked traversal, not reimplemented by these mutation resources.'
+      metadata {
+        design 'Filesystem-private live resource'
+        intended_module 'filesystem.py'
+        symbol '_CheckedDirectory'
+        methods 'open(path: str) -> ContextManager[CheckedDirectory]; open_storage_parent(path: str) -> ContextManager[CheckedDirectory]; close() -> None'
+        storage_parent 'Private tool-storage creation seam, used only by explicit bootstrap and existing storage owners. Start from checked existing ancestors; traverse/pin no-follow components, create missing components0700, preserve every existing directory mode, synchronize newly created directories and their parent chain child-before-parent, then recheck identities/path binding. Return a synchronization-capable operational directory lease, not an O_PATH-only pin. Read-only open/probe/resolve never call this method; it grants no Harness-parent or arbitrary destination creation authority.'
+      }
+    }
+    lifecycle_lock = type 'LifecycleLock' {
+      #planned #internal
+      description 'Concrete lifetime entry to the elected persistent catalog.lock. acquire(route: PendingBootstrap | BoundStartup) -> ContextManager[LockGuard | LoadoutError] | LoadoutError takes nonblocking EXCLUSIVE flock, including coherent reads. Application directly selects an existing Bound FINAL route for ordinary work. ONLY explicit bootstrap_state may request Pending/Bound-stage acquisition: Pending creates/opens its own common nonce-stage lock after scaffold checks; Bound MUST open the recorded EXISTING inode at exact stage/final and NEVER recreate it. Check regular/private ownership/mode, canonical anchor, root confinement/path/held-inode identity before/after acquisition. Existing-final success is identity-only ReadyFinal: no global Review/observation/Plan/journal/native health read. Stage promotion still requires exact complete empty initial state before ordinary work. Busy/drift/missing root or lock refuses without unlink, replacement, expiry or force. Immediate and entry-time refusals remain returned values; this context owns exactly-once release/close.'
+      metadata {
+        design 'One persistent inode, one nonblocking exclusive guard, never a shared-read lock'
+        intended_module 'filesystem.py'
+        symbol 'LifecycleLock'
+        methods 'acquire(route: PendingBootstrap | BoundStartup) -> ContextManager[LockGuard | LoadoutError] | LoadoutError'
+        entry 'Application handles immediate LoadoutError unchanged without entering; otherwise enters the selected context ONCE. An entry-yielded LoadoutError is returned unchanged with no dependent work. Success borrows that SAME ReadyFinal guard; no additional guard entry, close, token, policy wrapper or automatic bootstrap.'
+        exit 'The selected acquisition context unlocks/closes exactly once on every exit. Borrowers never close/re-enter it or swallow original exceptions. No freshness or authorization permission survives release: reacquire SAME Bound and freshly reload/reobserve required inputs. Immutable identities and borrowed staging inputs may remain candidates, not current proof. Preserve known durable/uncertain effects.'
+        pending_allocation 'Only explicit bootstrap may request Pending: after confirmed durable canonical claim, open/create checked state parents and the deterministic nonce scaffold. Pin it and reread the canonical anchor AFTER scaffold open/create and BEFORE lock creation. A delayed Pending route is not creation authority after Bound/final wins. On phase drift, write no lock/records; only an exactly self-created, still-empty, identity-matching scaffold may be locally contained. Existing/shared/unproven leftovers refuse and are never deleted as unique OwnedStage material. After flock reread claim/root/held inode again before empty-state completion. A matching Bound-final branch performs identity-only validation, never reseeds empty records.'
+      }
+    }
+    lock_guard = type 'LockGuard' {
+      #planned #internal
+      description 'Private process-scoped resource for the held catalog.lock fd and checked state/stage directory, owned by its selected acquisition context. Fields binding: PendingBinding | StateRootBinding, lock_identity and phase EmptyBootstrapStage | BoundStage | ReadyFinal. ReadyFinal positively identifies the exact Bound installation at its final root under this SAME exclusive inode; it does NOT assert all-record health, initialized runtime or approved content. Ordinary require_ready checks ONLY binding/root/held-inode identity and confinement; semantic owners check required records. Stage phases permit only explicit exact empty bootstrap, never ordinary authority writes. Same fd survives Bound update/state rename. Not serializable or an is_locked flag; borrowers neither re-enter nor close this guard. The acquisition context unlocks/closes exactly once on normal return, exception or cancellation, preserving original exceptions. No evidence/authority survives release; unlocked work must reacquire the SAME Bound inode and reconstruct fresh required facts.'
+      metadata {
+        design 'Single live authority lifetime; no competing writer/lock abstraction'
+        intended_module 'filesystem.py'
+        symbol 'LockGuard'
+        fields 'binding: PendingBinding | StateRootBinding; lock_identity: tuple[int, int]; phase: EmptyBootstrapStage | BoundStage | ReadyFinal; private owned fd/root'
+        methods 'require_ready(binding_id: str) -> StateRootBinding | LoadoutError'
+      }
+    }
+    stage_id = type 'StageID' {
+      #planned #internal #immutable
+      description 'Confined naming data for one reclaimable private OUTER, never liveness, reference or deletion authority. Closed role: generation | preparation | publication | initial-runtime | native-parent; canonical binding_id64hex and fresh128-bit nonce32hex. Leaf is .agent-loadout-stage-v1.<binding_id>.<role>.<nonce>, ASCII at most137bytes. Derive leaf from fields, never store another path or owner ledger. Nested candidate, shared NonceStage, installed names, record siblings and Source object/cache names are not independently reclaimable StageIDs.'
+      metadata {
+        intended_module 'src/agent_loadout/filesystem.py'
+        symbol 'StageID'
+        fields 'binding_id: str; role: closed StageRole; nonce: str. Parent is derived separately from fixed role/paths or supported saved topology evidence, never supplied by an operator.'
+        methods 'new(binding: StateRootBinding, role: StageRole) -> StageID; parse(value: str) -> StageID | LoadoutError; parse_leaf(binding: StateRootBinding, leaf: bytes) -> StageID | LoadoutError; leaf() -> bytes'
+        parsing 'parse checks only complete canonical grammar, version and role and is safe for pure CLI syntax. parse_leaf additionally checks the current canonical Bound namespace during filesystem discovery. Factory new takes the resolved Bound view, not arbitrary namespace input; generating a nonce allocates no directory or authority.'
+      }
+    }
+    owned_stage = type 'OwnedStage' {
+      #planned #internal
+      description 'Filesystem-owned operational parent/root resource for private uninstalled material, NOT shared NonceStage. Three constructor facades share one exclusive allocator; all duplicate their borrowed parent into an explicitly owned close-on-exec descriptor. Create the absent root0700, open operational O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC, take root LOCK_EX|LOCK_NB, then recheck named-entry/held-inode, parent ancestry, mode and physical destination binding BEFORE exposing the lease or writing children. No live borrower may outlast it. Mechanical Open | Sealed | Consumed | Closed is separate from the semantic disposal decision. Rename preserves liveness, not original-address disposal eligibility.'
+      metadata {
+        design 'Private lease; live handles do not enter Plans or record identities'
+        intended_module 'filesystem.py'
+        symbol '_OwnedStage'
+        fields 'owned checked parent/root descriptors; frozen original parent/leaf/root identity and physical destination binding; mechanical state Open | Sealed | Consumed | Closed. Reclaimable outers derive StageID from their canonical leaf; object stages and nested candidates have no fake binding ID.'
+        methods 'create(parent: CheckedDirectory, stage_id: StageID) -> OwnedStage | LoadoutError; create_disposable(parent: CheckedDirectory) -> OwnedStage | LoadoutError; create_child(outer: OwnedStage, name: Literal[b"candidate"]) -> OwnedStage | LoadoutError; open_for_reclaim(parent: CheckedDirectory, stage_id: StageID, expected_root: EntryFingerprint) -> ContextManager[OwnedStage | Literal["Busy", "Gone"] | LoadoutError]; seal() -> None; close() -> None'
+        lifetime 'Explicit cleanup_owned_stage is invoked by the semantic owner only while its single disposition permits disposal and BEFORE the required checked parent/root lease closes. Contained leases and independently registered finalizers cannot bypass that decision; closing descriptors never proves deletion safe.'
+        constructors 'create names only bound reclaimable outers. create_disposable uses .agent-loadout-objects-v1.<nonce> (58bytes), permitting unbound Git acquisition without a fake anchor; that namespace is NEVER reclaimed here because child writers may outlive their controller. create_child allocates only fixed candidate beneath the outer; its owned parent duplicate shares and retains the OUTER open-file-description lease. Child roots have no independent StageID/enumeration. One allocator implements exclusive mkdir/open/lock/binding checks for all three.'
+        object_parent 'Disposable Source objects use a SEPARATE checked cache hierarchy outside every reclaimable outer, installed/borrowed root and shared bootstrap stage. Excluding only their child name would not protect helper writes if a reclaimable ancestor could be removed. No helper-FD inheritance assumption.'
+        liveness 'Directory-inode flock is a lifetime exclusion, NOT the catalog publication lock, authority or a journal claim. Use operational descriptors, never O_PATH. Close-only on every alias: NEVER LOCK_UN, which would unlock a shared open-file description prematurely. Close traversal/writer scopes before lifetime aliases; all descriptors close on every exit. A leaked alias conservatively stays Busy.'
+        allocation_race 'A reclaimer may acquire an empty allocation before its creator acquires the lease. The creator must return Busy/drift refusal before writes/exposure; do not adopt/recreate the same name or delete an unlocked directory merely because mkdir succeeded. On uncertain failure retain exact references and close resources.'
+        reclaim_open 'Independently open the root, never duplicate an existing holder to test exclusion. Positive EWOULDBLOCK yields Busy without capability; positive original-leaf absence yields Gone without deletion/durability claim. Substitution, unsafe ownership/mode/namespace, unreadability or unsupported locking is LoadoutError, never probably-unlocked. Context owns acquired resources and closes them on every exit; successful open alone proves neither no references nor disposal authority.'
+      }
+    }
+    record_token = type 'RecordToken' {
+      #planned #internal
+      description 'Checked file/entry comparison evidence: device, inode, ordinary mode, size, mtime_ns, ctime_ns and sha256 of the exact completely read record bytes. Explicit Absent is a separate expected entry state, not an all-zero token. Token detects unsupported concurrent writers between checked read and exact mutation; it is not a whole-ledger Plan requirement, authorization receipt or snapshot that survives guard release.'
+      metadata {
+        design 'Mechanical compare-before-write evidence only'
+        intended_module 'filesystem.py'
+        symbol '_RecordToken'
+        fields 'device: int; inode: int; mode: int; size: int; mtime_ns: int; ctime_ns: int; sha256: str'
+      }
+    }
+    atomic_mutation_outcome = type 'AtomicMutationOutcome' {
+      #planned
+      description 'Closed mechanical result: DurableChange(before: EntryFingerprint, after: EntryFingerprint); NotPerformed(failure: LoadoutError, observed_before: EntryFingerprint); VisibleChangeDurabilityUnconfirmed(failure: LoadoutError, observed_after: EntryFingerprint); OutcomeUnknown(failure: LoadoutError, last_known: EntryFingerprint | Unavailable). Exact fingerprints include constrained address, absence/type, entry identity and record digest/link text as appropriate. Rename success followed by parent-fsync failure is visible-after, NEVER NotPerformed. If reread cannot classify before/after return unknown; a third fingerprint is drift/refusal. Synchronizing/reverifying observed after can settle; do not automatically reverse a visibly after current selector. Semantic journal/commit authority stays in applier, not this filesystem result.'
+      metadata {
+        design 'Atomic visibility is not durable completion; native/OS acceptance remains required'
+        intended_module 'filesystem.py'
+        symbol 'AtomicMutationOutcome'
+        variants 'DurableChange(before, after) | NotPerformed(failure, observed_before) | VisibleChangeDurabilityUnconfirmed(failure, observed_after) | OutcomeUnknown(failure, last_known)'
+      }
+    }
+    read_regular = operation 'read_regular' {
+      #planned
+      description 'read_regular(parent: CheckedDirectory, name: bytes, private: bool) -> CheckedRegularRead | LoadoutError. No-follow pinned regular-file read with complete bytes and before/after stat/path stability. CheckedRegularRead is Missing | Present(data: bytes, token: RecordToken). Owner strictly parses bytes and owns missing/corrupt policy; private authority requires private owner/mode while human config does not require0600. No implicit file creation, replacement, fallback or parser dispatch. Mechanical read may run without a guard; callers require live guard for authoritative/coherent cross-file reads. Every descriptor closes on success/failure; programmer defects propagate.'
+      metadata {
+        design 'Checked read mechanics, not generic record loading/codec authority'
+        intended_module 'filesystem.py'
+        symbol 'read_regular'
+        signature '(parent: CheckedDirectory, name: bytes, private: bool) -> CheckedRegularRead | LoadoutError'
+      }
+    }
+    write_record = operation '_write_record' {
+      #planned #internal
+      description 'ONE private atomic record implementation shared by guarded replace_record and the finite pre-lock Pending claim. Borrow a live checked parent and owner-constrained leaf/expected token, recheck entry and binding, create an exclusive no-follow private sibling, write all canonical bytes, apply exact mode, fsync file, then replace exact expected entry or NOREPLACE an absent one. Synchronize parent and classify the actual checked before/after; cleanup only a positively unused sibling, never moved/uncertain material.'
+      metadata {
+        intended_module 'src/agent_loadout/filesystem.py'
+        signature '(parent: CheckedDirectory, name: bytes, expected: RecordToken | Absent, data: bytes, mode: int) -> AtomicMutationOutcome'
+        authority 'This is private mechanics, not a guardless public record API or parser/policy registry. Ordinary record owners use replace_record with their real guard. Before any guard, paths._claim_pending_binding alone may publish its fixed Pending anchor with expected Absent; it cannot use this to create Reviews/observations/Plans or overwrite another claim. No LoadoutError is raised as an exception; preserve arbitrary programmer exceptions and exact effects.'
+      }
+    }
+    synchronize_entry = operation '_synchronize_entry' {
+      #planned #internal
+      description 'Shared private exact-entry synchronization used by the guarded after-state facade and the pre-lock fixed-anchor claim. Reobserve the complete expected fingerprint through checked no-follow handles, sync the applicable regular file/directory and its containing entry, then reobserve the SAME identity/content/path binding. Symlink/absence cases synchronize only the applicable checked parent, never follow a link. It changes no content, frontier, ownership or permission.'
+      metadata {
+        intended_module 'src/agent_loadout/filesystem.py'
+        signature '(parent: CheckedDirectory, name: bytes, expected: EntryFingerprint) -> AtomicMutationOutcome'
+        failure 'Mismatch/read failure refuses or returns unknown. Exact visible state plus failed synchronization stays VisibleChangeDurabilityUnconfirmed, never untouched; changed/substituted/unreadable entry supplies no durable evidence. Private mechanics cannot authorize ordinary mutation or guess persisted record association.'
+      }
+    }
+    replace_record = operation 'replace_record' {
+      #planned #internal
+      description 'Guarded record facade over ONE shared private _write_record implementation. Ordinary owners require SAME live ReadyFinal identity and select their strict record address/expected token/canonical bytes; bootstrap permits only its exact Pending-to-Bound anchor/empty initial records under the real staged guard. Record owner, not filesystem, validates schema/identity/append semantics. No optional/fake guard, arbitrary journal address, whole native YAML backup or cross-filesystem copy/delete fallback.'
+      metadata {
+        design 'Shared durable mechanics; record owners retain strict formats and effects'
+        intended_module 'filesystem.py'
+        symbol 'replace_record'
+        signature '(guard: LockGuard, parent: CheckedDirectory, name: bytes, expected: RecordToken | Absent, data: bytes, mode: int) -> AtomicMutationOutcome'
+      }
+    }
+    install_immutable = operation 'install_immutable' {
+      #planned #internal
+      description 'install_immutable(guard: LockGuard, stage: OwnedStage, parent: CheckedDirectory, content_name: bytes) -> AtomicMutationOutcome | AlreadyExists. Requires exact sealed lease, matching binding/filesystem/address and complete child-before-parent synchronization. Same-mount rename NOREPLACE; sync both source/destination parents when distinct. A performed/refused/uncertain transition returns its exact AtomicMutationOutcome; EEXIST returns AlreadyExists(existing: EntryFingerprint) to the semantic owner for FULL verification/reuse. Corrupt same-ID content is never repaired, overwritten or hidden by replacement. Observed visible move consumes only the moved operand even if sync is unconfirmed; a GenerationStage candidate-child move never consumes its private outer container. Claim-in-progress is not consumption. Any stage.close releases descriptors only, never deletes an unmoved or possibly claimed stage; this borrowing operation does not close the caller lifetime lease. No authority cross-filesystem copy/delete fallback. The bootstrap whole-state rename follows these mechanics with the exact Bound nonce-stage, not a fresh unique stage.'
+      metadata {
+        design 'No-replace durable installation; semantic owner verifies reuse'
+        intended_module 'filesystem.py'
+        symbol 'install_immutable'
+        signature '(guard: LockGuard, stage: OwnedStage, parent: CheckedDirectory, content_name: bytes) -> AtomicMutationOutcome | AlreadyExists'
+      }
+    }
+    replace_owned_link = operation 'replace_owned_link' {
+      #planned #internal
+      description 'replace_owned_link(guard: LockGuard, parent: CheckedDirectory, name: bytes, expected: Absent | LinkText, target: Absent | LinkText) -> AtomicMutationOutcome. Exact no-follow reread of absence/link text, checked derived address and expected parent binding. Create unique sibling symlink; present replacement uses atomic rename and absent install uses NOREPLACE; exact removal only when expected owned link still matches. Sync parent and classify after. Never adopt/remove arbitrary directories/wrong links or follow the leaf to select its parent. This cooperating-lock CAS is not kernel exclusion against deliberate same-user unsynchronized edits. Current selector visibility has applier-owned commit consequences.'
+      metadata {
+        design 'One exact owned link transition, including safe removal'
+        intended_module 'filesystem.py'
+        symbol 'replace_owned_link'
+        signature '(guard: LockGuard, parent: CheckedDirectory, name: bytes, expected: Absent | LinkText, target: Absent | LinkText) -> AtomicMutationOutcome'
+      }
+    }
+    synchronize_exact_after = operation 'synchronize_exact_after' {
+      #planned #internal
+      description 'Guarded facade over _synchronize_entry. Eligible evidence: compiler-derived visible after-state; complete checked fingerprint for an Applier-validated fixed-address journal; OR exact Absent at the original pinned parent/leaf derived from a matching durable terminal CleanupReceipt. No arbitrary path or absent-orphan continuation. Validation is not durability: synchronize/recheck the SAME entry before recovery checkpoint or receipt completion. No content/frontier rewrite, wrapper/current mutation or child creation. Exact-visible sync failure preserves uncertainty; missing/substituted/unreadable required evidence supplies no checkpoint or false no-effect claim.'
+      metadata {
+        intended_module 'src/agent_loadout/filesystem.py'
+        signature '(guard: LockGuard, parent: CheckedDirectory, name: bytes, expected_after: EntryFingerprint) -> AtomicMutationOutcome'
+      }
+    }
+    move_to_trash = operation 'move_to_trash' {
+      #planned #internal
+      description 'move_to_trash(guard: LockGuard, generation: VerifiedGeneration, trash_parent: CheckedDirectory, attempt_leaf: bytes) -> AtomicMutationOutcome. Requires exact finite compiler-derived generation/attempt address, store binding, entry inode and positive retention revalidation by caller. Same-filesystem NOREPLACE move, both-parent sync and exact after observation. Each durable move is prune authority; not a current-selector commit. Applier owns durable trash receipts and non-authoritative recursive cleanup. No arbitrary backup target/deletion operand or same-ID live generation cleanup.'
+      metadata {
+        design 'Finite managed trash transition, not a deletion service'
+        intended_module 'filesystem.py'
+        symbol 'move_to_trash'
+        signature '(guard: LockGuard, generation: VerifiedGeneration, trash_parent: CheckedDirectory, attempt_leaf: bytes) -> AtomicMutationOutcome'
+      }
+    }
+    cleanup_owned_stage = operation 'cleanup_owned_stage' {
+      #planned #internal
+      description 'Ordinary caller-disposal facade over the ONE private _dispose_tree mechanic. The semantic owner must positively permit deletion of its exact uninstalled Open/Sealed private material and call before the checked base lease closes; state/completeness alone is not permission. Map Removed to None and Incomplete to its original refusal. Never restore caller rights for protected/journal-owned material, delete a moved final, shared NonceStage, borrowed bytes or same-ID reinstallation. Reclamation and durable-receipt owners use the SAME mechanic with their own verified authority, not an ordinary CallerOwned bypass.'
+      metadata {
+        design 'Explicit semantic-owner-authorized private disposal before checked lease closure'
+        intended_module 'filesystem.py'
+        symbol 'cleanup_owned_stage'
+        signature '(stage: OwnedStage) -> None | LoadoutError'
+        disposal_modes 'Only after the semantic owner positively permits disposal of this exact caller-owned Open/Sealed stage, pinned checked private directories may gain owner-write solely to remove their children, including unused0555payloads. Never chmod live Source, borrowed retained/prepared inputs, installed/final or protected/may-journal-claimed material. Partial removal is non-authoritative failed owned cleanup, not installation/consumption; close cleanup descriptors and then the required base lease on every exit.'
+      }
+    }
+    tree_disposal_outcome = type 'TreeDisposalOutcome' {
+      #planned #internal
+      description 'Closed non-authoritative disposal evidence: Removed means exact root absent AND containing parent synchronized; Incomplete(actual_root: Absent | EntryFingerprint | Unavailable, failure: LoadoutError) preserves partial deletion or root-absence/sync uncertainty. It is not AtomicMutationOutcome or a two-fingerprint durable program step. No historical removal is attributed to the current invocation merely because absence is observed.'
+      metadata {
+        intended_module 'src/agent_loadout/filesystem.py'
+        symbol 'TreeDisposalOutcome'
+        variants 'Removed | Incomplete(actual_root, failure)'
+      }
+    }
+    dispose_tree = operation '_dispose_tree' {
+      #planned #internal
+      description 'ONE confined recursive removal implementation beneath caller cleanup, terminal-receipt cleanup and confirmed orphan reclamation. The corresponding semantic owner establishes disposal permission; filesystem does not infer it from a path, mode, lock or completeness. Borrow the checked parent/root and exact original leaf/fingerprint, recheck named-root/held-inode binding before any chmod/delete, never follow descendant links, and grant owner-write only to positively disposable pinned directories. Installed/borrowed/foreign targets are never eligible. Remove only this root; synchronize its containing parent and recheck absence before Removed.'
+      metadata {
+        intended_module 'src/agent_loadout/filesystem.py'
+        signature '(parent: CheckedDirectory, name: bytes, root: CheckedDirectory, expected_root: EntryFingerprint) -> TreeDisposalOutcome'
+        symbol '_dispose_tree'
+        failure 'Declared operational failures return Incomplete with actual root observation or Unavailable; earlier descendant removal is preserved. Programmer exceptions/cancellation propagate unchanged after cleanup-owned descriptor closure. Borrowed base/liveness leases remain with their caller until disposal and required synchronization end. Partial deletion is not installation, consumption or an untouched failure.'
+      }
+    }
+  }
+
+  extend agent_loadout.harness_integration {
+    project_bindings = operation '_project_bindings' {
+      #planned #pure #internal
+      description 'The ONE pure binding-to-resource lowering, shared by unbound readiness and recorded ResolvedTopology.project_resources. Exhaustively dispatch finite BindingPolicy variants, derive their OwnedRootSpec/OmpProfileTarget values, then commonly aggregate agreeing owners and reject conflicting selectors/native scopes. Private per-kind functions may implement branches; no registry, callbacks or generic native backend. No filesystem/native read, canonicalization, measured evidence or installation identity is invented.'
+      metadata {
+        intended_module 'harnesses.py'
+        signature '(bindings: Mapping[str, BindingPolicy], paths: ResolvedPaths) -> tuple[tuple[OwnedRootSpec, ...], tuple[OmpProfileTarget, ...]] | LoadoutError'
+        permissions 'Only existing closed native kinds emit their fixed permitted parent policies. A new kind cannot silently expand .agents/.claude creation authority or introduce a native effect through a projection method. Generic view links still require existing parents.'
+        failures 'Return a structured conflict/unsupported-policy refusal instead of partial projection. Readiness, pure topology binding and recorded-topology consumers propagate it before observation or effect; an identity checksum does not authorize conflicting resources.'
+      }
+    }
+    resolved_topology = type 'ResolvedTopology' {
+      #planned #immutable
+      description 'Canonical topology format2 POLICY: topology_format=2, installation_binding_id and immutable canonical bindings map. project_resources(paths) delegates to the SAME private _project_bindings lowering used by readiness, deriving only OwnedRootSpec/OmpProfileTarget geometry without I/O or measured evidence. Store no resource-list copy, per-view memberships, program or historical OMP baseline. Identity includes canonical binding contexts/selectors, not transient observations, and stays outside Generation identity. Publication retains exact topology; Rollback/Recovery use it rather than current locations. Same Generation plus different topology is a real Plan/new Publication.'
+      metadata {
+        design 'One immutable topology owner; physical resources are derived projections'
+        intended_module 'harnesses.py'
+        symbol 'ResolvedTopology'
+        fields 'topology_format: Literal[2]; installation_binding_id: str; bindings: Mapping[str, BindingPolicy]'
+        methods 'project_resources(paths: ResolvedPaths) -> tuple[tuple[OwnedRootSpec, ...], tuple[OmpProfileTarget, ...]] | LoadoutError; topology_id() -> str'
+      }
+    }
+    owned_root_spec = type 'OwnedRootSpec' {
+      #planned #pure #immutable
+      description 'PURE derived owned-root geometry: parent_path: str, leaf: bytes, selector: ViewSelection, exact_link_text: str, binding_ids: tuple[str, ...] and parent_policy: ExistingRequired | FixedNativeParents(home: str, components: tuple[str, ...]). Generic link parents must exist when observed; only fixed native .agents/.claude components below an existing real launch HOME may be absent. No descriptor, realpath lookup, device/inode, leaf observation or authority is produced here. Deduplicate identical derived destination+selector while retaining owners; conflicting selectors refuse even when memberships coincide. Physical same-parent/alias/nesting validation is effectful readiness/observation, not a string-based proof. External link text derives from runtime/current/views/<selector>; generation inner Views remain local. OMP native HOME root forces Shared.'
+      metadata {
+        design 'Pure projection of immutable topology, not measured installation evidence'
+        intended_module 'harnesses.py'
+        symbol 'OwnedRootSpec'
+        fields 'parent_path: str; leaf: bytes; selector: ViewSelection; exact_link_text: str; binding_ids: tuple[str, ...]; parent_policy: ExistingRequired | FixedNativeParents(home: str, components: tuple[str, ...])'
+      }
+    }
+    parent_evidence = type 'ParentEvidence' {
+      #planned #non_authoritative
+      description 'Transient checked parent observation: ExistingParent(real_path: str, device: int, inode: int) | MissingNativeParent(checked_ancestor: str, device: int, inode: int, components: tuple[str, ...]). MissingNativeParent proves exact absent fixed native components below the checked existing real launch-home ancestor; never assign an inode to an absent parent or permit generic parent creation. Evidence comes from checked filesystem reads and must be fresh under the guard for execution/reconstruction; no evidence enters canonical topology identity.'
+      metadata {
+        design 'Measured existing-parent or nearest-ancestor evidence, not pure geometry'
+        intended_module 'harnesses.py'
+        symbol 'ParentEvidence'
+        variants 'ExistingParent(real_path: str, device: int, inode: int) | MissingNativeParent(checked_ancestor: str, device: int, inode: int, components: tuple[str, ...])'
+      }
+    }
+    resolved_owned_root = type 'ResolvedOwnedRoot' {
+      #planned #non_authoritative
+      description 'Transient MEASURED owned-root result: spec: OwnedRootSpec, parent_evidence: ParentEvidence and leaf_state: Absent | OwnedLink(text: str, entry_identity: tuple[int, int]). Checked readiness/observe_integration attaches evidence to pure geometry after resolving the actual parent without following the destination leaf. MissingNativeParent requires checked leaf absence; existing parent/leaf identities and physical alias conflicts are observed, never manufactured by project_resources. Store this association once in IntegrationObservation, not in ResolvedTopology or a competing parent map. Applier separately journals exact native parent creation and only exact still-empty removal.'
+      metadata {
+        design 'Measured transient observation over one pure OwnedRootSpec'
+        intended_module 'harnesses.py'
+        symbol 'ResolvedOwnedRoot'
+        fields 'spec: OwnedRootSpec; parent_evidence: ParentEvidence; leaf_state: Absent | OwnedLink(text: str, entry_identity: tuple[int, int])'
+      }
+    }
+    omp_profile_target = type 'OmpProfileTarget' {
+      #planned
+      description 'Derived native scope: home: str, agent_directory: str, binding_ids: tuple[str, ...] and expected_custom_directories: tuple[str, ...]. Active target is the exact stable additions View path for its group; retirement of the final owning binding targets semantic[]. The native Shared root is a separate required resource; customDirectories alone does not isolate OMP. One physical profile scope cannot disagree about HOME/target array. Deduplicate agreeing owners; retain native Shared while any remaining binding owns it. No lifetime pre-management baseline store.'
+      metadata {
+        design 'Concrete native settings scope; ordered semantic arrays are not YAML fingerprints'
+        intended_module 'harnesses.py'
+        symbol 'OmpProfileTarget'
+        fields 'home: str; agent_directory: str; binding_ids: tuple[str, ...]; expected_custom_directories: tuple[str, ...]'
+      }
+    }
+    binding_readiness = type 'BindingReadiness' {
+      #planned
+      description 'Transient effectful readiness output: immutable CANONICAL bindings map plus prospective measured roots and OMP scopes. Binding IDs derive from map keys, not a parallel ID list. Canonicalize validated launch contexts/selectors once, project through shared _project_bindings, then check actual parents/aliases/overlap. No installation ID, publish permission, snapshot or freshness token. Diagnostic unbound readiness cannot be reused as planning evidence. Application must produce it from the exact current policy/Loadout/selected payloads and SAME paths in each uninterrupted ReadyFinal reconstruction; never carry it across release/staging/reacquisition.'
+      metadata {
+        design 'Prospective readiness is distinct from bound topology and installed integrity'
+        intended_module 'harnesses.py'
+        symbol 'BindingReadiness'
+        fields 'bindings: Mapping[str, BindingPolicy]; prospective_roots: tuple[ResolvedOwnedRoot, ...]; prospective_omp_scopes: tuple[OmpProfileTarget, ...]'
+      }
+    }
+    integration_observation = type 'IntegrationObservation' {
+      #planned
+      description 'One coherent guard-scoped resource observation: deduplicated roots: tuple[ResolvedOwnedRoot, ...] each attaches exactly one pure OwnedRootSpec to checked ParentEvidence and exact leaf_state, plus exact ordered semantic OMP arrays keyed by concrete HOME/agent_directory scope. No duplicate authoritative parent/leaf maps. Permitted absent fixed native parents carry checked nearest-ancestor/component absence proof, never fake inodes. Foreign directories/wrong links/types/physical aliases refuse rather than become adoptable variants. Inspector embeds this ONCE in InstallationFingerprint ONLY for recorded installed or validated ACTIVE Plan/attempt scopes; installed Absent has no prospective scope. Application separately measures Initialize target resources and stores the existing representation ONCE as InitializeBody.before.prospective_integration, including exact unrelated prior OMP arrays. RestoreAbsent reobserves/restores those ORIGINAL saved target preimages, never a guessed before-generation or current configuration. Neither integrity nor Review authority is granted.'
+      metadata {
+        design 'Evidence over exact finite resource union, not integration policy'
+        intended_module 'harnesses.py'
+        symbol 'IntegrationObservation'
+        fields 'roots: tuple[ResolvedOwnedRoot, ...]; omp_arrays: Mapping[profile_scope, tuple[str, ...]]'
+      }
+    }
+    root_transition = type 'RootTransition' {
+      #planned #internal
+      description 'Finite compiler-derived exact owned-root operation: resource: OwnedRootSpec, before: EntryFingerprint, after: EntryFingerprint, owners_before: tuple[str, ...] and owners_after: tuple[str, ...]. Geometry/selector/expected link or absence and applicable exact parent/entry evidence derive from Plan topologies plus frozen checked attempt facts/frontier, never arbitrary journal paths or measured fields smuggled into topology identity. Execution freshly checks actual parent binding and expected current fingerprint; newly created native-parent identities are bound by their preceding journaled creation, never fabricated for missing parents. Recovery removes only exact still-empty owned parents. Retiring a link ends ownership after committed handoff; later verify does not forbid independent reuse.'
+      metadata {
+        design 'Fixed lifecycle semantics2 operand, not a public operation/plugin language'
+        intended_module 'harnesses.py'
+        symbol 'RootTransition'
+        fields 'resource: OwnedRootSpec; before: EntryFingerprint; after: EntryFingerprint; owners_before: tuple[str, ...]; owners_after: tuple[str, ...]'
+      }
+    }
+    quiescent_handoff_requirement = type 'QuiescentHandoffRequirement' {
+      #planned #human_gate
+      description 'Exact topology-changing handoff requirement: installation_binding_id, before_topology_id, target_topology_id, resource_union_fingerprint and reasons: tuple[AddedRoot | RemovedRoot | RetargetedRoot | NativeScopeChange, ...]. Union covers EVERY old/new discovery root, relevant parent and OMP scope with exact before/target link texts and ordered arrays. The Plan binds this identity, including topology-only/same-generation changes and topology-changing Rollback. Human acknowledgement means stop scanning/reload at this displayed transition; it is not proof of multi-root atomic visibility or control of independent writers.'
+      metadata {
+        design 'Bound explicit no-scanning handoff, not a generic yes/force flag'
+        intended_module 'harnesses.py'
+        symbol 'QuiescentHandoffRequirement'
+        fields 'installation_binding_id: str; before_topology_id: str; target_topology_id: str; resource_union_fingerprint: str; reasons: tuple[HandoffReason, ...]'
+      }
+    }
+    handoff_acknowledgement = type 'HandoffAcknowledgement' {
+      #planned #human_gate
+      description 'INTERNAL apply evidence bound to an exact checked saved Plan: plan_id: str and resource_union_fingerprint: str. Application constructs it only AFTER loading/hash-checking the saved Plan and comparing authored plan_id/confirm_id, when the required explicit quiescent bool is true; fingerprint comes from that Plan, never CLI input. Reconstructed body/union must match under the final guard before attempt creation. Not a raw parsed flag, timestamp/PID expiry, machine-scanning proof, persisted permission for later Plans or force bypass.'
+      metadata {
+        design 'One exact handoff confirmation'
+        intended_module 'harnesses.py'
+        symbol 'HandoffAcknowledgement'
+        fields 'plan_id: str; resource_union_fingerprint: str'
+      }
+    }
+    omp_config = type 'OmpConfig' {
+      #planned #internal
+      description 'Concrete adapter scoped to OmpProfileTarget and SAME captured invocation/ProcessRunner. read() collects the COMPLETE native JSON response by bounded read_stdout calls inside the sole runner scope, closes it, checks completion, then parses exact ordered string array; missing/default normalizes to(). get/set/reset use exact HOME/PI_CODING_AGENT_DIR with OMP_PROFILE/PI_PROFILE cleared. compare_and_set rechecks expected ordered array BEFORE write, uses set for nonempty/reset for semantic[], finalizes the setter scope, then exact readback. Only positively NotInvoked permits no-effect classification; possibly started or late transport/cleanup failure requires readback and ChangedUnconfirmed or OutcomeUnknown. Never infer untouched from seeing before after a started failure. Preserve array spelling/order; never own full YAML or unrelated settings. No second subprocess.run/capture path, output truncation or alternate environment/PATH. Independent writers are not made transactional by our flock.'
+      metadata {
+        design 'Native get/set/reset only; settled retirement policy DETACH[]'
+        intended_module 'harnesses.py'
+        symbol 'OmpConfig'
+        fields 'target: OmpProfileTarget; invocation: InvocationEnvironment; runner: ProcessRunner'
+        methods 'read() -> tuple[str, ...] | LoadoutError; compare_and_set(guard: LockGuard, expected: tuple[str, ...], replacement: tuple[str, ...]) -> OmpSettingOutcome'
+      }
+    }
+    omp_setting_outcome = type 'OmpSettingOutcome' {
+      #planned
+      description 'Closed native effect result: Confirmed(before, after); NotPerformed(failure, observed_before: tuple[str, ...] | Unavailable); ChangedUnconfirmed(failure, observed: ExpectedBefore | ExpectedAfter | OtherArray); OutcomeUnknown(failure, read_unavailable). Failed initial get before any setter has unavailable preimage, never a fabricated expected array. Pre-read mismatch or positive setter NotInvoked permits NotPerformed. After possible setter execution, any transport/finalization/nonzero failure remains ChangedUnconfirmed with actual readback or OutcomeUnknown if unavailable; before readback does not prove untouched. Confirmed requires completed successful setter plus exact readback, not filesystem fsync/power-loss proof. Applier preserves the actual durable frontier and authorized precommit restoration.'
+      metadata {
+        design 'Native semantic effect classified separately from filesystem atomic mechanics'
+        intended_module 'harnesses.py'
+        symbol 'OmpSettingOutcome'
+        variants 'Confirmed(before, after) | NotPerformed(failure, observed_before: tuple[str, ...] | Unavailable) | ChangedUnconfirmed(failure, observed) | OutcomeUnknown(failure, read_unavailable)'
+      }
+    }
+    check_binding_readiness = operation 'check_binding_readiness' {
+      #planned
+      description 'Effectful READ-ONLY canonicalization/readiness of exact supplied machine bindings, Loadout and selected Directory payloads. Return canonical immutable binding map, not just names, after shared _project_bindings lowering and actual home/parent/alias/nesting/profile/protected-overlap checks. Generic parents must exist; supported fixed native creation remains a later journaled effect. No bootstrap/native write/runtime claim/client-discovery declaration. Desired/Initialize callers invoke ONCE per uninterrupted ReadyFinal reconstruction with freshly checked inputs, then pure resolve_topology and independent guarded observation; unbound validate uses this only diagnostically. Direct final acquisition proves installation identity, not these operation-specific readiness facts.'
+      metadata {
+        design 'Unbound read-only readiness without invented installation identity'
+        intended_module 'harnesses.py'
+        symbol 'check_binding_readiness'
+        signature '(paths: ResolvedPaths, machine: MachineBindings, loadout: Loadout, selected_directory_payloads: tuple[DirectoryProvenance, ...]) -> BindingReadiness | LoadoutError'
+      }
+    }
+    resolve_topology = operation 'resolve_topology' {
+      #planned #pure
+      description 'PURE bind of freshly supplied readiness to the real installation, not another readiness pass. Require binding.runtime_root==paths.runtime_root and binding.state_root==paths.requested_state_root. Reproject readiness.bindings with shared _project_bindings; require complete equality to prospective root.spec values and OMP scopes, including exact owners/selectors/link text/parent policy/native contexts/ordered arrays/no extras or duplicates. Return topology(format2, binding.binding_id, SAME canonical map), discarding measurements. Projection equality does NOT establish freshness or equality of config/payload overlap inputs: Application supplies same-scope fresh readiness and independently observes physical resources under its guard. No I/O, new ready marker or reconstruction from measured roots.'
+      metadata {
+        design 'Pure binding of canonical readiness output; one projection implementation'
+        intended_module 'harnesses.py'
+        symbol 'resolve_topology'
+        signature '(paths: ResolvedPaths, binding: StateRootBinding, readiness: BindingReadiness) -> ResolvedTopology | LoadoutError'
+      }
+    }
+    observe_integration = operation 'observe_integration' {
+      #planned
+      description 'Observe the finite recorded topology union using the SAME supplied ResolvedPaths, ReadyFinal guard, captured invocation and runner. Call each topology.project_resources(paths), then checked effectful observation attaches actual ParentEvidence/leaf state to every projected root. Require paths/runtime/state agree with guard Bound; no hidden resolver or placement reconstructed from guard. Detect physical aliases/nesting/conflicts and fixed-native-parent absence. Native OMP get uses SAME scoped runner. Inspector supplies verified installed/ACTIVE topology; Application separately supplies Initialize prospective target or RestoreAbsent ORIGINAL scope. No human configuration, Source, network, soak or mutation dependency for retained observation.'
+      metadata {
+        design 'One finite union observation for planning, inspection and recovery'
+        intended_module 'harnesses.py'
+        symbol 'observe_integration'
+        signature '(guard: LockGuard, paths: ResolvedPaths, topologies: tuple[ResolvedTopology, ...], invocation: InvocationEnvironment, runner: ProcessRunner) -> IntegrationObservation | LoadoutError'
+      }
+    }
+    change_owned_root = operation 'change_owned_root' {
+      #planned #internal
+      description 'change_owned_root(guard: LockGuard, transition: RootTransition) -> AtomicMutationOutcome. Freshly observe/check the compiler-derived OwnedRootSpec address, actual ParentEvidence and exact expected before fingerprint against frozen attempt facts/frontier, then delegate exact install/retarget/remove to filesystem.replace_owned_link and classify expected after visibility/durability. Newly created native-parent identity must match its preceding journaled operation. Applier writes in-flight before this call and persists frontier after confirmed effect. No arbitrary persisted paths, fake inode, raw command execution, Source lookup or journal policy here.'
+      metadata {
+        design 'Mechanical root effect behind applier-owned write-ahead semantics'
+        intended_module 'harnesses.py'
+        symbol 'change_owned_root'
+        signature '(guard: LockGuard, transition: RootTransition) -> AtomicMutationOutcome'
+      }
+    }
+  }
+
+  extend agent_loadout.application {
+    command_request = type 'CommandRequest' {
+      #planned #pure
+      description 'Application-owned AUTHORED finite input union ReadCommand | PrepareRequest | InspectPreparationRequest | ReviewRequest | RevokeRequest | RepairObservationsRequest | PlanningRequest | ApplyRequest | ReclaimOrphansRequest | SchemaRequest. CLI imports these pure values and exhaustively calls named use cases; no bus/registry or loaded evidence in requests. Orphan reclamation is explicitly confirmed private disposal, not a seventh Planner intent.'
+      metadata {
+        design 'Single application-owned public request vocabulary; no command framework'
+        intended_module 'application.py'
+        symbol 'CommandRequest'
+        fields 'ReadCommand | PrepareRequest | InspectPreparationRequest | ReviewRequest | RevokeRequest | RepairObservationsRequest | PlanningRequest | ApplyRequest | ReclaimOrphansRequest | SchemaRequest'
+      }
+    }
+    read_command = type 'ReadCommand' {
+      #planned #pure
+      description 'Application-owned finite enum status | validate | hashes | verify | orphans. It selects explicit read use cases, not a registry, effect context or class per fieldless command. Orphan discovery reports private-stage observations without current/native/Review/Source inspection or mutation.'
+      metadata {
+        design 'One source of truth for fieldless read requests'
+        intended_module 'application.py'
+        symbol 'ReadCommand'
+        variants 'status | validate | hashes | verify | orphans'
+      }
+    }
+    prepare_request = type 'PrepareRequest' {
+      #planned #pure
+      description 'AUTHORED prepare input: provider: str, source: DirectoryRequest | GitRevisionRequest(full_oid: str), explicit_paths: tuple[str, ...] and choices: updates.PreparationChoices. DirectoryRequest is only the Source-kind discriminant; GitRevisionRequest supplies an exact full OID, never a branch/tag. Operator-authored names/portable paths/displayed inventory-key references use the ONE existing PreparationChoices vocabulary, not another parser/choice engine. No configured origin/root/ordered bounds, actual inventory, retained material/session, measured subject or clock. Application checked-loads policy/baseline and constructs internal updates.PreparationRequest with matching CaptureSpec; build_preparation resolves authored choice references against its actual captured inventory before sealing.'
+      metadata {
+        design 'Public authored input is distinct from checked internal Updates.PreparationRequest'
+        intended_module 'application.py'
+        symbol 'PrepareRequest'
+        fields 'provider: str; source: DirectoryRequest | GitRevisionRequest(full_oid: str); explicit_paths: tuple[str, ...]; choices: updates.PreparationChoices'
+      }
+    }
+    inspect_preparation_request = type 'InspectPreparationRequest' {
+      #planned #pure
+      description 'AUTHORED retained-evidence read selector preparation_id: str. Syntax validation grants no VerifiedPreparation/material lease or current Source/trust facts; Application performs exact checked loading under its guard.'
+      metadata {
+        design 'Explicit read request, not an unconfirmed approval'
+        intended_module 'application.py'
+        symbol 'InspectPreparationRequest'
+        fields 'preparation_id: str'
+      }
+    }
+    revoke_request = type 'RevokeRequest' {
+      #planned #pure
+      description 'AUTHORED sticky refusal input tree: TreeIdentity and reason: str. The exact versioned tree is intentionally supplied by the operator, not inferred from an ambiguous name or a new Source observation. Application loads current authority, supplies local explanatory UTC and independently observes installed exposure after the authority effect.'
+      metadata {
+        design 'Purposeful revocation input; no approval/ownership bypass'
+        intended_module 'application.py'
+        symbol 'RevokeRequest'
+        fields 'tree: TreeIdentity; reason: str'
+      }
+    }
+    repair_observations_request = type 'RepairObservationsRequest' {
+      #planned #pure #human_gate
+      description 'AUTHORED damage-bound repair selector damage_id: str and confirm_id: str ONLY. Neither field is checked record damage, an affected-revision list, a binding token or caller-provided UTC. Application rereads actual damage under ReadyFinal, requires both authored IDs to equal its exact current fingerprint, samples trusted UTC locally and only then constructs internal updates.ObservationRepair.'
+      metadata {
+        design 'Public confirmation references; checked damage and time stay Application-owned'
+        intended_module 'application.py'
+        symbol 'RepairObservationsRequest'
+        fields 'damage_id: str; confirm_id: str'
+      }
+    }
+    schema_request = type 'SchemaRequest' {
+      #planned #pure
+      description 'AUTHORED packaged-schema selector kind: schema.RecordKind. The shared schema module is the ONE owner of this finite allowlist; Application and CLI import it without duplicating an enum. This request needs no invocation/environment/HOME/path/native/lock construction.'
+      metadata {
+        design 'Environment-free authored request over shared schema vocabulary'
+        intended_module 'application.py'
+        symbol 'SchemaRequest'
+        fields 'kind: schema.RecordKind'
+      }
+    }
+    loaded_configuration = type 'LoadedConfiguration' {
+      #planned #internal
+      description 'Transient checked installed input with desired: DesiredPolicy and machine: MachineBindings; checked file tokens remain local loading/revalidation evidence. Not a third policy store, persisted plan requirement or container for current authority. Derived global document IDs are report/proposal properties only. Load under the appropriate lifecycle phase and reconstruct only planning-owned relevant inputs after unlocked work.'
+      metadata {
+        design 'Application owns checked loading; config and records remain pure'
+        intended_module 'application.py'
+        symbol '_LoadedConfiguration'
+        fields 'desired: DesiredPolicy; machine: MachineBindings'
+      }
+    }
+    load_configuration = operation 'load_configuration' {
+      #planned #internal
+      description 'load_configuration(paths: ResolvedPaths) -> LoadedConfiguration | LoadoutError. Open checked config parent, read complete desired bytes and optional locations bytes through read_regular, call pure target parse_desired then parse_locations, close resources and return complete validated values. Effects are checked READS ONLY: no mutation, implicit write or default topology. Only desired-based use cases call it; status/verify/retained Rollback/Recovery/remove_revoked/prune never depend on desired/locations. Under-lock reconstruction repeats relevant checked loads without a global document-ID staleness requirement.'
+      metadata {
+        design 'Installed document loading owner; no configuration module reads edge'
+        intended_module 'application.py'
+        symbol '_load_configuration'
+        signature '(paths: ResolvedPaths) -> LoadedConfiguration | LoadoutError'
+      }
+    }
+    status_report = type 'StatusReport' {
+      #planned
+      description 'Closed result NotBoundReport | BootstrapReport | BoundStatusReport. BoundStatusReport carries inspector ObservedState over recorded installed/validated ACTIVE scopes ONLY, independent current authorization or its exact LoadoutError, and recorded launch/reload contexts. Installed Absent claims no prospective configured roots/native arrays/readiness. Available integrity may coexist with authorization-read refusal. Successfully observed status may report revoked/unsafe current and exit0; missing/corrupt required authority/read refusal remains exit1. Desired/locations/Source/network/clock availability is irrelevant.'
+      metadata {
+        design 'Installed integrity/state and authorization are separate report fields'
+        intended_module 'application.py'
+        symbol 'StatusReport'
+        fields 'NotBoundReport | BootstrapReport | BoundStatusReport(observed: ObservedState, authorization: CurrentAuthorization | LoadoutError, activation_contexts: tuple[BindingPolicy, ...])'
+      }
+    }
+    not_bound_report = type 'NotBoundReport' {
+      #planned
+      description 'Read-only genuine fresh absence report: requested_paths: ResolvedPaths and fresh_absence_evidence from StartupRoute.Unbound. Explicitly states no canonical claim, no elected lock, no coherent managed cross-file observation and no initialized authority. Does not synthesize an empty ReviewAuthority, ObservationState, Ledger or inspector Absent; status creates nothing.'
+      metadata {
+        design 'Truthful first-use status before bootstrap'
+        intended_module 'application.py'
+        symbol 'NotBoundReport'
+        fields 'requested_paths: ResolvedPaths; fresh_absence_evidence: StartupRoute.Unbound'
+      }
+    }
+    bootstrap_report = type 'BootstrapReport' {
+      #planned
+      description 'Read-only unfinished setup report: exact Pending/Bound binding ID, derived nonce-stage/final locators and phase PendingClaim | PendingScaffold | IdentityBoundAwaitingInstall | FinalVisibleDurabilityUnconfirmed. Distinguishes Pending from Bound-not-ready without calling either a managed installation. Reports only checked/provisional evidence actually obtained; no fake empty authority, automatic completion, PID expiry or lock replacement. Missing/mismatched Bound material is damage/refusal, not this resumable result.'
+      metadata {
+        design 'Bootstrap phases precede inspector states'
+        intended_module 'application.py'
+        symbol 'BootstrapReport'
+        fields 'binding_id: str; route: StartupRoute; phase: BootstrapPhase; nonce_stage_path: str; final_state_path: str'
+      }
+    }
+    verification_report = type 'VerificationReport' {
+      #planned
+      description 'Source-free current integrity result: publication: VerifiedPublication, generation: VerifiedGeneration, topology: IntegrationObservation and distinct authorization: CurrentAuthorization. Complete safe verification exits0; integrity-valid but revoked/missing-approval current is UnsafeInstalled and exits1 with exact exposure/refusal detail, never mislabeled approved or auto-rolled-back. Integrity/topology/record failure is LoadoutError, not a fabricated report. Unbound/pending/Bound-not-ready refuses not-initialized. No validate call, mutable config, Sources, network, preparation, observations or soak.'
+      metadata {
+        design 'Integrity verification and present authorization remain independent'
+        intended_module 'application.py'
+        symbol 'VerificationReport'
+        fields 'publication: VerifiedPublication; generation: VerifiedGeneration; topology: IntegrationObservation; authorization: CurrentAuthorization; result: SafeInstalled | UnsafeInstalled'
+      }
+    }
+    validation_report = type 'ValidationReport' {
+      #planned
+      description 'Read-only readiness over COMPLETE selected Library including archived/unexposed entries: desired_id, locations_id, exact successfully observed SkillSubject values and BindingReadiness plus supported schema/layout facts. Success means structurally valid/currently readable/source-matching/prospectively bindable, NOT reviewed or publish-authorized. May run unbound without state bootstrap; no trust/observation-age grant, human file mutation or network while a guard is held. Relevant inputs are reloaded/local reobserved after outside-lock acquisition before reporting.'
+      metadata {
+        design 'Readiness is not authorization or retained content'
+        intended_module 'application.py'
+        symbol 'ValidationReport'
+        fields 'desired_id: str; locations_id: str; subjects: tuple[SkillSubject, ...]; binding_readiness: BindingReadiness'
+      }
+    }
+    hash_report = type 'HashReport' {
+      #planned
+      description 'Complete measured report inventories: tuple[SourceInventory, ...] and comparisons: tuple[SelectionHashComparison, ...]. Each inventory owns its exact Directory Provider/root or Git Provider/origin/full OID/ordered bounds scope and preserves all bounded path/name alternatives. Each configured Library entry, INCLUDING archived/unexposed, has exactly one comparison tied by InventoryItemRef to its actual selectable measured item in the matching scope; one Provider with mixed Git OIDs needs separate inventories. Expected SkillSubject comes from genuine configured policy, never a fake expected hash or one-commit-for-every-entry comparison. Empty Library is successful empty inventories/comparisons, not a fabricated scope. No retained material, independent hasher, approval/observation age, import or config mutation.'
+      metadata {
+        design 'Diagnostic measured identities, not a preparation or approval'
+        intended_module 'application.py'
+        symbol 'HashReport'
+        fields 'inventories: tuple[SourceInventory, ...]; comparisons: tuple[SelectionHashComparison, ...]'
+      }
+    }
+    inventory_item_ref = type 'InventoryItemRef' {
+      #planned #pure
+      description 'Exact HashReport-local association inventory_index: int and inventory_key: str. Index must address one real report SourceInventory; its key resolves exactly one SelectableInventorySkill in that inventory, not a same-name alternative, material slot, host path or independently invented identity. The enclosing scope must match the configured selection Provider/root or origin/exact OID/ordered bounds and the item exact relative selection path.'
+      metadata {
+        design 'Report-local scope/item reference, not a new inventory or material capability'
+        intended_module 'application.py'
+        symbol 'InventoryItemRef'
+        fields 'inventory_index: int; inventory_key: str'
+      }
+    }
+    selection_hash_comparison = type 'SelectionHashComparison' {
+      #planned #pure
+      description 'One selected Library expectation and actual observation: library_name: str, expected: SkillSubject, observed: InventoryItemRef and verdict: Match | Mismatch. Resolve observed through HashReport.inventories by exact configured scope/relative selection path, not name-first or scan-order choice. Compare the genuine expected subject (including declared name/provenance/versioned tree) to that ACTUAL measured subject; changed metadata names/hashes remain measured Mismatch evidence, never implicit rename or fake expected policy. Every selected entry appears once, archived/unexposed included. Missing/unsafe/unselectable/ambiguous required items refuse instead of fabricated/skipped comparisons.'
+      metadata {
+        design 'Exact configured-selection comparison to a measured scoped item'
+        intended_module 'application.py'
+        symbol 'SelectionHashComparison'
+        fields 'library_name: str; expected: SkillSubject; observed: InventoryItemRef; verdict: Match | Mismatch'
+      }
+    }
+    preparation_report = type 'PreparationReport' {
+      #planned
+      description 'Closed Created | PreparationPersistenceUncertain | NotCreated | Inspected report, preserving each primary fact independently of secondary diagnostics. Created means DURABLY INSTALLED or fully verified same-ID reuse, even if later session finalization/disposal fails; uncertainty keeps the ORIGINAL install outcome. Both carry session_failure separately from ordered cleanup_failures. NotCreated requires a primary refusal, NONEMPTY cleanup_failures and no successful/unresolved installation from this invocation; it does NOT assert directory absence, no existing same-ID preparation or no earlier observation write. Ordinary refusal without disposal failures remains LoadoutError. Inspected carries intact body/material plus complete rejection history OR its separate LoadoutError; history damage cannot gate immutable material. Diagnostics never enter preparation identity, approval or policy.'
+      metadata {
+        design 'Retained Review evidence producer; independent current eligibility is rechecked at review'
+        intended_module 'application.py'
+        symbol 'PreparationReport'
+        fields 'Created(preparation_id: str, body: PreparationBody, material_refs: tuple[PreparedTreeRef, ...], session_failure: LoadoutError | None, cleanup_failures: tuple[LoadoutError, ...]) | PreparationPersistenceUncertain(preparation_id: str, material_refs: tuple[PreparedTreeRef, ...], outcome: AtomicMutationOutcome, session_failure: LoadoutError | None, cleanup_failures: tuple[LoadoutError, ...]) | NotCreated(primary: LoadoutError, cleanup_failures: NONEMPTY tuple[LoadoutError, ...]) | Inspected(preparation_id: str, body: PreparationBody, material_refs: tuple[PreparedTreeRef, ...], rejections: tuple[RejectionRecord, ...] | LoadoutError)'
+      }
+    }
+    review_request = type 'ReviewRequest' {
+      #planned #human_gate
+      description 'AUTHORED ordinary Review request: preparation_id: str, confirm_id: str and action: Approve(item_keys: tuple[str, ...]) | Reject(item_keys: tuple[str, ...], reason: str). CLI supplies only preparation-scoped displayed keys, never preconstructed SkillSubjects or host paths. Application verifies same-ID confirmation and opens exact VerifiedPreparation under guard. The ONE immutable body/material key index resolves Approve keys ONLY to selectable proposed subjects (before-only keys refuse), and Reject keys to exact retained subjects under allowed history roles. Invalid/duplicate/missing/ambiguous/disallowed keys refuse before authority append. Every approval records its preparation_id directly, including Directory self-authored content; no ownership attestation or manual bypass. Reject is preparation history, not revocation.'
+      metadata {
+        design 'Closed preparation-scoped confirmation and action keys'
+        intended_module 'application.py'
+        symbol 'ReviewRequest'
+        fields 'preparation_id: str; confirm_id: str; action: Approve(item_keys: tuple[str, ...]) | Reject(item_keys: tuple[str, ...], reason: str)'
+      }
+    }
+    review_report = type 'ReviewReport' {
+      #planned
+      description 'Closed Approved(preparation_id, exact approval_ids, subjects, PRECOMPUTED complete ConfigurationProposal) | Rejected(preparation_id, rejection_record_id, subjects, reason) | ReviewPersistenceUncertain(preparation_id, subjects, exact AuthorityWriteResult.PersistenceUncertain). Complete canonical proposals, including exact decisions and AlreadyApplied/no-change, are computed and validated BEFORE any new approval/floor write; proposal refusal creates no new approval. Durable/reused authority returns that same proposal without fallible post-append computation or compensation. Completed exact approvals reuse IDs without observation/re-soak. Uncertainty preserves requested fact IDs and exact before/after authority identities/effect, exits1 and never claims untouched. Reject changes only immutable history and requires no current configuration or clock/observation eligibility.'
+      metadata {
+        design 'One ordinary preparation-backed route; no Plan/publish side effect'
+        intended_module 'application.py'
+        symbol 'ReviewReport'
+        fields 'Approved(preparation_id: str, approval_ids: tuple[str, ...], subjects: tuple[SkillSubject, ...], proposal: ConfigurationProposal) | Rejected(preparation_id: str, rejection_record_id: str, subjects: tuple[SkillSubject, ...], reason: str) | ReviewPersistenceUncertain(preparation_id: str, subjects: tuple[SkillSubject, ...], write: AuthorityWriteResult.PersistenceUncertain)'
+      }
+    }
+    revocation_report = type 'RevocationReport' {
+      #planned
+      description 'Closed Revoked | AlreadyRevoked | RevocationPersistenceUncertain, carrying exact TreeIdentity, reason, recorded time, requested/existing fact ID and AuthorityWriteResult. Successful/reused fact is durable; uncertain replacement preserves exact before/after authority identities, requested fact IDs and observed effect and exits1. Exposure is separately AffectedExposure(names,contexts) | ExposureUnavailable(LoadoutError), so unreadable installed state cannot undo an already recorded sticky refusal. Current bytes may remain unsafe until explicit remove_revoked/Recovery. No implicit publish/delete/desired edit or observation/soak dependency; valid while lifecycle is interrupted.'
+      metadata {
+        design 'Authority mutation with separate exposure report'
+        intended_module 'application.py'
+        symbol 'RevocationReport'
+        fields 'write: AuthorityWriteResult; tree: TreeIdentity; reason: str; recorded_at: datetime; exposure: AffectedExposure(names: tuple[str, ...], contexts: tuple[BindingPolicy, ...]) | ExposureUnavailable(error: LoadoutError)'
+      }
+    }
+    saved_plan_report = type 'SavedPlanReport' {
+      #planned
+      description 'Exact saved body plus ephemeral Planner-owned explanation: plan_id, PlanRecord, ChangeReport and optional quiescent handoff requirement. Application calls describe_changes(body, SAME finalized matching Inputs), so complete before descriptors/Recovery evidence/prune witnesses are supplied rather than guessed from fingerprints or loaded by CLI. The report is not persisted in Plan identity or an executable program. It preserves complete before/after, exposure/topology/remaining obligations and actual effects. NoOp is separate and creates no Plan/attempt/wrapper/journal.'
+      metadata {
+        design 'Saved semantic intent; only applier journal later persists operations'
+        intended_module 'application.py'
+        symbol 'SavedPlanReport'
+        fields 'plan_id: str; record: PlanRecord; changes: ChangeReport; handoff: QuiescentHandoffRequirement | None'
+      }
+    }
+    planning_request = type 'PlanningRequest' {
+      #planned #pure
+      description 'AUTHORED six-intent sum: PublishDesired | Initialize | Rollback | RemoveRevoked | Recover(source_attempt_id: str, exclude_revoked: bool) | Prune(generation_ids: tuple[str, ...]). Four fieldless intents are finite discriminants, not ornamental classes. Recover supplies an exact requested attempt ID and explicit safe-reduction choice, never JournalCheckpoint, excluded-tree facts or an internal terminal target. Application validates saved Plan/journal/compiler/lineage, requires that requested attempt to be the actual unresolved active leaf and derives its current checkpoint plus RestoreBefore/SettleCommitted/FinishPrune/FinishTrashCleanup/ContinueResolution inputs. An ancestor with an active child returns the exact child-ID Recovery hint, never silently retargets. Explicit exclude_revoked derives/displays exact currently revoked exclusions for separately confirmed PublishWithoutRevoked; new relevant revocation stales it. Prune supplies finite unique sorted IDs; planning supplies positive retention evidence. No request is a Plan or authorization.'
+      metadata {
+        design 'Exactly six normal intent families'
+        intended_module 'application.py'
+        symbol 'PlanningRequest'
+        fields 'PublishDesired | Initialize | Rollback | RemoveRevoked | Recover(source_attempt_id: str, exclude_revoked: bool) | Prune(generation_ids: tuple[str, ...])'
+      }
+    }
+    apply_request = type 'ApplyRequest' {
+      #planned #human_gate
+      description 'AUTHORED saved-Plan confirmation: plan_id: str, confirm_id: str and quiescent: bool. No parsed HandoffAcknowledgement or resource-union fingerprint. Application checked-loads/hash-verifies the exact saved Plan, requires same-ID confirmation and, if that Plan requires handoff, quiescent=true before constructing the INTERNAL fingerprint-bound acknowledgement from the saved requirement. Final guarded reconstruction must match that same body/union. Well-formed unequal IDs refuse1, not usage2; flag grants no target-only approval, force, fallback/replan/retry or arbitrary operation permission.'
+      metadata {
+        design 'Explicit saved-Plan application only'
+        intended_module 'application.py'
+        symbol 'ApplyRequest'
+        fields 'plan_id: str; confirm_id: str; quiescent: bool'
+      }
+    }
+    reclaim_orphans_request = type 'ReclaimOrphansRequest' {
+      #planned #human_gate
+      description 'Authored exact private-stage selection: nonempty unique canonical StageIDs plus snapshot_id and confirm_id. Both IDs must equal the SAME freshly reconstructed complete OrphanSnapshot before ANY deletion. No user path, wildcard/all, age, force, guessed owner or implicit retry. Grammar parsing grants no current namespace, liveness, reference or disposal proof.'
+      metadata {
+        intended_module 'src/agent_loadout/application.py'
+        symbol 'ReclaimOrphansRequest'
+        fields 'stage_ids: tuple[StageID, ...]; snapshot_id: str; confirm_id: str'
+      }
+    }
+    orphans = operation 'orphans' {
+      #planned
+      description 'Read-only private-stage discovery using direct existing-final identity acquisition; unbound/unfinished bootstrap refuses without creation. Under SAME guard load complete required saved Plan/journal/ancestor evidence, validate every claim through Applier, then enter Inspector.open_orphan_snapshot. Derive only closed-role parents from supplied paths and supported saved topology, not current human configuration. Retain immutable report, leave Inspector-owned leases and acquisition before public return. Busy is observed, not waited on; indeterminate claim/root evidence gives no confirmable snapshot. Do not inspect current, authorize content, fetch Sources, invoke a native runner, read clock/floor or run retention.'
+      metadata {
+        intended_module 'src/agent_loadout/application.py'
+        symbol 'orphans'
+        signature '(paths: ResolvedPaths) -> OrphanSnapshot | LoadoutError'
+        dependencies 'Caller supplies existing canonical paths only. Acquisition handles immediate/entry refusals unchanged and owns close once. No snapshot is persisted, no standalone StageID proves ownership, and no synchronization or deletion occurs in discovery.'
+      }
+    }
+    reclaim_orphans = operation 'reclaim_orphans' {
+      #planned
+      description 'Direct existing-final catalog acquisition and the SAME complete fresh orphan observation as orphans. Inspector owns all independently opened NONBLOCK directory leases; borrow them without reopening. Require both authored IDs equal fresh snapshot ID, unique exact selected IDs in this namespace and ALL selected reclaimable before FIRST deletion. Busy/referenced/receipt-owned/changed/indeterminate selection refuses without deleting any selected root. Pass same guard/snapshot/selected leases to Applier.reclaim_orphans. No new allocations enlarge the selection; changed inventory may stale it. Close Inspector resources after disposal/parent-sync, then acquisition once; arbitrary exceptions preserve partial truth and propagate.'
+      metadata {
+        intended_module 'src/agent_loadout/application.py'
+        symbol 'reclaim_orphans'
+        signature '(request: ReclaimOrphansRequest, paths: ResolvedPaths) -> ReclaimResult | LoadoutError'
+        scope 'Uninstalled recognized outer stages only. Shared bootstrap nonce stages, object/cache directories, record siblings, installed stores/roots, borrowed ancestors and unknown names are excluded. No Planner intent, attempt journal, force or startup sweep. References/terminal receipts direct to normal Recovery, never turn into orphan permission.'
+      }
+    }
+    status = operation 'status' {
+      #planned
+      description 'status(paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner) -> StatusReport | LoadoutError. Probe without mutation; genuine absence returns NotBoundReport and unfinished setup BootstrapReport, neither a fabricated managed observation nor implicit setup. Otherwise directly select LifecycleLock.acquire for the EXISTING Bound FINAL inode, handle immediate/entry-yielded LoadoutError unchanged and enter the returned context ONCE. Borrow its SAME identity-only ReadyFinal guard, reload anchor/validated lineage and call inspector.inspect(guard, paths, validated_attempts, SAME invocation, SAME runner) for recorded installed/validated ACTIVE scopes ONLY, then check current authorization independently. Installed Absent says nothing about prospective configured destinations/native arrays/readiness. The acquisition context releases/closes once on every exit; no additional guard entry/close or swallowed exceptions. No desired/locations/Source/network/clock/observations dependency, implicit bootstrap or repair. Report managed-but-unsafe current truthfully.'
+      metadata {
+        design 'Read-only use case; one coherent locked installed observation'
+        intended_module 'application.py'
+        symbol 'status'
+        signature '(paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner) -> StatusReport | LoadoutError'
+      }
+    }
+    verify = operation 'verify' {
+      #planned
+      description 'verify(paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner) -> VerificationReport | LoadoutError. Probe Ready Bound, directly select LifecycleLock.acquire for its EXISTING FINAL inode and enter the returned context ONCE; immediate/entry-yielded LoadoutError stays unchanged with no dependent work. Borrow the SAME nonblocking EXCLUSIVE ReadyFinal guard and freshly reload binding/validated lineage. inspector.inspect receives guard, paths, validated_attempts and SAME captured invocation/runner for live recorded-topology/native observation; verify_publication itself checks immutable wrapper/full generation offline without historical Plan/journal or native dependencies. Separately check exact current approval IDs/revocations. No validate/load_configuration/Source/network/preparation/clock/observations/soak dependency. Unsafe current is reported/refused without repair or rollback. The selected acquisition owns exactly-once release/close on every exit; no additional guard entry/close or swallowed exceptions.'
+      metadata {
+        design 'Installed verification is Source-free end to end'
+        intended_module 'application.py'
+        symbol 'verify'
+        signature '(paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner) -> VerificationReport | LoadoutError'
+      }
+    }
+    validate = operation 'validate' {
+      #planned
+      description 'Checked-load/pure-parse desired/machine inputs and inspect EVERY selected entry, archived/unexposed included, through target inspect_skill/_Tree acceptance ONLY. Group real selected Git origins/OIDs into operation-local acquire_git(GitRevisionSpec, SAME invocation/runner, stage) scopes, entered unlocked ONCE per exact pair and reused by all matching selections; mixed OIDs remain distinct. Borrow sessions through the typed selected overload, never construct discovery roots or a CaptureSpec. When Bound, directly select LifecycleLock.acquire for the EXISTING FINAL inode and enter its context ONCE; immediate/entry-yielded LoadoutError stays unchanged with no dependent work. Freshly reload relevant inputs and replay selected Directory/root and pinned Git evidence under its SAME identity-only ReadyFinal guard; no prior evidence survives release. Unselected unsafe siblings do not become payload refusals. Close/check all acquisition completion before public success. Readiness is diagnostic and produced from exact supplied policy/Loadout/selected Directory payloads; no resolved topology/installation identity is fabricated. Unbound creates no anchor/state/lock/authority. No age advancement, trust write or guarded network. The selected context alone owns exactly-once guard release/close on every exit and preserves original exceptions.'
+      metadata {
+        design 'Readiness only; concrete Source routes selected from typed policy'
+        intended_module 'application.py'
+        symbol 'validate'
+        signature '(paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner) -> ValidationReport | LoadoutError'
+      }
+    }
+    hashes = operation 'hashes' {
+      #planned
+      description 'Complete configured Library diagnostics retain genuine bounded inventories, unlike selected-only validation. Partition by Provider/root OR configured origin/exact OID/ordered bounds and union explicit selected paths; bind_inventory(real CaptureSpec) once per query. DirectoryDefinition supplies its reader directly. GitDefinition projects revision-only acquisition request; operation-local repository/OID scopes are acquired unlocked once and reused across matching definitions; bind each to its LIVE session. Call source.inspect_inventory(), keep complete alternatives/coverage, then compare each exact configured scope/path to its inventory item key without clean-name fallback. Bound scopes directly select LifecycleLock.acquire for the EXISTING FINAL inode, enter its context ONCE and borrow the SAME identity-only ReadyFinal; immediate/entry-yielded LoadoutError stays unchanged with no dependent work. Freshly reload relevant inputs and revalidate current inventory/scope through SAME reader after reacquiring the SAME Bound inode; no evidence survives release. Close/check acquisitions before report. Empty Library returns empty collections. Unbound creates no anchor/state/lock/authority. No retained-byte guarantee, duplicate walker/hasher, bootstrap, observation-age or approval grant. The selected context alone owns exactly-once guard release/close on every exit and preserves original exceptions.'
+      metadata {
+        design 'Measured Source diagnostic workflow'
+        intended_module 'application.py'
+        symbol 'hashes'
+        signature '(paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner) -> HashReport | LoadoutError'
+      }
+    }
+    prepare = operation 'prepare' {
+      #planned
+      description 'Directly select LifecycleLock.acquire for each existing Bound FINAL lifetime, or bootstrap_state only for explicit permitted first setup. Handle immediate/entry-yielded LoadoutError unchanged, enter each selected context ONCE and borrow its SAME ReadyFinal; the context alone closes/releases once on every exit. Inspector supplies installed Managed/Absent; Application derives exact affected before scope and owns its existing RetainedMaterial lease, or None iff affected_names empty. Lend that lease to unlocked build and close after before-copy/build on EVERY exit; locators never masquerade as bytes and Updates never reopens a hidden store. Resolve current CaptureSpec/request/choices plus Git-only observation health. Inert bind_inventory yields immediate Directory reader or real GitDefinition; acquire its exact revision unlocked and bind SAME LIVE session. Under SAME reacquired inode freshly reload required inputs and durably record honest observation/floor BEFORE unlocked build; reader capture seals choices/scope once. Final SAME-guard installation revalidates baseline/current scope/full reader inventory and classifies install/reuse; no evidence/authority survives release. Application then exits/checks Git session, explicitly disposes its object stage and positively unmoved duplicate/unused preparation stages while still permitted and BEFORE checked stage leases close. Never delete moved/possibly installed or protected material. Ordered cleanup_failures stay separate from session_failure; Created/uncertainty keep their PRIMARY effects, NotCreated covers primary refusal plus disposal failures only with known no install effect. Original exceptions/cancellation propagate while all resources close; no extra guard entry/close, broad reclassification, lost observations, policy edits, approval, Plan/runtime effect or guarded network/diff.'
+      metadata {
+        design 'Guarded authored resolution; unlocked exact acquisition; guarded durable observation; unlocked build; guarded exact install'
+        intended_module 'application.py'
+        symbol 'prepare'
+        signature '(request: PrepareRequest, paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner, utc_clock: Callable[[], datetime]) -> PreparationReport | LoadoutError'
+        stage_allocation 'Allocate the preparation outer with StageID.new(initial ReadyFinal.binding, preparation). Allocate the separate Git object/cache stage ONLY through OwnedStage.create_disposable under checked cache placement outside every reclaimable ancestor. No fake binding for unbound Source commands; no Git object stage inside the preparation or generation outer. Close/dispose each through its actual owner.'
+      }
+    }
+    inspect_preparation = operation 'inspect_preparation' {
+      #planned
+      description 'Under ReadyFinal identity guard, read_preparation checks requested ID/canonical immutable body/material and safe fixed wrapper geometry. While its VerifiedPreparation lease is LIVE, call private Updates._read_rejections separately for complete deterministic history or its refusal; retain intact material in Inspected even if history contents are damaged. No current Source/network/desired/Review/observation dependency or decision effect. History damage is not healthy empty history and exits1; only history consumers read contents. Close all owned history and material handles before return; report refs are locators, never escaping descriptors.'
+      metadata {
+        design 'Explicit read workflow distinct from review decision'
+        intended_module 'application.py'
+        symbol 'inspect_preparation'
+        signature '(request: InspectPreparationRequest, paths: ResolvedPaths) -> PreparationReport | LoadoutError'
+      }
+    }
+    review = operation 'review' {
+      #planned
+      description 'Directly select LifecycleLock.acquire for an existing Bound FINAL route for every Approve/Reject lifetime; enter the context ONCE, preserve immediate/entry-yielded LoadoutError unchanged and borrow its SAME ReadyFinal. The context alone closes/releases once on every exit, preserving original exceptions. Verify same preparation/confirmation ID, open exact retained body/material and resolve action keys: Approve ONLY selectable proposed subjects, Reject allowed retained history roles; invalid/duplicate/missing keys refuse before writes. Reject writes history independently of current config/authority eligibility/observations/soak; UTC is explanatory. Approve reads current authority/policy and validates COMPLETE propose_configuration(preparation, desired, locations) from sole body.choices BEFORE new approval/floor writes, including unchanged/AlreadyApplied outputs. Keys never select collision winners. Only then reviews.approve enforces exact retained subjects and direct preparation_id, revocation, actual missing-set eligibility and atomic append. Completed facts reuse IDs without observation/re-soak; new Git facts need trusted UTC/current soak/floor, Directory no Git wait. Return SAME precomputed proposal with durable/reused approval; uncertainty preserves possible facts. No Source fetch/copy, post-append fallible proposal, compensation, policy edit, Plan or Publication. No guard re-entry/close or authority surviving release.'
+      metadata {
+        design 'One ordinary preparation-backed approval route'
+        intended_module 'application.py'
+        symbol 'review'
+        signature '(request: ReviewRequest, paths: ResolvedPaths, utc_clock: Callable[[], datetime]) -> ReviewReport | LoadoutError'
+      }
+    }
+    revoke = operation 'revoke' {
+      #planned
+      description 'Directly select LifecycleLock.acquire for the EXISTING Bound FINAL identity; handle immediate/entry-yielded LoadoutError unchanged, enter its context ONCE and borrow the SAME ReadyFinal. Strictly read Review authority and append exact authored sticky TreeIdentity/reason with explanatory UTC. Ordinary interrupted lifecycle is allowed; no observation-health prerequisite. Then inspect exposure with SAME invocation/scoped runner; read/native/session-finalization failure becomes ExposureUnavailable, never undoes or misreports known durable/uncertain authority effects. The selected context alone closes/releases once on every exit and preserves original exceptions; no extra guard entry/close or evidence/authority surviving release. No desired/Source/network/soak dependency, implicit safe generation/removal or approval override.'
+      metadata {
+        design 'Independent trust authority mutation'
+        intended_module 'application.py'
+        symbol 'revoke'
+        signature '(request: RevokeRequest, paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner, utc_clock: Callable[[], datetime]) -> RevocationReport | LoadoutError'
+      }
+    }
+    repair_observations = operation 'repair_observations' {
+      #planned
+      description 'Directly select LifecycleLock.acquire for the EXISTING Bound FINAL identity, which requires NO healthy observation/Review/config/current/native state. Handle immediate/entry-yielded LoadoutError unchanged, enter its context ONCE and borrow the SAME ReadyFinal. Reread actual checked observation damage and affected facts; require BOTH authored damage_id/confirm_id equal current damage fingerprint. Construct internal ObservationRepair with locally trusted UTC, then delegate to its record owner. Healthy/changed damage refuses. Guard identity stays valid despite damaged observations; this is the explicit repair route, never bootstrap, fabricated historical age, fresh Review authority or altered surviving approval. The selected context alone closes/releases once on every exit and preserves original exceptions; no extra guard entry/close or evidence/authority surviving release.'
+      metadata {
+        design 'Explicit damaged observation repair, not normal fallback'
+        intended_module 'application.py'
+        symbol 'repair_observations'
+        signature '(request: RepairObservationsRequest, paths: ResolvedPaths, utc_clock: Callable[[], datetime]) -> RevisionObservationState | LoadoutError'
+      }
+    }
+    plan = operation 'plan' {
+      #planned
+      description 'Six authored intents directly select LifecycleLock.acquire for every existing Bound FINAL lifetime, including receipt-only Plan saves; only already-permitted explicit first setup selects bootstrap_state. Handle immediate/entry-yielded LoadoutError unchanged, enter each selected context ONCE and borrow its SAME ReadyFinal; the context alone closes/releases once on every exit, preserving original exceptions. Desired/Initialize Source work is SELECTED target inspect_skill, never inventory discovery or fabricated capture scope: acquire real GitRevisionSpec pairs unlocked once per repository/OID, reuse matching LIVE sessions across selected entries. Reacquire SAME Bound inode, freshly reload relevant policy/authority and replay exact selected Directory/root/Git evidence; CLOSE/check Git acquisition completion under this SAME guard BEFORE pure Inputs/planning/NoOp/save. Only then produce fresh readiness ONCE from exact current machine/Loadout/selected Directory payloads, PURE resolve_topology(paths,binding,readiness), and independent guarded required target/union observation. No evidence/authority survives release; never carry readiness across release/staging or treat projection equality as freshness. Initialize separately supplies installed Absent and complete prospective preimages ONCE; RestoreAbsent uses ORIGINAL recorded topology/preimages, no desired/Source/before-generation invention. Recover loads/validates exact authored active leaf; ancestors return hints, never retarget. Retained rollback/recover/remove/prune skip mutable desired/Sources/observations/soak; receipt-only cleanup skips current/native/Review/config too. Authorize before NoOp. Pass the SAME finalized matching Inputs to describe_changes(body,inputs), no I/O/second plan or copied before descriptor in saved body. Save body-only Plan under same guard; display/recorded_at never become authority. Prune dependency meaning delegates required_generations, not deletion IDs. No ordinary stage-phase work or additional guard entry/close.'
+      metadata {
+        design 'Concrete intent-specific construction, no GodContext/Services/Manager'
+        intended_module 'application.py'
+        symbol 'plan'
+        signature '(request: PlanningRequest, paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner, recorded_at: datetime) -> SavedPlanReport | NoOp | LoadoutError'
+        recovery_journal 'Recover only: under SAME existing-final guard, read requested journal and exact saved Plan/ancestors, validate compiler/binding/lineage and require actual active leaf. A checked visible child reserves its parent even before durability reconciliation; no parent progress or competing child. Derive the fixed journal parent/leaf from paths and validated attempt ID, and complete expected fingerprint from the checked regular-record token/digest. Call synchronize_exact_after; only exact synchronized/rechecked success produces JournalCheckpoint and pure RecoverInputs. Missing/unreadable/invalid/substituted evidence yields no checkpoint or Plan. Exact visible sync failure returns JournalSynchronizationUnsettled with ReobserveAttempt(id), not no-effect or a selected recovery mode.'
+      }
+    }
+    apply = operation 'apply' {
+      #planned
+      description 'Execute only the exact saved confirmed Plan through directly selected initial/reacquired existing-final acquisition contexts. Handle immediate and entry-yielded errors unchanged; each context owns one enter/release/close and supplies its SAME ReadyFinal. Application owns source/material preparation, final fresh reconstruction and the exact guarded Applier handoff; Generations owns private byte staging without acquisition or publication authority. Preserve known private/attempt/native/committed/prune effects. No fallback, reselection, implicit replan, force or extra ordinary stage phase.'
+      metadata {
+        design 'Two lock lifetimes with complete fresh reconstruction; current last owned by applier'
+        intended_module 'application.py'
+        symbol 'apply'
+        signature '(request: ApplyRequest, paths: ResolvedPaths, invocation: InvocationEnvironment, runner: ProcessRunner, utc_clock: Callable[[], datetime]) -> ExecutionResult | LoadoutError'
+        material_selection 'Derive routes from the closed saved intent/body, never persist a second per-name route map. Newly staged Desired/Initialize uses Source for EVERY target name and real selected replay; no prepared-generation path. RemoveRevoked/safe Recovery copies only exact before/input retained survivors and closes App-owned RetainedMaterial after stage on every exit. Rollback uses whole verified predecessor; allowed non-Initialize whole-generation reuse requires complete independent verification. Initialize still requires installed absence.'
+        stage_binding 'Retain only the immutable initial ReadyFinal.binding view across release for stage(descriptor,material,paths,binding). ResolvedPaths is placement, descriptor portable; neither fabricates a bound namespace. Generations compares placement and chooses its generation-role StageID. This read-only identity is NOT a guard or freshness/authorization permission; install rechecks actual SAME Bound under final guard.'
+        source_sessions 'Resolve exact Desired/Initialize origin/OID pairs initially, RELEASE and acquire each once UNLOCKED, reuse matching LIVE sessions across names. Stage borrows SourceMaterial and no process dependencies. REACQUIRE SAME Bound inode, freshly reload/replay complete selected Directory/root/Git evidence through SAME sessions; changed pair refuses without fetch/retry. Close/check ALL sessions while final guard remains held BEFORE pure Inputs/reconstruct/RevalidatedPlan/attempt/protection. Late failure is pre-attempt unclaimed-stage cleanup, not Created/installed.'
+        reconstruction 'No freshness/authorization permission survives release. For Desired/Initialize produce readiness ONCE in this reconstruction, pure-bind canonical topology and independently observe exact target/union. Initialize separately proves installed Absent and complete prospective preimages. Retained rollback/recover/remove/prune/receipt families use no mutable Source acquisition; RestoreAbsent uses ORIGINAL saved topology/preimages, no invented before generation. Receipt-only cleanup requires no current/native/Review/config. Same guard/paths continue through Applier/native effects.'
+        lifetime 'ResourceLifetimeTransfers is the sole complete shared ownership protocol. Temporary writer/traversal handles close before stage return; stage lifetime parent/root leases remain. App owns external sessions and retained leases; returned stage owns neither. Explicit ordinary cleanup only while CallerOwned before required lease closure; all aliases share one disposition, all exits close descriptors, none implicitly deletes protected/consumed bytes. Managed cleanup reacquires SAME final identity and freshly checks only required dependencies.'
+        recovery_journal 'Confirmed Recover replay repeats Application.plan recovery_journal normalization on the exact current validated leaf under THIS guard before comparing saved checkpoint/target. Synchronization does not resume the parent Program, rewrite its contents/frontier or create a child. Failure returns exact uncertainty/drift evidence and no handoff; no fabricated durable checkpoint.'
+      }
+    }
+    schema = operation 'schema' {
+      #planned
+      description 'schema(kind: schema.RecordKind) -> bytes | LoadoutError returns packaged strict JSON Schema bytes for the ONE shared schema-owned allowlist: desired2, locations2, installation_binding1, reviews1, revision_observations1, preparation1, rejection1, plan1, generation1/layout4, publication1 and attempt_journal1. No Application/CLI-owned RecordKind alias or duplicate enum. CLI wraps success as RawSchema and emits bytes directly; dispatch runs BEFORE invocation/HOME/cwd/paths/native/lock construction or reads. Parsers remain authoritative; schema/fixture parity is a future implementation gate.'
+      metadata {
+        design 'Environment-free packaged record introspection'
+        intended_module 'application.py'
+        symbol 'schema'
+        signature '(kind: schema.RecordKind) -> bytes | LoadoutError'
+      }
+    }
+  }
+
+  extend agent_loadout.cli {
+    raw_schema = type 'RawSchema' {
+      #planned #pure
+      description 'Explicit CLI transport arm kind: schema.RecordKind and data: bytes for successful application.schema. The shared schema module owns RecordKind. Render returns these exact packaged bytes directly, unwrapped in either output mode, and exit_status is 0. Not a record envelope, generic payload bag or excuse to capture environment before early schema dispatch.'
+      metadata {
+        design 'Typed raw-byte branch closes schema versus PublicResult mismatch'
+        intended_module 'cli.py'
+        symbol 'RawSchema'
+        fields 'kind: schema.RecordKind; data: bytes'
+      }
+    }
+    dispatch_result = type 'DispatchResult' {
+      #planned #pure
+      description 'Closed CLI dispatch union RawSchema | PublicResult | LoadoutError. RawSchema is unwrapped packaged bytes; PublicResult is the typed report envelope; refusal is a separate error arm rendered through the same text/output_version1 error policy. No bytes/Any/generic-payload escape hatch or schema-as-report cast.'
+      metadata {
+        design 'Finite transport result with an explicit environment-free schema arm'
+        intended_module 'cli.py'
+        symbol 'DispatchResult'
+        variants 'RawSchema | PublicResult | LoadoutError'
+      }
+    }
+    public_result = type 'PublicResult' {
+      #planned #pure
+      description 'Typed output-version1 envelope over the SAME Application reports, OrphanSnapshot, ReclaimResult, Planner NoOp and ExecutionResult. Renderer emits exactly result OR error; nested diagnostic failures preserve known facts. RawSchema is separate unwrapped data. Successful status may report unsafe current; unsafe verify is unsuccessful. Preserve exact stage/attempt/Publication identities, partial cleanup and uncertainty identically in text/JSON; no generic dict/Any result or hidden policy reinterpretation.'
+      metadata {
+        design 'Versioned public projection, not a new semantic authority'
+        intended_module 'cli.py'
+        symbol 'PublicResult'
+        fields 'output_version: Literal[1]; command: CommandName; result: StatusReport | VerificationReport | ValidationReport | HashReport | PreparationReport | ReviewReport | RevocationReport | SavedPlanReport | RevisionObservationState | OrphanSnapshot | ReclaimResult | NoOp | ExecutionResult'
+      }
+    }
+    parse = operation 'parse' {
+      #planned #pure
+      description 'Pure argparse syntax constructs the SINGLE Application-owned request vocabulary and finite read enum, including orphans and ReclaimOrphansRequest(--stage canonical IDs, --snapshot ID, --confirm SAME ID). StageID.parse checks grammar only; namespace and eligibility belong to Application. Existing Prepare/Review/Plan/Apply/repair/schema syntax remains authored data, never loaded evidence or a checkpoint. No wildcard/all/path/age/force reclamation selector. Syntax invalid exits2; well-formed unequal confirmations refuse1. No file, policy, native, clock, lock or authorization work.'
+      metadata {
+        design 'Finite exhaustive syntax boundary'
+        intended_module 'cli.py'
+        symbol 'parse'
+        signature '(argv: Sequence[str]) -> application.CommandRequest | UsageError'
+      }
+    }
+    dispatch = operation 'dispatch' {
+      #planned
+      description 'Exhaustive dispatch over Application-owned authored requests. SchemaRequest remains FIRST: exact packaged bytes wrapped RawSchema before any invocation/HOME/paths/runner/guard work. Other branches capture ONE invocation and resolve paths once, constructing only the dependencies their named operation needs. ReadCommand.orphans calls Application.orphans(paths); ReclaimOrphansRequest calls Application.reclaim_orphans(request,paths), with NO runner or clock. Other read/actions retain existing SAME captured invocation/runner/UTC injection. Application owns checked loading, direct acquisition and policy/effects; no Services/GodContext, registry or duplicated PATH logic.'
+      metadata {
+        design 'Composition root plus exhaustive use-case dispatch'
+        intended_module 'cli.py'
+        symbol 'dispatch'
+        signature '(request: application.CommandRequest) -> DispatchResult'
+      }
+    }
+    render = operation 'render' {
+      #planned #pure
+      description 'render(command: CommandName, value: DispatchResult, format: Text | Json) -> bytes. Exhaustive RawSchema(kind, data) branch returns data EXACTLY and directly, no envelope/text prose/newline or environment work; LoadoutError renders the tagged error arm, PublicResult the tagged report arm, with output_version1 JSON/text parity. Derived changes display complete selected/archived/unexposed names, approvals/roots/launch contexts/ordered arrays/handoff and Plan ID. Preserve exact attempt/current/Publication/prune/uncertainty/reload facts. Safely escape untrusted names/native stdout/stderr/diagnostic addresses; canonical raw manifest component arrays stay reversible identity. No I/O or policy.'
+      metadata {
+        design 'Text/versioned JSON parity over one closed typed result'
+        orphan_output 'Display full snapshot identity/classifications and exact authored selection; Refused reports no deletion, CleanupIncomplete preserves completed prefix and actual partial/absence observation. Gone is an observation, not a removal claim. Canonical StageIDs remain exact identity; diagnostic path/name display stays safely escaped.'
+        intended_module 'cli.py'
+        symbol 'render'
+        signature '(command: CommandName, value: DispatchResult, format: Text | Json) -> bytes'
+      }
+    }
+    exit_status = operation 'exit_status' {
+      #planned #pure
+      description 'exit_status(value: DispatchResult | UsageError) -> Literal[0, 1, 2]. RawSchema ALWAYS0. Other0=complete safe success/NoOp or observed status reporting unsafe current. Exit1 includes refusal, authorization-read failure, unsafe verify, persistence uncertainty, interrupted/precommit failure, committed pending settlement, visible/unknown durability, partial prune/cleanup failure, PreparationReport.NotCreated, Inspected with history LoadoutError, and Created with nonnull session_failure OR nonempty cleanup_failures. Keep known Created/uncertain identity/material in the result arm; NEVER replace known effects with an untouched error or mistake unavailable history for empty. Exit2=syntax/usage. Fact/effect refs survive independently of exit code; programmer exceptions propagate. Early schema constructs no invocation/HOME/native/guard dependency.'
+      metadata {
+        design 'Finite truthful process contract'
+        orphan_exit 'Complete OrphanSnapshot discovery, including empty inventory, and Reclaimed exit0. Refused selection, indeterminate evidence and CleanupIncomplete exit1; grammar errors2. No partial cleanup is reclassified as an untouched error or success, and current/native health is not consulted to choose these exits.'
+        intended_module 'cli.py'
+        symbol 'exit_status'
+        signature '(value: DispatchResult | UsageError) -> Literal[0, 1, 2]; main(argv: Sequence[str] | None = None) -> int'
+      }
+    }
+  }
+
+  extend agent_loadout.errors {
+    target_loadout_error = type 'LoadoutError (target)' {
+      #planned #pure
+      description 'Planned clean extension of current returned refusal value: code: ErrorCode, path: str, message: str, details: RefusalDetails and recovery: RecoveryHint. Defaults NoDetails/NoRecovery are explicit finite variants, not empty operational error boxes. at(code, address: Address, message, details, recovery) renders safe diagnostic path once. Expected parse/policy/source/native/I/O/staleness failures return values at their semantic owner seam; programmer exceptions raise. A post-attempt operational effect is carried by ExecutionResult with exact failure, never falsely reduced to untouched LoadoutError. Current implemented three-field node remains honest v1 evidence.'
+      metadata {
+        design 'Meaningful closed actionable refusal data, not generic context dict'
+        intended_module 'errors.py'
+        symbol 'LoadoutError'
+        fields 'code: ErrorCode; path: str; message: str; details: RefusalDetails; recovery: RecoveryHint'
+        methods 'at(code, address: Address, message: str, details: RefusalDetails, recovery: RecoveryHint) -> LoadoutError'
+      }
+    }
+    target_error_code = type 'ErrorCode (target)' {
+      #planned #pure
+      description 'Finite StrEnum groups: invalid_policy/invalid_record/unsupported_record/unsupported_runtime; binding_conflict/bootstrap_damage/not_initialized/busy_lock/unmanaged_state/missing_authority; source_mismatch/source_relocated/unsafe_tree; unapproved/revoked/soak_pending/clock_rollback/observation_damage; stale_plan/topology_conflict/native_drift/corrupt_generation/journal_mismatch/recovery_drift; io_failure/native_process_failure/durability_unconfirmed/outcome_unknown. Each code pairs with meaningful closed Details/RecoveryHint where available. No exception hierarchy or force bypass; public variants grow only deliberately.'
+      metadata {
+        design 'Target refusal vocabulary; current seven-member implementation unchanged'
+        intended_module 'errors.py'
+        symbol 'ErrorCode'
+      }
+    }
+    refusal_details = type 'RefusalDetails' {
+      #planned #pure
+      description 'Closed sum NoDetails | RecordProblem | RecordPersistence | IoFailure | BusyLock | BindingProblem | InputDrift | MissingApproval | RevokedTrees | SoakPending | ClockRollback | ObservationDamage | TopologyConflict | NativeProcessFailure | AttemptFailure | JournalSynchronizationUnsettled. Nodes below group exact correlated fields, never arbitrary maps/universal optional bags. RecordPersistence covers observation/preparation/Plan/authority writes without inventing AttemptRef; lifecycle effects use AttemptFailure/ExecutionResult. Reuse canonical identities and evidence; diagnostics do not replace authority.'
+      metadata {
+        design 'Closed data variants; no Any/dict context bags'
+        intended_module 'errors.py'
+        symbol 'RefusalDetails'
+      }
+    }
+    record_resource_details = type 'Record/resource details' {
+      #planned #pure
+      description 'Closed family: RecordProblem(record_kind: schema.RecordKind, diagnostic_address: str, problem: Missing | Malformed | Unsupported | IdMismatch, expected_version_or_id: str | None, observed_version_or_id: str | None); RecordPersistence(record_kind: schema.RecordKind, before_id: str | Absent, requested_after_id: str, requested_fact_ids: tuple[str, ...], effect: ExactBefore | VisibleExactAfter | Unknown, failure: LoadoutError); IoFailure(operation: Read | Write | Sync | Rename | Link | Lock | Close, resource: str, errno: int); BusyLock(binding_id: str, lock_identity: tuple[int, int], lock_path: str); BindingProblem(binding_id: str | NoClaim, phase: BootstrapPhase, expected_state_root: str, observed_paths: tuple[str, ...], problem: Missing | Conflict | InodeMismatch | PartialStage); InputDrift(plan_id: str, changed: tuple[Library | UsedSource | UsedDirectoryRoot | Topology | ApprovalWitness | InstalledBefore | RecoveryCheckpoint | Retention, ...]). One shared schema.RecordKind, no CLI/Application enum. Optional fields stay in meaningful variants; host paths are diagnostics, not mutation operands.'
+      metadata {
+        design 'Actionable exact record/resource/staleness detail variants'
+        intended_module 'errors.py'
+        symbol 'RecordProblem | RecordPersistence | IoFailure | BusyLock | BindingProblem | InputDrift'
+      }
+    }
+    authority_details = type 'Authority details' {
+      #planned #pure
+      description 'Closed family: MissingApproval(subjects: tuple[SkillSubject, ...], required_ids: tuple[str, ...]); RevokedTrees(trees: tuple[TreeIdentity, ...], affected_names: tuple[str, ...]); SoakPending(repository: str, revision: str, first_observed_at: datetime, checked_at: datetime, current_wait: timedelta, remaining: timedelta); ClockRollback(now: datetime, floor: datetime); ObservationDamage(damage_fingerprint: str, affected_revisions: tuple[tuple[str, str], ...]). Exact versioned tree revocation crosses names/Providers/origins; missing approval cannot fallback to a new witness. UTC samples are local trusted facts, never Git timestamps. Pending evidence uses elapsed/remaining duration and requires no representable eligible_at date, clamping or narrowed accepted wait.'
+      metadata {
+        design 'Trust/time refusal data separate from installed integrity'
+        intended_module 'errors.py'
+        symbol 'MissingApproval | RevokedTrees | SoakPending | ClockRollback | ObservationDamage'
+      }
+    }
+    execution_details = type 'Topology/execution details' {
+      #planned #pure
+      description 'Closed family: TopologyConflict(binding_ids, resources, reason: Alias | Nested | ConflictingSelector | ConflictingNativeScope | ForeignEntry | ProtectedOverlap); NativeProcessFailure(tool: Git | Omp, finite operation: str, exit_code: int | NotStarted | ExitUnavailable, safe_stdout: str, safe_stderr: str, stderr_truncated: bool, effect: NotInvoked | ReobserveRequired); AttemptFailure(attempt: AttemptRef, checkpoint: JournalCheckpoint, frontier: Frontier, effect: NotPerformed | VisibleAfterUnconfirmed | CommittedPendingSettlement | PartialPrune | CleanupPending | Unknown); JournalSynchronizationUnsettled(attempt: AttemptRef, checked_record: EntryFingerprint, outcome: VisibleChangeDurabilityUnconfirmed | OutcomeUnknown). The latter preserves validated visible-journal evidence WITHOUT a durable checkpoint; it is not an ordinary operation failure. Native NotInvoked needs positive nonexecution proof; possibly started/transport/finalization failures require actual reobservation. Preserve known effects/frontiers and exact active leaf; no invented exit code, checkpoint, parent acknowledgement or executable recovery text.'
+      metadata {
+        design 'Concrete native/owned-resource/frontier failure context'
+        intended_module 'errors.py'
+        symbol 'TopologyConflict | NativeProcessFailure | AttemptFailure | JournalSynchronizationUnsettled'
+      }
+    }
+    recovery_hint = type 'RecoveryHint' {
+      #planned #pure
+      description 'Closed sum NoRecovery | Replan(plan_id: str) | ReobserveAttempt(attempt_id: str) | PlanRecovery(checkpoint: JournalCheckpoint, mode: RestoreBefore | SettleCommitted | PublishWithoutRevoked | FinishPrune | FinishTrashCleanup | ContinueResolution) | ResumeBootstrap(binding_id: str, phase: BootstrapPhase) | FixNativeContext(home: str, agent_directory: str) | RepairObservations(damage_fingerprint: str). ReobserveAttempt selects the existing authored plan-recover read/validate/synchronize route when checkpoint/mode is not established; it grants no retry, target or execution authority. PlanRecovery requires an actually established checkpoint/mode and may identify the checked active child, never silently retarget. Damaged Bound has no recreate hint; exact stage resumes only its install. Lineage uses stable AttemptRef, staleness the mutable checkpoint.'
+      metadata {
+        design 'Actionable finite recovery context, never arbitrary script text'
+        intended_module 'errors.py'
+        symbol 'RecoveryHint'
+      }
+    }
+  }
+
+  agent_loadout.domain.target_desired_policy .contains agent_loadout.domain.provider_policy 'providers: typed existing Source policy' { #planned }
+  agent_loadout.domain.target_desired_policy .contains agent_loadout.domain.target_loadout 'one complete portable Loadout' { #planned }
+  agent_loadout.domain.target_loadout .selects agent_loadout.domain.library_entry 'available global Library names' { #planned }
+  agent_loadout.domain.machine_bindings .references agent_loadout.domain.directory_policy 'exact Directory Provider root key set' { #planned }
+  agent_loadout.domain.machine_bindings .contains agent_loadout.domain.binding_policy 'machine instance IDs, not group IDs' { #planned }
+  agent_loadout.domain.view_link_binding .variant_of agent_loadout.domain.binding_policy { #planned }
+  agent_loadout.domain.claude_home_binding .variant_of agent_loadout.domain.binding_policy { #planned }
+  agent_loadout.domain.omp_profile_binding .variant_of agent_loadout.domain.binding_policy { #planned }
+  agent_loadout.domain.shared_selection .variant_of agent_loadout.domain.view_selection { #planned }
+  agent_loadout.domain.addition_selection .variant_of agent_loadout.domain.view_selection { #planned }
+  agent_loadout.domain.effective_selection .variant_of agent_loadout.domain.view_selection { #planned }
+  agent_loadout.domain.view_link_binding .contains agent_loadout.domain.view_selection 'explicit selector' { #planned }
+  agent_loadout.domain.claude_home_binding .references agent_loadout.domain.effective_selection 'forces Effective(group)' { #planned }
+  agent_loadout.domain.omp_profile_binding .references agent_loadout.domain.shared_selection 'native HOME root' { #planned }
+  agent_loadout.domain.omp_profile_binding .references agent_loadout.domain.addition_selection 'scoped native additions' { #planned }
+  agent_loadout.domain.view_selection .references agent_loadout.domain.target_loadout 'stable semantic projection' { #planned }
+  agent_loadout.configuration.target_parse_desired .calls agent_loadout.records 'strict decode; pure record mechanics' { #planned }
+  agent_loadout.configuration.target_parse_desired .creates agent_loadout.domain.target_desired_policy { #planned }
+  agent_loadout.configuration.target_parse_locations .references agent_loadout.domain.target_desired_policy 'groups and Directory keys' { #planned }
+  agent_loadout.configuration.target_parse_locations .creates agent_loadout.domain.machine_bindings { #planned }
+  agent_loadout.configuration.target_encode_desired .references agent_loadout.domain.target_desired_policy { #planned }
+  agent_loadout.configuration.target_encode_locations .references agent_loadout.domain.machine_bindings { #planned }
+  agent_loadout.configuration.target_desired_id .calls agent_loadout.configuration.target_encode_desired 'canonical v2 document ID' { #planned }
+  agent_loadout.configuration.target_locations_id .calls agent_loadout.configuration.target_encode_locations 'canonical v2 document ID' { #planned }
+
+  agent_loadout.path_resolution.resolve_paths .references agent_loadout.path_resolution.invocation_environment 'captured environment/cwd' { #planned }
+  agent_loadout.path_resolution.resolve_paths .creates agent_loadout.path_resolution.resolved_paths { #planned }
+  agent_loadout.path_resolution.pending_binding .variant_of agent_loadout.path_resolution.installation_binding { #planned }
+  agent_loadout.path_resolution.bound_binding .variant_of agent_loadout.path_resolution.installation_binding { #planned }
+  agent_loadout.path_resolution.state_root_binding .references agent_loadout.path_resolution.bound_binding 'resolved immutable ID, not another record' { #planned }
+  agent_loadout.path_resolution.installation_binding .located_at agent_loadout.binding_path { #planned }
+  agent_loadout.path_resolution.probe_binding .reads agent_loadout.installation_binding 'BEFORE candidate authority creation' { #planned }
+  agent_loadout.path_resolution.probe_binding .calls agent_loadout.filesystem.read_regular 'strict checked anchor read' { #planned }
+  agent_loadout.path_resolution.probe_binding .creates agent_loadout.path_resolution.startup_route { #planned }
+  agent_loadout.path_resolution.bootstrap_state .calls agent_loadout.path_resolution.claim_pending_binding 'Fixed pre-lock Pending election, not guarded authority writing' { #planned #internal }
+  agent_loadout.path_resolution.claim_pending_binding .references agent_loadout.filesystem.checked_directory 'Checked fixed anchor parents, explicit storage creation only' { #planned #internal }
+  agent_loadout.path_resolution.claim_pending_binding .calls agent_loadout.filesystem.write_record 'Complete private sibling -> fixed Pending NOREPLACE' { #planned #internal }
+  agent_loadout.path_resolution.claim_pending_binding .calls agent_loadout.filesystem.read_regular 'Strict canonical winner and exact complete record token' { #planned #internal }
+  agent_loadout.path_resolution.claim_pending_binding .calls agent_loadout.filesystem.synchronize_entry 'Confirm exact winning record/parent durability before state allocation' { #planned #internal }
+  agent_loadout.filesystem.replace_record .calls agent_loadout.filesystem.write_record 'Same checked write implementation after guard/role validation' { #planned #internal }
+  agent_loadout.filesystem.synchronize_exact_after .calls agent_loadout.filesystem.synchronize_entry 'Same checked synchronization after guarded semantic validation' { #planned #internal }
+  agent_loadout.path_resolution.bootstrap_state .writes agent_loadout.installation_binding 'Pending -> staged-inode Bound before final state rename' { #planned }
+  agent_loadout.path_resolution.bootstrap_state .creates agent_loadout.path_resolution.nonce_stage 'ONE deterministic nonce-stage' { #planned #internal }
+  agent_loadout.path_resolution.bootstrap_state .calls agent_loadout.filesystem.lifecycle_lock 'same future permanent inode' { #planned }
+  agent_loadout.path_resolution.bootstrap_state .calls agent_loadout.filesystem.replace_record 'sync exact anchor transition' { #planned }
+  agent_loadout.path_resolution.bootstrap_state .writes agent_loadout.state_root 'Bound first; NOREPLACE complete state then parent sync' { #planned }
+  agent_loadout.path_resolution.bootstrap_state .creates agent_loadout.path_resolution.state_root_binding 'view of durable exact Bound' { #planned }
+  agent_loadout.path_resolution.nonce_stage .contains agent_loadout.filesystem.lock_guard 'same held inode across final rename' { #planned #internal }
+  agent_loadout.filesystem.lifecycle_lock .acquires agent_loadout.lock 'persistent nonblocking EXCLUSIVE inode' { #planned }
+  agent_loadout.filesystem.lifecycle_lock .creates agent_loadout.filesystem.lock_guard 'scope owns live fd' { #planned }
+  agent_loadout.filesystem.lock_guard .references agent_loadout.path_resolution.state_root_binding 'ReadyFinal must match exact binding' { #planned }
+  agent_loadout.path_resolution.external_tool_invocation .references agent_loadout.path_resolution.invocation_environment 'ONE anchored PATH; finite overlays only' { #planned #internal }
+  agent_loadout.filesystem.owned_stage .contains agent_loadout.filesystem.checked_directory 'owned descriptor lease; close never deletes bytes' { #planned #internal }
+  agent_loadout.filesystem.read_regular .creates agent_loadout.filesystem.record_token { #planned #internal }
+  agent_loadout.filesystem.replace_record .references agent_loadout.filesystem.lock_guard 'ready authority or exact bootstrap scope' { #planned #internal }
+  agent_loadout.filesystem.replace_record .references agent_loadout.filesystem.record_token 'mechanical CAS, not ledger requirement' { #planned #internal }
+  agent_loadout.filesystem.replace_record .creates agent_loadout.filesystem.atomic_mutation_outcome { #planned }
+  agent_loadout.filesystem.install_immutable .references agent_loadout.filesystem.owned_stage 'consumes only observed moved lease' { #planned #internal }
+  agent_loadout.filesystem.install_immutable .creates agent_loadout.filesystem.atomic_mutation_outcome { #planned }
+  agent_loadout.filesystem.replace_owned_link .creates agent_loadout.filesystem.atomic_mutation_outcome { #planned }
+  agent_loadout.filesystem.synchronize_exact_after .references agent_loadout.filesystem.lock_guard 'same live binding and observed after-state' { #planned #internal }
+  agent_loadout.filesystem.synchronize_exact_after .creates agent_loadout.filesystem.atomic_mutation_outcome 'durable observed state or explicit uncertainty' { #planned }
+  agent_loadout.filesystem.move_to_trash .references agent_loadout.generation_management.verified_generation 'finite exact operand' { #planned }
+  agent_loadout.filesystem.move_to_trash .writes agent_loadout.trash 'same-FS authoritative prune move' { #planned }
+  agent_loadout.filesystem.move_to_trash .creates agent_loadout.filesystem.atomic_mutation_outcome { #planned }
+  agent_loadout.filesystem.cleanup_owned_stage .references agent_loadout.filesystem.owned_stage 'Checked lease for explicit owner-authorized disposal' { #planned #internal }
+
+  agent_loadout.harness_integration.check_binding_readiness .references agent_loadout.domain.machine_bindings { #planned }
+  agent_loadout.harness_integration.check_binding_readiness .creates agent_loadout.harness_integration.binding_readiness 'no invented Bound identity' { #planned }
+  agent_loadout.harness_integration.check_binding_readiness .creates agent_loadout.harness_integration.parent_evidence 'prospective actual checked parent/nearest-ancestor reads' { #planned }
+  agent_loadout.harness_integration.observe_integration .creates agent_loadout.harness_integration.parent_evidence 'fresh actual device/inode/absence; never pure projection' { #planned }
+  agent_loadout.harness_integration.resolve_topology .references agent_loadout.harness_integration.binding_readiness 'Reuse canonical map from THIS reconstruction; no second effectful resolution' { #planned }
+  agent_loadout.harness_integration.resolve_topology .references agent_loadout.path_resolution.state_root_binding { #planned }
+  agent_loadout.harness_integration.resolve_topology .creates agent_loadout.harness_integration.resolved_topology { #planned }
+  agent_loadout.harness_integration.resolved_topology .contains agent_loadout.domain.binding_policy 'resolved instance map' { #planned }
+  agent_loadout.harness_integration.resolved_topology .references agent_loadout.harness_integration.owned_root_spec 'PURE geometry only; no measured inode/leaf' { #planned }
+  agent_loadout.harness_integration.resolved_topology .references agent_loadout.harness_integration.omp_profile_target 'derived native scope' { #planned }
+  agent_loadout.harness_integration.owned_root_spec .selects agent_loadout.domain.view_selection 'pure stable current/views selector' { #planned }
+  agent_loadout.harness_integration.resolved_owned_root .contains agent_loadout.harness_integration.owned_root_spec 'one measured association to pure policy geometry' { #planned }
+  agent_loadout.harness_integration.resolved_owned_root .contains agent_loadout.harness_integration.parent_evidence 'actual existing-parent/nearest-ancestor observation' { #planned }
+  agent_loadout.harness_integration.binding_readiness .contains agent_loadout.harness_integration.resolved_owned_root 'prospective checked observation, never topology identity' { #planned }
+  agent_loadout.harness_integration.binding_readiness .contains agent_loadout.domain.binding_policy 'Canonical map is returned once; IDs derive from its keys' { #planned }
+  agent_loadout.harness_integration.check_binding_readiness .calls agent_loadout.harness_integration.project_bindings 'Canonicalize contexts, then common pure lowering' { #planned }
+  agent_loadout.harness_integration.resolved_topology .calls agent_loadout.harness_integration.project_bindings 'project_resources delegates SAME map-to-resource implementation' { #planned }
+  agent_loadout.harness_integration.resolve_topology .calls agent_loadout.harness_integration.project_bindings 'Pure full projection correlation only; not physical freshness' { #planned }
+  agent_loadout.harness_integration.integration_observation .contains agent_loadout.harness_integration.resolved_owned_root 'one parent+leaf association; no duplicate parent map' { #planned }
+  agent_loadout.harness_integration.root_transition .references agent_loadout.harness_integration.owned_root_spec 'geometry plus exact before/after fingerprints from checked attempt facts' { #planned #internal }
+  agent_loadout.domain.shared_selection .resolves_to agent_loadout.generations.shared_view { #planned }
+  agent_loadout.domain.addition_selection .resolves_to agent_loadout.generations.addition_views { #planned }
+  agent_loadout.domain.effective_selection .resolves_to agent_loadout.generations.effective_views { #planned }
+  agent_loadout.harness_integration.observe_integration .references agent_loadout.filesystem.lock_guard 'ReadyFinal coherent observation' { #planned }
+  agent_loadout.harness_integration.observe_integration .references agent_loadout.harness_integration.resolved_topology 'pure project_resources then effectful finite union observation' { #planned }
+  agent_loadout.harness_integration.observe_integration .references agent_loadout.path_resolution.invocation_environment 'SAME captured invocation and explicit ProcessRunner' { #planned }
+  agent_loadout.harness_integration.observe_integration .creates agent_loadout.harness_integration.resolved_owned_root 'attach ACTUAL ParentEvidence/leaf state after alias checks' { #planned }
+  agent_loadout.harness_integration.observe_integration .calls agent_loadout.harness_integration.omp_config 'target + SAME invocation/runner; exact semantic get' { #planned }
+  agent_loadout.harness_integration.observe_integration .reads agent_loadout.discovery_roots { #planned }
+  agent_loadout.harness_integration.observe_integration .creates agent_loadout.harness_integration.integration_observation { #planned }
+  agent_loadout.harness_integration.omp_config .references agent_loadout.harness_integration.omp_profile_target 'exact HOME/profile context' { #planned #internal }
+  agent_loadout.harness_integration.omp_config .references agent_loadout.path_resolution.external_tool_invocation 'Construct finite native get/set/reset with shared prepared PATH' { #planned #internal }
+  agent_loadout.harness_integration.omp_config .reads agent_loadout.omp_settings 'semantic ordered arrays ONLY' { #planned }
+  agent_loadout.harness_integration.omp_config .writes agent_loadout.omp_settings 'CAS; final retirement DETACH[]' { #planned }
+  agent_loadout.harness_integration.omp_config .creates agent_loadout.harness_integration.omp_setting_outcome { #planned }
+  agent_loadout.harness_integration.change_owned_root .references agent_loadout.harness_integration.root_transition { #planned #internal }
+  agent_loadout.harness_integration.change_owned_root .calls agent_loadout.filesystem.replace_owned_link 'exact constrained before/after' { #planned }
+  agent_loadout.harness_integration.change_owned_root .writes agent_loadout.discovery_roots 'owned links only' { #planned }
+  agent_loadout.harness_integration.quiescent_handoff_requirement .references agent_loadout.harness_integration.integration_observation 'exact old/new union fingerprints' { #planned }
+  agent_loadout.harness_integration.handoff_acknowledgement .references agent_loadout.harness_integration.quiescent_handoff_requirement 'same Plan and union identity' { #planned }
+
+  agent_loadout.application.command_request .references agent_loadout.application.read_command 'finite enum, not fieldless command classes' { #planned }
+  agent_loadout.application.command_request .references agent_loadout.application.prepare_request { #planned }
+  agent_loadout.application.command_request .references agent_loadout.application.inspect_preparation_request { #planned }
+  agent_loadout.application.command_request .references agent_loadout.application.review_request { #planned }
+  agent_loadout.application.command_request .references agent_loadout.application.revoke_request { #planned }
+  agent_loadout.application.command_request .references agent_loadout.application.repair_observations_request { #planned }
+  agent_loadout.application.command_request .references agent_loadout.application.planning_request { #planned }
+  agent_loadout.application.command_request .references agent_loadout.application.apply_request { #planned }
+  agent_loadout.application.command_request .references agent_loadout.application.reclaim_orphans_request 'Exact selected StageIDs and snapshot/confirmation IDs, not a seventh Plan' { #planned }
+  agent_loadout.application.reclaim_orphans .references agent_loadout.application.reclaim_orphans_request 'Authored selection; current eligibility comes from the scoped observation' { #planned }
+  agent_loadout.application.reclaim_orphans_request .references agent_loadout.filesystem.stage_id 'Pure canonical grammar, no namespace or deletion permission' { #planned }
+  agent_loadout.application.command_request .references agent_loadout.application.schema_request { #planned }
+  agent_loadout.application.prepare_request .references agent_loadout.updates.preparation_choices 'ONE existing authored name/path/inventory-key vocabulary' { #planned }
+  agent_loadout.application.revoke_request .references agent_loadout.domain.tree_identity 'operator-authored exact versioned tree' { #planned }
+  agent_loadout.application.schema_request .references agent_loadout.schema.record_kind 'single shared enum owner' { #planned }
+
+  agent_loadout.application.load_configuration .reads agent_loadout.desired { #planned }
+  agent_loadout.application.load_configuration .reads agent_loadout.locations { #planned }
+  agent_loadout.application.load_configuration .calls agent_loadout.filesystem.read_regular { #planned }
+  agent_loadout.application.load_configuration .calls agent_loadout.configuration.target_parse_desired { #planned }
+  agent_loadout.application.load_configuration .calls agent_loadout.configuration.target_parse_locations { #planned }
+  agent_loadout.application.load_configuration .creates agent_loadout.application.loaded_configuration { #planned #internal }
+  agent_loadout.application.not_bound_report .variant_of agent_loadout.application.status_report 'genuine pre-authority absence' { #planned }
+  agent_loadout.application.bootstrap_report .variant_of agent_loadout.application.status_report 'Pending or Bound-not-ready, never fake managed' { #planned }
+  agent_loadout.application.status .calls agent_loadout.path_resolution.probe_binding { #planned }
+  agent_loadout.application.status .calls agent_loadout.filesystem.lifecycle_lock 'Direct existing Bound FINAL acquisition; enter ONCE, return refusals unchanged' { #planned }
+  agent_loadout.application.status .calls agent_loadout.inspector.inspect 'guard, paths, validated_attempts, SAME invocation/runner' { #planned }
+  agent_loadout.application.status .creates agent_loadout.application.status_report { #planned }
+  agent_loadout.application.verify .calls agent_loadout.filesystem.lifecycle_lock 'Direct existing Bound FINAL acquisition; SAME borrowed ReadyFinal, context owns close' { #planned }
+  agent_loadout.application.verify .calls agent_loadout.inspector.verify_publication 'guard, SAME paths, ref: immutable wrapper/target only, no old Plan/journal/native dependency' { #planned }
+  agent_loadout.application.verify .calls agent_loadout.inspector.inspect 'live installed topology with SAME invocation/runner' { #planned }
+  agent_loadout.application.verify .creates agent_loadout.application.verification_report { #planned }
+  agent_loadout.application.validate .calls agent_loadout.application.load_configuration { #planned }
+  agent_loadout.application.validate .calls agent_loadout.filesystem.lifecycle_lock 'Bound only: direct existing FINAL acquisition; fresh required replay after SAME-inode reacquisition' { #planned }
+  agent_loadout.application.validate .calls agent_loadout.harness_integration.check_binding_readiness { #planned }
+  agent_loadout.application.validate .calls agent_loadout.source_acquisition.acquire_git 'Real GitRevisionSpec pairs UNLOCKED once per origin/OID, not inventory scope' { #planned }
+  agent_loadout.application.validate .calls agent_loadout.source_acquisition.target_inspect_skill 'SELECTED payload acceptance; no discovery or unselected-sibling safety expansion' { #planned }
+  agent_loadout.application.validate .creates agent_loadout.application.validation_report { #planned }
+  agent_loadout.application.hashes .calls agent_loadout.application.load_configuration 'complete Library expectations, including archived/unexposed' { #planned }
+  agent_loadout.application.hashes .calls agent_loadout.filesystem.lifecycle_lock 'Bound only: direct existing FINAL acquisition; fresh same-reader scope revalidation' { #planned }
+  agent_loadout.application.hashes .calls agent_loadout.source_acquisition.bind_inventory 'Real bounded CaptureSpec query; no source-kind mechanics in diagnostics' { #planned }
+  agent_loadout.application.hashes .calls agent_loadout.source_acquisition.acquire_git 'GitDefinition.revision; shared operation-local origin/OID acquisition' { #planned }
+  agent_loadout.application.hashes .calls agent_loadout.source_acquisition.bound_inventory_source 'inspect_inventory/revalidate_inventory; complete inventory coverage' { #planned }
+  agent_loadout.application.hashes .creates agent_loadout.application.hash_report { #planned }
+  agent_loadout.application.hash_report .contains agent_loadout.source_acquisition.source_inventory 'zero or more REAL scopes; empty Library -> empty tuple' { #planned }
+  agent_loadout.application.hash_report .contains agent_loadout.application.selection_hash_comparison 'one per complete selected Library entry' { #planned }
+  agent_loadout.application.selection_hash_comparison .contains agent_loadout.application.inventory_item_ref 'exact scope index + selectable item key' { #planned }
+  agent_loadout.application.selection_hash_comparison .references agent_loadout.domain.skill_subject 'genuine configured expected subject' { #planned }
+  agent_loadout.application.inventory_item_ref .references agent_loadout.source_acquisition.inventory_skill 'read-only key resolves one actual inventory item, not material' { #planned }
+  agent_loadout.application.prepare .references agent_loadout.application.prepare_request 'authored IDs/kind/OID/paths/choices ONLY' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.application.load_configuration 'checked configured Provider/root/origin/ordered bounds' { #planned }
+  agent_loadout.application.prepare .creates agent_loadout.source_acquisition.directory_capture_spec 'Directory branch after checked policy/root resolution' { #planned }
+  agent_loadout.application.prepare .creates agent_loadout.source_acquisition.git_capture_spec 'Git branch after checked origin/OID/bounds resolution' { #planned }
+  agent_loadout.application.prepare .creates agent_loadout.updates.preparation_request 'INTERNAL matching CaptureSpec plus existing choices' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.filesystem.lifecycle_lock 'Direct existing Bound FINAL initial/reacquired acquisitions; borrow SAME ReadyFinal, context owns close' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.inspector.inspect 'Installed Managed/known Absent ONLY; SAME invocation/runner, no policy/Source/observation-health work' { #planned }
+  agent_loadout.application.prepare .creates agent_loadout.updates.preparation_baseline 'Application derives installed Library index/affected before scope from verified Managed or installed-only Absent' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.generation_management.open_retained_material 'Application owns exact affected before lease; lend to unlocked build, close after build on every exit; empty scope needs none' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.updates.read_observations 'Git branch ONLY: separate guarded observation-health check, NOT Inspector responsibility' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.source_acquisition.acquire_git 'GitDefinition.revision only, unlocked, lexical lifetime remains Application-owned' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.source_acquisition.bind_inventory 'ONE inert factory; closed definition selects genuine acquisition obligations' { #planned }
+  agent_loadout.application.prepare .references agent_loadout.source_acquisition.bound_inventory_source 'SAME reader shared by build and guarded installation' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.path_resolution.bootstrap_state 'explicit first durable setup only' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.updates.record_first_observation 'GUARDED durable state; select exact origin/OID observation BEFORE build' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.updates.build_preparation 'UNLOCKED: real borrowed RetainedMaterial | None plus bound reader and Git-only durable observation; never locator-only access' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.updates.install_preparation 'same-inode reacquire + exact revalidation' { #planned }
+  agent_loadout.application.prepare .calls agent_loadout.filesystem.cleanup_owned_stage 'Explicit object-stage disposal AFTER process exit; exact unused same-ID duplicate/proven-private leftovers before base lease closure; preserve primary effect and ordered cleanup failures' { #planned #internal }
+  agent_loadout.application.prepare .creates agent_loadout.application.preparation_report { #planned }
+  agent_loadout.application.inspect_preparation .references agent_loadout.application.inspect_preparation_request 'authored exact preparation ID' { #planned }
+  agent_loadout.application.inspect_preparation .calls agent_loadout.filesystem.lifecycle_lock 'Direct existing Bound FINAL identity; immutable material does not require healthy mutable history' { #planned }
+  agent_loadout.application.inspect_preparation .calls agent_loadout.updates.read_preparation 'retained material only' { #planned }
+  agent_loadout.application.inspect_preparation .calls agent_loadout.updates.read_rejections 'Optional history consumer within LIVE verified-preparation scope; history refusal does not invalidate immutable material' { #planned #internal }
+  agent_loadout.application.inspect_preparation .creates agent_loadout.application.preparation_report { #planned }
+  agent_loadout.application.review .references agent_loadout.application.review_request 'authored preparation/confirmation IDs and action/item keys' { #planned }
+  agent_loadout.application.review .calls agent_loadout.filesystem.lifecycle_lock 'Direct existing Bound FINAL context for Approve/floor and Reject history; enter ONCE, refusals unchanged' { #planned }
+  agent_loadout.application.review .calls agent_loadout.updates.read_preparation 'checked exact body/material; resolve item keys into action-eligible subjects' { #planned }
+  agent_loadout.application.review .calls agent_loadout.application.load_configuration 'Approve ONLY: current policy before proposal; Reject independent' { #planned }
+  agent_loadout.application.review .calls agent_loadout.updates.propose_configuration 'validate COMPLETE proposal/AlreadyApplied/no choices BEFORE new approval/floor writes' { #planned }
+  agent_loadout.application.review .calls agent_loadout.reviews.approve 'AFTER proposal; exact resolved subjects + direct preparation_id; Reviews enforces missing-fact eligibility' { #planned }
+  agent_loadout.application.review .calls agent_loadout.updates.record_rejection 'Reject ONLY immutable history; no config/observation/clock-eligibility gate' { #planned }
+  agent_loadout.application.review .creates agent_loadout.application.review_report { #planned }
+  agent_loadout.application.review_report .references agent_loadout.reviews.authority_write_result 'exact durable/reused/uncertain fact result' { #planned }
+  agent_loadout.application.review_report .references agent_loadout.updates.configuration_proposal 'same PRECOMPUTED proposal after durable/reused grant; no post-append computation' { #planned }
+  agent_loadout.application.revoke .references agent_loadout.application.revoke_request 'authored exact tree + reason' { #planned }
+  agent_loadout.application.revoke .calls agent_loadout.filesystem.lifecycle_lock 'Direct existing Bound FINAL identity before authority append; no observation-health gate' { #planned }
+  agent_loadout.application.revoke .calls agent_loadout.inspector.inspect 'SAME invocation/runner for exposure; failure cannot undo authority effect' { #planned }
+  agent_loadout.application.revoke .calls agent_loadout.reviews.revoke 'sticky exact tree fact' { #planned }
+  agent_loadout.application.revoke .creates agent_loadout.application.revocation_report { #planned }
+  agent_loadout.application.revocation_report .references agent_loadout.reviews.authority_write_result 'sticky fact effect survives report/read failure' { #planned }
+  agent_loadout.application.repair_observations .references agent_loadout.application.repair_observations_request 'authored damage/confirmation IDs, no checked damage/time' { #planned }
+  agent_loadout.application.repair_observations .calls agent_loadout.filesystem.lifecycle_lock 'Direct existing Bound FINAL identity remains usable despite observation damage' { #planned }
+  agent_loadout.application.repair_observations .calls agent_loadout.updates.read_observations 'reread ACTUAL checked damage under ReadyFinal' { #planned }
+  agent_loadout.application.repair_observations .creates agent_loadout.updates.observation_repair 'ONLY after both IDs match checked damage; locally trusted UTC' { #planned }
+  agent_loadout.application.repair_observations .calls agent_loadout.updates.repair_observations 'INTERNAL checked damage/confirmation/now; honest fresh floor' { #planned }
+  agent_loadout.application.status .calls agent_loadout.reviews.check_requirements 'separate current authorization/read refusal' { #planned }
+  agent_loadout.application.verify .calls agent_loadout.reviews.check_requirements 'current exact witnesses; no soak' { #planned }
+  agent_loadout.application.plan .references agent_loadout.application.planning_request 'six finite user intents, not planner Inputs' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.filesystem.lifecycle_lock 'Direct existing Bound FINAL scopes for all six intents/Plan saves, including receipt-only cleanup' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.path_resolution.bootstrap_state 'Explicit permitted first setup ONLY; SAME ReadyFinal before ordinary Plan work' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.inspector.inspect 'runtime initial/reacquired guards with SAME invocation/runner; receipt-only cleanup skips' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.harness_integration.observe_integration 'SAME paths/invocation/runner: Initialize target preimages, runtime unions or ORIGINAL RestoreAbsent target' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.harness_integration.resolve_topology 'PURE bind of THIS reconstruction readiness and SAME paths/binding; no second readiness pass' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.harness_integration.check_binding_readiness 'Desired AND Initialize once per same-guard reconstruction; diagnostic readiness never reused' { #planned }
+  agent_loadout.application.plan .creates agent_loadout.planner.initialize_inputs 'Installed Absent + exact target_topology + prospective_integration + readiness as separate correlated inputs' { #planned }
+  agent_loadout.application.plan .references agent_loadout.planner.initialize_body 'Prospective target preimages ONCE in before.prospective_integration; RestoreAbsent uses ORIGINAL target' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.inspector.read_journal 'Recover exact AUTHORED source_attempt_id; native-free read' { #planned }
+  agent_loadout.application.plan .reads agent_loadout.plans 'Recover loads EXACT Plan ID named by checked parsed requested journal' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.applier.validate_journal 'parsed journal + exact saved Plan + ancestors + binding; App checks active leaf separately' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.filesystem.synchronize_exact_after 'Recover: normalize exact Applier-validated fixed-address journal BEFORE checkpoint/inputs, never invent durability' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.filesystem.synchronize_exact_after 'Recover: repeat same exact-journal normalization before saved checkpoint reconstruction' { #planned }
+  agent_loadout.application.plan .creates agent_loadout.planner.recover_inputs 'ACTUAL active-leaf checkpoint + derived target/current exclusions, not CLI evidence' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.source_acquisition.acquire_git 'Desired/Initialize real selected origin/OID requests once per pair, UNLOCKED' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.source_acquisition.target_inspect_skill 'Guarded SELECTED replay through live matching sessions, then close/check before planning/save' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.planner.plan 'six typed pure input variants' { #planned }
+  agent_loadout.application.plan .calls agent_loadout.planner.describe_changes 'Body plus SAME finalized matching Inputs; complete pure before/after without reload' { #planned }
+  agent_loadout.application.plan .writes agent_loadout.plans 'canonical immutable schema1 record under guard' { #planned }
+  agent_loadout.application.plan .creates agent_loadout.application.saved_plan_report { #planned }
+  agent_loadout.application.saved_plan_report .contains agent_loadout.planner.plan_record { #planned }
+  agent_loadout.application.saved_plan_report .references agent_loadout.harness_integration.quiescent_handoff_requirement { #planned }
+  agent_loadout.application.apply .references agent_loadout.application.apply_request { #planned }
+  agent_loadout.application.apply .calls agent_loadout.filesystem.lifecycle_lock 'Direct existing Bound FINAL initial/reacquired/managed-cleanup scopes; SAME inode and fresh required inputs' { #planned }
+  agent_loadout.application.apply .reads agent_loadout.plans 'checked hash/body of EXACT confirmed saved ID before acknowledgement' { #planned }
+  agent_loadout.application.apply .creates agent_loadout.harness_integration.handoff_acknowledgement 'from checked saved Plan fingerprint ONLY after same-ID + quiescent=true' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.inspector.inspect 'runtime initial/reacquired guard + SAME invocation/runner' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.harness_integration.observe_integration 'SAME paths/invocation/runner: fresh union + Initialize preimages OR ORIGINAL RestoreAbsent target' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.harness_integration.resolve_topology 'PURE bind of fresh same-guard readiness/map; NEVER retained-Recovery config lookup' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.harness_integration.check_binding_readiness 'Desired AND Initialize fresh ONCE each relevant reconstruction; no reuse across unlocked stage' { #planned }
+  agent_loadout.application.apply .references agent_loadout.planner.initialize_body 'Compare complete before.installation AND before.prospective_integration; RestoreAbsent keeps ORIGINAL target/preimages' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.generation_management.stage 'UNLOCKED descriptor/material/paths + readonly initial Bound view; no acquisition or live guard passed' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.source_acquisition.acquire_git 'Desired/Initialize pairs ONCE before staging; LIVE through final guarded replay, then close/check before attempt' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.source_acquisition.bind_source_material 'Source-owned typed binding of real provenance plus borrowed matching Git session' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.source_acquisition.target_inspect_skill 'Final SELECTED Directory/Git replay; no inventory and no post-stage reacquisition' { #planned }
+  agent_loadout.application.orphans .calls agent_loadout.filesystem.lifecycle_lock 'Existing-final identity context only; no implicit bootstrap or current health' { #planned }
+  agent_loadout.application.orphans .reads agent_loadout.plans 'Supported saved topology operands and exact referenced Plans, no current config' { #planned }
+  agent_loadout.application.orphans .calls agent_loadout.inspector.read_journal 'Complete checked claim scan, not name filtering or checksum-only authority' { #planned }
+  agent_loadout.application.orphans .calls agent_loadout.applier.validate_journal 'Strict compiler/lineage proof before reference classification' { #planned }
+  agent_loadout.application.orphans .calls agent_loadout.inspector.open_orphan_snapshot 'Scoped owner of positive directory leases and complete snapshot' { #planned }
+  agent_loadout.application.orphans .creates agent_loadout.inspector.orphan_snapshot 'Immutable report only; every owned descriptor closes before return' { #planned }
+  agent_loadout.application.reclaim_orphans .calls agent_loadout.filesystem.lifecycle_lock 'Fresh existing-final context and same complete claim scan' { #planned }
+  agent_loadout.application.reclaim_orphans .calls agent_loadout.inspector.open_orphan_snapshot 'Retain Inspector leases across complete confirmation and disposal' { #planned }
+  agent_loadout.application.reclaim_orphans .calls agent_loadout.inspector.read_journal 'Same complete checked claim scan before confirmation, no scan gap' { #planned }
+  agent_loadout.application.reclaim_orphans .calls agent_loadout.applier.validate_journal 'Exact saved Plans/ancestors/compiler/lineage, not raw references' { #planned }
+  agent_loadout.application.reclaim_orphans .calls agent_loadout.applier.reclaim_orphans 'Same guard, exact fresh snapshot and uniquely selected borrowed leases' { #planned }
+  agent_loadout.filesystem.cleanup_owned_stage .calls agent_loadout.filesystem.dispose_tree 'Ordinary positive caller permission; same confined removal implementation' { #planned #internal }
+  agent_loadout.filesystem.owned_stage .references agent_loadout.filesystem.stage_id 'Closed reclaimable outer namespace; disposable/nested facades need no fake ID' { #planned #internal }
+  agent_loadout.application.apply .calls agent_loadout.planner.reconstruct 'fresh exact body; no approval reselection' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.reviews.check_requirements 'saved IDs + current sticky revocations' { #planned }
+  agent_loadout.application.apply .creates agent_loadout.applier.revalidated_plan 'exact guarded handoff with SAME paths and validated observed/lineage evidence' { #planned }
+  agent_loadout.application.apply .calls agent_loadout.applier.apply 'guard, exact, material, SAME invocation, SAME runner, utc_clock' { #planned }
+  agent_loadout.application.schema .references agent_loadout.schema.record_kind 'packaged allowlist; NO HOME' { #planned }
+
+  agent_loadout.cli.parse .creates agent_loadout.application.command_request 'imports SINGLE Application-owned authored request union' { #planned }
+  agent_loadout.cli.parse .references agent_loadout.application.read_command 'same application enum; no duplicate CLI source of truth' { #planned }
+  agent_loadout.cli.dispatch .references agent_loadout.application.command_request 'exhaustive typed syntax match; no Application import of CLI' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.path_resolution.resolve_paths 'non-schema branches only' { #planned }
+  agent_loadout.cli.dispatch .references agent_loadout.path_resolution.invocation_environment 'capture ONCE on NON-schema branches only' { #planned }
+  agent_loadout.cli.dispatch .references agent_loadout.path_resolution.process_runner 'Bind ONE concrete scoped driver at composition; no globals or duplicate PATH' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.status 'ReadCommand.status; paths + SAME invocation/runner' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.validate 'ReadCommand.validate; paths + SAME invocation/runner' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.hashes 'ReadCommand.hashes; paths + SAME invocation/runner' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.verify 'ReadCommand.verify; paths + SAME invocation/runner' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.prepare 'authored PrepareRequest + paths/SAME invocation/runner/UTC callable' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.inspect_preparation 'authored InspectPreparationRequest + paths' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.review 'authored ReviewRequest + paths/UTC callable; no resolved subjects' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.revoke 'authored RevokeRequest + paths/SAME invocation/runner/UTC callable' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.repair_observations 'authored RepairObservationsRequest + paths/UTC callable' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.plan 'authored PlanningRequest + paths/SAME invocation/runner/explanatory time' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.apply 'authored ApplyRequest + paths/SAME invocation/runner/UTC callable' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.schema 'schema BEFORE environment capture' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.orphans 'Read enum branch: paths only, no runner or clock' { #planned }
+  agent_loadout.cli.dispatch .calls agent_loadout.application.reclaim_orphans 'Authored exact snapshot/selection confirmation, paths only' { #planned }
+  agent_loadout.cli.dispatch .creates agent_loadout.cli.raw_schema 'successful bytes wrapped/returned BEFORE environment/native/lock' { #planned }
+  agent_loadout.cli.dispatch .creates agent_loadout.cli.public_result 'NON-schema typed application/NoOp/execution report envelope only' { #planned }
+  agent_loadout.cli.dispatch .creates agent_loadout.cli.dispatch_result 'RawSchema | PublicResult | LoadoutError' { #planned }
+  agent_loadout.cli.raw_schema .references agent_loadout.schema.record_kind 'single shared enum, not CLI/Application alias' { #planned }
+  agent_loadout.cli.raw_schema .variant_of agent_loadout.cli.dispatch_result 'raw byte transport arm' { #planned }
+  agent_loadout.cli.public_result .variant_of agent_loadout.cli.dispatch_result 'typed report envelope arm' { #planned }
+  agent_loadout.errors.target_loadout_error .variant_of agent_loadout.cli.dispatch_result 'separate refusal arm' { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.application.status_report { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.application.verification_report { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.application.validation_report { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.application.hash_report { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.application.preparation_report { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.application.review_report { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.application.revocation_report { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.updates.revision_observation_state 'explicit repair result' { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.application.saved_plan_report { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.applier.execution_result { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.inspector.orphan_snapshot 'Read-only stage classifications, never deletion authority' { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.applier.reclaim_result 'Exact removed prefix or truthful partial cleanup' { #planned }
+  agent_loadout.cli.public_result .references agent_loadout.planner.no_op { #planned }
+  agent_loadout.cli.render .references agent_loadout.cli.dispatch_result 'exhaustive raw/report/error rendering' { #planned }
+  agent_loadout.cli.render .references agent_loadout.cli.raw_schema 'return data EXACTLY, unwrapped in every output mode' { #planned }
+  agent_loadout.cli.render .references agent_loadout.fields.address 'safe diagnostic rendering, not raw identity' { #planned }
+  agent_loadout.cli.exit_status .references agent_loadout.cli.dispatch_result 'RawSchema0; complete0/refusal-or-unsettled1; usage2 separate' { #planned }
+  agent_loadout.cli.exit_status .references agent_loadout.applier.reclaim_result 'Reclaimed0; Refused/Incomplete1 without current health or loss of partial effects' { #planned }
+  agent_loadout.cli.exit_status .references agent_loadout.inspector.orphan_snapshot 'Complete stable discovery including empty0; indeterminate is a separate refusal1' { #planned }
+
+  agent_loadout.errors.target_loadout_error .contains agent_loadout.errors.target_error_code { #planned }
+  agent_loadout.errors.target_loadout_error .contains agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.target_loadout_error .contains agent_loadout.errors.recovery_hint { #planned }
+  agent_loadout.errors.target_loadout_error .calls agent_loadout.fields.address 'diagnostic path only' { #planned }
+  agent_loadout.errors.record_resource_details .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.record_resource_details .references agent_loadout.schema.record_kind 'one shared record-kind vocabulary' { #planned }
+  agent_loadout.errors.authority_details .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.execution_details .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.authority_details .references agent_loadout.domain.tree_identity 'versioned exact revoked content' { #planned }
+  agent_loadout.errors.execution_details .references agent_loadout.applier.attempt_ref 'stable identity, not mutable checksum' { #planned }
+  agent_loadout.errors.execution_details .references agent_loadout.applier.journal_checkpoint 'exact active frontier staleness' { #planned }
+  agent_loadout.errors.recovery_hint .references agent_loadout.applier.journal_checkpoint 'PlanRecovery exact checkpoint' { #planned }
+  agent_loadout.application.saved_plan_report .contains agent_loadout.planner.change_report 'ephemeral intent-correlated display only' { #planned }
+  agent_loadout.path_resolution.process_runner .references agent_loadout.path_resolution.external_tool_invocation 'One finite prepared command value' { #planned #internal }
+  agent_loadout.path_resolution.process_runner .creates agent_loadout.path_resolution.scoped_process 'Driver owns child/pipes; caller borrows protocol I/O' { #planned #internal }
+  agent_loadout.path_resolution.scoped_process .references agent_loadout.path_resolution.process_exit 'Post-scope terminal facts only, not a stdout buffer' { #planned #internal }
+  agent_loadout.path_resolution.process_runner .references agent_loadout.errors.execution_details 'Started uncertainty is never proof of no effect' { #planned #internal }
+  agent_loadout.harness_integration.omp_config .references agent_loadout.path_resolution.process_runner 'SAME scope for native get/set/reset; local JSON collector only' { #planned #internal }
+  agent_loadout.harness_integration.omp_config .references agent_loadout.path_resolution.scoped_process 'Finalize before outcome/readback classification' { #planned #internal }
+}

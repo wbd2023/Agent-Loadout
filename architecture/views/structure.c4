@@ -1,32 +1,95 @@
 views {
   view application_dependencies of agent_loadout {
-    title 'Application dependencies'
-    description 'Module ownership and dependency direction for future implementation review.'
-    include agent_loadout.cli
-    include agent_loadout.application
-    include agent_loadout.domain
-    include agent_loadout.fields
-    include agent_loadout.schema
-    include agent_loadout.errors
-    include agent_loadout.records
-    include agent_loadout.configuration
-    include agent_loadout.path_resolution
-    include agent_loadout.updates
-    include agent_loadout.reviews
-    include agent_loadout.source_acquisition
-    include agent_loadout.filesystem
-    include agent_loadout.skill_metadata
-    include agent_loadout.integrity
-    include agent_loadout.inspector
-    include agent_loadout.planner
-    include agent_loadout.generation_management
-    include agent_loadout.harness_integration
-    include agent_loadout.applier
+    title 'Program modules and implementation status'
+    description 'The complete target program with honest implementation status: green implemented, amber partial, muted planned. Navigate every module into its typed contracts, effects, lifetimes and refusal cases. Target configuration2 and lifecycle replace the current schema1 baseline only in the later code cutover; model validation is not runtime or OS proof.'
+    global style implementation_status
+    include
+      agent_loadout.cli with {
+        navigateTo program_cli_contracts
+      }
+    include
+      agent_loadout.application with {
+        navigateTo program_control_contracts
+      }
+    include
+      agent_loadout.domain with {
+        navigateTo program_target_policy
+      }
+    include
+      agent_loadout.fields with {
+        navigateTo program_configuration_construction
+      }
+    include
+      agent_loadout.schema with {
+        navigateTo program_record_contracts
+      }
+    include
+      agent_loadout.errors with {
+        navigateTo program_refusal_contracts
+      }
+    include
+      agent_loadout.records with {
+        navigateTo program_record_contracts
+      }
+    include
+      agent_loadout.configuration with {
+        navigateTo program_target_policy
+      }
+    include
+      agent_loadout.path_resolution with {
+        navigateTo program_bootstrap_binding
+      }
+    include
+      agent_loadout.updates with {
+        navigateTo preparation_inventory_and_provenance
+      }
+    include
+      agent_loadout.reviews with {
+        navigateTo review_authorization_contracts
+      }
+    include
+      agent_loadout.source_acquisition with {
+        navigateTo source_materialization_contracts
+      }
+    include
+      agent_loadout.filesystem with {
+        navigateTo program_mutation_contracts
+      }
+    include
+      agent_loadout.skill_metadata with {
+        navigateTo program_inspection_contracts
+      }
+    include
+      agent_loadout.integrity with {
+        navigateTo program_inspection_contracts
+      }
+    include
+      agent_loadout.inspector with {
+        navigateTo program_installed_observation
+      }
+    include
+      agent_loadout.planner with {
+        navigateTo program_planning_contracts
+      }
+    include
+      agent_loadout.generation_management with {
+        navigateTo program_generation_lifetime
+      }
+    include
+      agent_loadout.harness_integration with {
+        navigateTo program_harness_bindings
+      }
+    include
+      agent_loadout.applier with {
+        navigateTo program_attempt_protocol
+      }
+    global predicate coarse_projection
   }
 
   view state_authority_and_retention of agent_loadout {
-    title 'State authority and retention'
-    description 'Human policy, machine bindings, current authority, mutable workflow state, immutable history, and disposable output.'
+    title 'Planned state authority and retention'
+    description 'Target authority and retention design, not implemented persistence: human policy, machine bindings, current authority, workflow state, history and generated output.'
+    global style implementation_status
     include operator
     include agent_loadout.application
     include agent_loadout.configuration
@@ -42,7 +105,6 @@ views {
     include agent_loadout.review_authority
     include agent_loadout.observations
     include agent_loadout.preparations
-    include agent_loadout.baseline_receipt
     include agent_loadout.plans
     include agent_loadout.journals
     include agent_loadout.source_cache
@@ -51,11 +113,15 @@ views {
     include agent_loadout.current
     include agent_loadout.trash
     include agent_loadout.lock
+    include agent_loadout.installation_binding
+    include agent_loadout.binding_path
+    global predicate coarse_projection
   }
 
   view configuration_and_locations {
-    title 'Portable policy and machine locations'
-    description 'Which inputs are portable, machine-local, environment-derived, or fixed integration contracts.'
+    title 'Configuration formats and planned machine bindings'
+    description 'Target schema2 separates portable groups from concrete machine bindings and one canonical installation/state-root anchor. Current schema1 parsers are implemented; target2 parsing, loading and integration remain planned. Only concrete consumer destinations are configured, not arbitrary tool state/runtime/lock geometry.'
+    global style implementation_status
     include operator
     include environment
     include sources.directories
@@ -69,29 +135,32 @@ views {
     include agent_loadout.state_root
     include agent_loadout.cache_root
     include agent_loadout.runtime_root
-    include agent_loadout.shared_root
-    include agent_loadout.claude_root
-    include agent_loadout.omp_setting
+    include agent_loadout.discovery_roots
+    include agent_loadout.omp_settings
+    include agent_loadout.binding_path
+    include agent_loadout.installation_binding
     include agent_loadout.lock
+    global predicate coarse_projection
   }
 
   view harness_discovery {
-    title 'Harness discovery and Publication selection'
-    description 'Exact runtime chain from stable Harness roots through current and immutable Publication and Generation state.'
+    title 'Planned Harness discovery and Publication selection'
+    description 'Target runtime chain, not implemented Publication: stable Harness roots through current, immutable wrappers and generation Views.'
+    global style implementation_status
     include harnesses.codex
     include harnesses.gemini
     include harnesses.omp
     include harnesses.claude
-    include agent_loadout.shared_root
-    include agent_loadout.claude_root
-    include agent_loadout.omp_setting
+    include harnesses.other
+    include agent_loadout.discovery_roots
+    include agent_loadout.omp_settings
     include agent_loadout.current
     include agent_loadout.publications
     include agent_loadout.publications.views_link
     include agent_loadout.generations
     include agent_loadout.generations.shared_view
-    include agent_loadout.generations.omp_view
-    include agent_loadout.generations.claude_view
+    include agent_loadout.generations.addition_views
+    include agent_loadout.generations.effective_views
     include agent_loadout.generations.library
   }
 }

@@ -1,7 +1,7 @@
 # `~/.agents` Ownership Map
 
-> **Status:** Current v0.4 ownership map. It remains migration evidence and does not define the
-> accepted rewrite layout.
+> **Status:** Current v0.4 ownership map, retained for manual changeover. It does not define the
+> accepted rewrite layout or require automated conversion.
 
 `~/.agents` contains authored agent material and the generated files that harnesses discover. Agent
 Loadout code, caches, locks, and rollback transactions live elsewhere.

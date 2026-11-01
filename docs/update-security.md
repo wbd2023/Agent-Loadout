@@ -1,7 +1,7 @@
 # Update Security
 
-> **Status:** Current v0.4 security behavior and migration evidence. The accepted rewrite security
-> contract is maintained in `docs/rewrite-plan.md`, `docs/adr/`, and the LikeC4 model.
+> **Status:** Current v0.4 security behavior, retained as historical/manual-changeover reference.
+> The accepted rewrite contract is in `docs/rewrite-plan.md`, `docs/adr/` and the LikeC4 model.
 
 ## Trust model
 

@@ -1,69 +1,174 @@
 model {
-  agent_loadout.application .calls agent_loadout.configuration 'Loads validated configuration'
-  agent_loadout.application .calls agent_loadout.path_resolution 'Resolves installation paths'
-  agent_loadout.application .calls agent_loadout.updates 'Prepares updates'
-  agent_loadout.application .calls agent_loadout.reviews 'Records Review decisions'
-  agent_loadout.application .calls agent_loadout.source_acquisition 'Reads exact contents'
-  agent_loadout.application .calls agent_loadout.inspector 'Inspects managed state'
-  agent_loadout.application .calls agent_loadout.planner 'Compiles exact transitions'
-  agent_loadout.application .calls agent_loadout.generation_management 'Builds and verifies generations'
-  agent_loadout.application .calls agent_loadout.harness_integration 'Inspects Harness topology'
-  agent_loadout.application .calls agent_loadout.applier 'Applies saved Plans'
+  agent_loadout.application .calls agent_loadout.configuration 'Loads validated configuration' {
+    #planned
+  }
+  agent_loadout.application .calls agent_loadout.path_resolution 'Resolves installation paths' {
+    #planned
+  }
+  agent_loadout.application .calls agent_loadout.updates 'Prepares updates' {
+    #planned
+  }
+  agent_loadout.application .calls agent_loadout.reviews 'Records Review decisions' {
+    #planned
+  }
+  agent_loadout.application .calls agent_loadout.source_acquisition 'Reads exact contents' {
+    #planned
+  }
+  agent_loadout.application .calls agent_loadout.inspector 'Inspects managed state' {
+    #planned
+  }
+  agent_loadout.application .calls agent_loadout.planner 'Compiles exact transitions' {
+    #planned
+  }
+  agent_loadout.application .calls agent_loadout.generation_management 'Builds and verifies generations' {
+    #planned
+  }
+  agent_loadout.application .calls agent_loadout.harness_integration 'Inspects Harness topology' {
+    #planned
+  }
+  agent_loadout.application .calls agent_loadout.applier 'Applies saved Plans' {
+    #planned
+  }
 
-  agent_loadout.configuration .reads agent_loadout.desired
-  agent_loadout.configuration .reads agent_loadout.locations
-  agent_loadout.configuration .references agent_loadout.domain
-  agent_loadout.configuration .references agent_loadout.records
-  agent_loadout.configuration .references agent_loadout.fields
-  agent_loadout.configuration .references agent_loadout.schema
-  agent_loadout.configuration .references agent_loadout.errors
-  agent_loadout.schema .references agent_loadout.fields
-  agent_loadout.records .references agent_loadout.fields
-  agent_loadout.records .references agent_loadout.errors
-  agent_loadout.errors .references agent_loadout.fields
-  agent_loadout.path_resolution .reads environment
-  agent_loadout.path_resolution .references agent_loadout.domain
+  agent_loadout.configuration .references agent_loadout.domain {
+    #implemented
+  }
+  agent_loadout.configuration .references agent_loadout.records {
+    #implemented
+  }
+  agent_loadout.configuration .references agent_loadout.fields {
+    #implemented
+  }
+  agent_loadout.configuration .references agent_loadout.schema {
+    #implemented
+  }
+  agent_loadout.configuration .references agent_loadout.errors {
+    #implemented
+  }
+  agent_loadout.schema .references agent_loadout.fields {
+    #implemented
+  }
+  agent_loadout.records .references agent_loadout.fields {
+    #implemented
+  }
+  agent_loadout.records .references agent_loadout.errors {
+    #implemented
+  }
+  agent_loadout.errors .references agent_loadout.fields {
+    #implemented
+  }
+  agent_loadout.path_resolution .reads environment {
+    #planned
+  }
+  agent_loadout.path_resolution .references agent_loadout.domain {
+    #planned
+  }
 
-  agent_loadout.updates .calls agent_loadout.source_acquisition
-  agent_loadout.updates .writes agent_loadout.observations
-  agent_loadout.updates .writes agent_loadout.preparations
-  agent_loadout.updates .references agent_loadout.domain
-  agent_loadout.updates .references agent_loadout.records
+  agent_loadout.updates .calls agent_loadout.source_acquisition {
+    #planned
+  }
+  agent_loadout.updates .writes agent_loadout.observations {
+    #planned
+  }
+  agent_loadout.updates .writes agent_loadout.preparations {
+    #planned
+  }
+  agent_loadout.updates .references agent_loadout.domain {
+    #planned
+  }
+  agent_loadout.updates .references agent_loadout.records {
+    #planned
+  }
 
-  agent_loadout.reviews .reads agent_loadout.preparations
-  agent_loadout.reviews .writes agent_loadout.review_authority
-  agent_loadout.reviews .references agent_loadout.domain
-  agent_loadout.reviews .references agent_loadout.records
+  agent_loadout.reviews .reads agent_loadout.preparations {
+    #planned
+  }
+  agent_loadout.reviews .writes agent_loadout.review_authority {
+    #planned
+  }
+  agent_loadout.reviews .references agent_loadout.domain {
+    #planned
+  }
+  agent_loadout.reviews .references agent_loadout.records {
+    #planned
+  }
 
-  agent_loadout.source_acquisition .reads sources.directories 'Uses resolved Directory roots'
-  agent_loadout.source_acquisition .reads sources.git 'Reads requested immutable objects'
-  agent_loadout.source_acquisition .writes agent_loadout.source_cache
-  agent_loadout.source_acquisition .references agent_loadout.domain
-  agent_loadout.source_acquisition .calls agent_loadout.filesystem 'Executes checked observation'
-  agent_loadout.source_acquisition .references agent_loadout.skill_metadata 'Composes metadata consumers'
-  agent_loadout.source_acquisition .references agent_loadout.integrity 'Composes hash consumers'
-  agent_loadout.source_acquisition .references agent_loadout.schema
-  agent_loadout.source_acquisition .references agent_loadout.fields
-  agent_loadout.source_acquisition .references agent_loadout.errors
+  agent_loadout.source_acquisition .reads sources.git 'Reads requested immutable objects' {
+    #planned
+  }
+  agent_loadout.source_acquisition .writes agent_loadout.source_cache {
+    #planned
+  }
+  agent_loadout.source_acquisition .references agent_loadout.domain {
+    #implemented
+  }
+  agent_loadout.source_acquisition .references agent_loadout.filesystem 'Imports traversal contracts and entry points' {
+    #implemented
+  }
+  agent_loadout.source_acquisition .references agent_loadout.skill_metadata 'Imports metadata processing' {
+    #implemented
+  }
+  agent_loadout.source_acquisition .references agent_loadout.integrity 'Imports hash processing' {
+    #implemented
+  }
+  agent_loadout.source_acquisition .references agent_loadout.schema {
+    #implemented
+  }
+  agent_loadout.source_acquisition .references agent_loadout.fields {
+    #implemented
+  }
+  agent_loadout.source_acquisition .references agent_loadout.errors {
+    #implemented
+  }
 
-  agent_loadout.generation_management .calls agent_loadout.filesystem 'Observes retained payloads'
-  agent_loadout.generation_management .references agent_loadout.skill_metadata 'Verifies declared names'
-  agent_loadout.generation_management .references agent_loadout.integrity 'Recomputes tree identities'
+  agent_loadout.generation_management .calls agent_loadout.filesystem 'Observes retained payloads' {
+    #planned
+  }
+  agent_loadout.generation_management .references agent_loadout.skill_metadata 'Verifies declared names' {
+    #planned
+  }
+  agent_loadout.generation_management .references agent_loadout.integrity 'Recomputes tree identities' {
+    #planned
+  }
 
-  agent_loadout.application .reads agent_loadout.desired
-  agent_loadout.application .reads agent_loadout.locations
-  agent_loadout.application .reads agent_loadout.review_authority
-  agent_loadout.application .reads agent_loadout.observations
-  agent_loadout.application .writes agent_loadout.plans
-  agent_loadout.application .acquires agent_loadout.lock 'Serializes authority and lifecycle writes'
+  agent_loadout.application .reads agent_loadout.desired 'Application-owned checked config loading' {
+    #planned
+  }
+  agent_loadout.application .reads agent_loadout.locations 'Application-owned checked machine loading' {
+    #planned
+  }
+  agent_loadout.application .writes agent_loadout.plans {
+    #planned
+  }
+  agent_loadout.application .acquires agent_loadout.lock 'Serializes authority and lifecycle writes' {
+    #planned
+  }
 
-  agent_loadout.inspector .reads agent_loadout.current
-  agent_loadout.inspector .reads agent_loadout.publications
-  agent_loadout.inspector .reads agent_loadout.generations
-  agent_loadout.inspector .reads agent_loadout.journals
-  agent_loadout.planner .references agent_loadout.domain 'Consumes validated values'
-  agent_loadout.inspector .references agent_loadout.domain
-  agent_loadout.generation_management .references agent_loadout.domain
-  agent_loadout.harness_integration .references agent_loadout.domain
-  agent_loadout.applier .references agent_loadout.domain
+  agent_loadout.inspector .reads agent_loadout.current {
+    #planned
+  }
+  agent_loadout.inspector .reads agent_loadout.publications {
+    #planned
+  }
+  agent_loadout.inspector .reads agent_loadout.generations {
+    #planned
+  }
+  agent_loadout.inspector .reads agent_loadout.journals {
+    #planned
+  }
+  agent_loadout.planner .references agent_loadout.domain 'Consumes validated values' {
+    #planned
+  }
+  agent_loadout.inspector .references agent_loadout.domain {
+    #planned
+  }
+  agent_loadout.generation_management .references agent_loadout.domain {
+    #planned
+  }
+  agent_loadout.harness_integration .references agent_loadout.domain {
+    #planned
+  }
+  agent_loadout.applier .references agent_loadout.domain {
+    #planned
+  }
 }

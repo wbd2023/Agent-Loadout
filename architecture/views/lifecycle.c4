@@ -1,0 +1,485 @@
+views {
+  view program_planning_contracts of agent_loadout.planner {
+    #planned
+    title 'Typed six-intent planning'
+    description 'For planner implementers and reviewers: which exact supplied inputs, correlated body/target and relevant requirements define every normal intent? Initialize separates known installed Absent from target topology, guarded prospective IntegrationObservation and BindingReadiness; its body binds complete target preimages once for replay, handoff and absent Recovery. Body cards specify before/target/requirements; RecoveryTarget names the closed restoration/settlement/safe-publication/prune/cleanup/continuation family. Planning is pure, saved witnesses replay without reselection and authorization precedes NoOp. describe_changes(body, SAME finalized immutable intent-specific Inputs) is the complete pure report projection: no Source/FS reload, copied Plan.changes, second planning pass or persisted report. CLI only renders it.'
+    global style implementation_status
+    include agent_loadout.planner.publish_desired_inputs
+    include
+      agent_loadout.planner.initialize_inputs with {
+        navigateTo initialization
+      }
+    include agent_loadout.inspector.absent
+    include agent_loadout.inspector.installation_fingerprint
+    include agent_loadout.harness_integration.resolved_topology
+    include agent_loadout.harness_integration.integration_observation
+    include agent_loadout.harness_integration.binding_readiness
+    include agent_loadout.planner.rollback_inputs
+    include agent_loadout.planner.recover_inputs
+    include agent_loadout.planner.remove_revoked_inputs
+    include agent_loadout.planner.prune_inputs
+    include agent_loadout.planner.publish_desired_body
+    include agent_loadout.planner.initialize_body
+    include agent_loadout.planner.rollback_body
+    include agent_loadout.planner.recover_body
+    include agent_loadout.planner.remove_revoked_body
+    include agent_loadout.planner.prune_body
+    include agent_loadout.planner.plan_body
+    include agent_loadout.planner.plan_record
+    include agent_loadout.planner.recovery_target
+    include agent_loadout.planner.prune_target
+    include agent_loadout.planner.used_source_requirements
+    include agent_loadout.reviews.approval_requirements
+    include agent_loadout.planner.plan
+    include agent_loadout.planner.reconstruct
+    include agent_loadout.planner.no_op
+    include agent_loadout.planner.describe_changes
+    include agent_loadout.planner.change_report
+    include agent_loadout.errors.loadout_error
+  }
+
+  view program_installed_observation of agent_loadout.inspector {
+    #planned
+    title 'Installed evidence and ownership'
+    description 'For inspector implementers and security reviewers: what proves absent, managed or interrupted without desired policy, Sources, network or soak? Absent proves installation-owned runtime/store/selector absence and no authoritative unsettled work; supplied ReadyFinal proves canonical Bound/root/held-inode identity, NOT all-record health or approval. No prospective first-target roots, readiness, policy or native pre-arrays are inferred; empty installed topology means no owned scope, not observed empty arrays. Recorded wrapper/full Generation/topology prove retained integrity without historical Plans/journals. Exact approvals remain separate. Read-only callers explicitly select and enter the existing FINAL LifecycleLock acquisition. SAME captured invocation/runner reaches measured recorded resources; ACTIVE execution needs exact Plan/journal/compiler/wrapper linkage. A terminal child alone resolves ancestry; pending cleanup may coexist with Managed/Absent.'
+    global style implementation_status
+    include agent_loadout.inspector.inspect
+    include agent_loadout.inspector.observed_state
+    include agent_loadout.inspector.absent
+    include agent_loadout.inspector.managed
+    include agent_loadout.inspector.interrupted
+    include agent_loadout.inspector.installation_fingerprint
+    include agent_loadout.path_resolution.state_root_binding
+    include agent_loadout.filesystem.lock_guard
+    include agent_loadout.path_resolution.invocation_environment
+    include agent_loadout.path_resolution.external_tool_invocation
+    include agent_loadout.harness_integration.observe_integration
+    include agent_loadout.harness_integration.integration_observation
+    include agent_loadout.inspector.verify_publication
+    include agent_loadout.inspector.verified_publication
+    include agent_loadout.domain.publication_descriptor
+    include agent_loadout.domain.publication_ref
+    include agent_loadout.generation_management.verified_generation
+    include agent_loadout.inspector.read_journal
+    include agent_loadout.inspector.parsed_journal
+    include agent_loadout.applier.validate_journal
+    include agent_loadout.applier.validated_attempt
+    include agent_loadout.inspector.attempt_lineage
+    include agent_loadout.inspector.metadata_identity
+    include agent_loadout.applier.authority_outcome
+    include agent_loadout.current
+    include agent_loadout.publications
+    include agent_loadout.journals
+  }
+
+  view program_generation_lifetime of agent_loadout.generation_management {
+    #planned
+    title 'Material, stage and installed bytes'
+    description 'For materialization implementers: which capabilities bind Source material for every staged Desired/Initialize target or the fixed retained survivors of RemoveRevoked/safe Recovery? Preparation material belongs only to Review/inspection. Exact fully verified whole-generation reuse is a separate non-Initialize route; Initialize still requires installed absence. GenerationStage owns concrete outer/candidate OwnedStages and one disposition; ResourceLifetimeTransfers owns protection and teardown. Follow the linked trace for complete journal branches. Layout4 derives portable Views once.'
+    global style implementation_status
+    include agent_loadout.domain.skill_subject
+    include agent_loadout.domain.generation_skill
+    include agent_loadout.domain.generation_descriptor
+    include agent_loadout.generation_management.generation_material
+    include agent_loadout.path_resolution.state_root_binding
+    include agent_loadout.source_acquisition.materialize_skill
+    include agent_loadout.source_acquisition.source_material
+    include agent_loadout.source_acquisition.bind_source_material
+    include agent_loadout.generation_management.open_retained_material
+    include agent_loadout.generation_management.retained_material
+    include
+      agent_loadout.generation_management.stage with {
+        navigateTo generation_stage_and_install
+      }
+    include agent_loadout.filesystem.open_tree_destination
+    include agent_loadout.filesystem.private_tree_destination
+    include agent_loadout.filesystem.copy_tree
+    include agent_loadout.filesystem.owned_stage
+    include
+      agent_loadout.generation_management.generation_stage with {
+        navigateTo generation_stage_and_install
+      }
+    include agent_loadout.filesystem.cleanup_owned_stage
+    include agent_loadout.applier.attempt_journal
+    include agent_loadout.generation_management.verify
+    include agent_loadout.generation_management.verified_generation
+    include agent_loadout.generation_management.install
+    include agent_loadout.filesystem.lock_guard
+    include agent_loadout.filesystem.install_immutable
+    include agent_loadout.generation_management.generation_install_result
+    include agent_loadout.filesystem.atomic_mutation_outcome
+    include
+      agent_loadout.applier.resource_lifetime_transfers with {
+        navigateTo generation_stage_and_install
+      }
+    include agent_loadout.generations
+  }
+
+  view program_attempt_protocol of agent_loadout.applier {
+    #planned
+    title 'Fixed program and exact frontier'
+    description 'For lifecycle and security reviewers: how does one exact confirmed Plan become a fixed program, and which frontier and closed outcomes prove visibility, durability or settlement? The contract nodes define ACTIVE association, stable attempt/checkpoint identity, native effect classification and child-only resolution; retained integrity is not execution authority. ResourceLifetimeTransfers and the linked stage/install trace own cleanup protection and every teardown branch.'
+    global style implementation_status
+    include agent_loadout.planner.plan_record
+    include agent_loadout.planner.plan_body
+    include agent_loadout.applier.revalidated_plan
+    include agent_loadout.filesystem.lock_guard
+    include agent_loadout.reviews.approval_requirements
+    include agent_loadout.applier.apply
+    include agent_loadout.path_resolution.invocation_environment
+    include agent_loadout.path_resolution.external_tool_invocation
+    include agent_loadout.harness_integration.observe_integration
+    include agent_loadout.harness_integration.omp_config
+    include agent_loadout.inspector.inspect
+    include agent_loadout.filesystem.synchronize_exact_after
+    include agent_loadout.applier.attempt_ref
+    include agent_loadout.applier.journal_checkpoint
+    include agent_loadout.applier.attempt_facts
+    include agent_loadout.applier.restart_resource_ref
+    include agent_loadout.applier.initial_journal_unsettled
+    include agent_loadout.domain.publication_descriptor
+    include agent_loadout.applier.attempt_journal
+    include agent_loadout.applier.program
+    include agent_loadout.applier.durable_operation
+    include agent_loadout.applier.frontier
+    include agent_loadout.applier.failure_observation
+    include agent_loadout.filesystem.atomic_mutation_outcome
+    include agent_loadout.applier.authority_outcome
+    include agent_loadout.applier.cleanup_progress
+    include agent_loadout.applier.cleanup_receipt
+    include agent_loadout.filesystem.dispose_tree
+    include agent_loadout.applier.execution_result
+    include agent_loadout.applier.validate_journal
+    include agent_loadout.applier.validated_attempt
+    include agent_loadout.inspector.attempt_lineage
+    include
+      agent_loadout.applier.resource_lifetime_transfers with {
+        navigateTo generation_stage_and_install
+      }
+    include
+      agent_loadout.generation_management.generation_stage with {
+        navigateTo generation_stage_and_install
+      }
+    include agent_loadout.filesystem.owned_stage
+    include agent_loadout.filesystem.cleanup_owned_stage
+  }
+
+  view program_retention_contracts of agent_loadout.inspector {
+    #planned
+    title 'Positive retention and finite prune'
+    description 'For operators and retention reviewers: why is each generation kept, and why can finite deletion operands not keep themselves alive? Inspector owns inspect_retention(guard, observed, saved_plans): checked inventory, supplied installed/lineage/current unions and executable-or-Uncertain SavedPlanRetention, without native process/environment/runner dependencies. It delegates Plan meaning to pure planning.required_generations(body), never a second interpreter. Only REQUIRED EXISTING IDs contribute: descriptor-valued Rollback predecessor remains positive; new prospective targets, prune/FinishPrune deletion operands and receipt-only cleanup do not. ContinueResolution follows its already-bound terminal target. Corrupt/unsupported Plans refuse deletion, never empty refs. Each durable same-filesystem trash move is authoritative; PruneApplied precedes receipt-pinned resumable disposal. Cleanup never selects current, creates a Publication or touches a reinstalled same-ID generation.'
+    global style implementation_status
+    include agent_loadout.inspector.inspect_retention
+    include agent_loadout.inspector.retention_observation
+    include agent_loadout.inspector.retain_refs
+    include agent_loadout.inspector.saved_plan_retention
+    include agent_loadout.planner.required_generations
+    include agent_loadout.inspector.managed
+    include agent_loadout.inspector.attempt_lineage
+    include agent_loadout.generation_management.verified_generation
+    include agent_loadout.planner.prune_inputs
+    include agent_loadout.planner.prune_body
+    include agent_loadout.planner.prune_target
+    include agent_loadout.planner.finish_prune
+    include agent_loadout.planner.finish_trash_cleanup
+    include agent_loadout.applier.apply
+    include agent_loadout.filesystem.move_to_trash
+    include agent_loadout.applier.authority_outcome
+    include agent_loadout.applier.cleanup_receipt
+    include agent_loadout.applier.cleanup_progress
+    include agent_loadout.applier.execution_result
+    include agent_loadout.plans
+    include agent_loadout.trash
+  }
+
+  dynamic view generation_stage_and_install {
+    #planned
+    title 'Stage, transfer and install'
+    description 'For generation implementers: how do exact material, a protected private lifetime and durable journal ownership authorize installation without losing cleanup safety? This is the complete branching projection of ResourceLifetimeTransfers; GenerationStage and OwnedStage define semantic representation and checked lease mechanics. Application owns Source acquisition/replay, separately from the stage. Follow every branch through shared semantic teardown and descriptor closure.'
+    global style implementation_status
+    agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); enter returned CM ONCE BEFORE initial Apply saved-Plan/material loading; immediate/entry LoadoutError unchanged -> return' {
+      description 'Application explicitly selects the existing FINAL route. An immediate refusal is returned without context entry; an entry-yielded refusal excludes all dependent work. Success borrows the SAME ReadyFinal guard without entering or closing it separately. The acquisition context owns release/close exactly once on normal return, exception or cancellation and does not swallow body exceptions. Final identity is not all-record health; no new Source/policy/authority read is added to retained material.'
+    }
+    agent_loadout.application -> agent_loadout.plans 'Load exact confirmed saved semantic Plan/target; derive material from intent, never saved per-name routes or Preparation references'
+    alt {
+      when 'Staged Desired/Initialize target' {
+        agent_loadout.application -> agent_loadout.generation_management.generation_material 'Every target Library entry, including archived entries, requires Source; no prepared/retained per-name alternative'
+      }
+      when 'RemoveRevoked or safe Recovery target' {
+        agent_loadout.application -> agent_loadout.generation_management.open_retained_material 'Open exact body-bound before/input generation and survivor names; empty survivors need no fake lease; Rollback uses whole verified predecessor without staging'
+      }
+    }
+    agent_loadout.application -> agent_loadout.path_resolution.state_root_binding 'Capture READONLY immutable binding view from this initial ReadyFinal for unlocked stage naming/placement checks; not a live guard or authority owner'
+    agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit initial Apply acquisition CM; context closes SAME borrowed guard ONCE before bulk stage; no guard-scoped evidence/authority survives release'
+    agent_loadout.application -> agent_loadout.source_acquisition.acquire_git 'Desired/Initialize ONLY, UNLOCKED BEFORE stage: ENTER ONE operation-local acquisition set, ONE matching GitRevisionSpec session per required normalized repository/full OID for EVERY Source target and selected replay; mixed OIDs distinct; SAME invocation/runner' {
+      description 'Source-private acquisition closes exact-origin fetch with terminal success BEFORE acquired object/provenance proof. SAME runner alone owns children/pipes, concurrent stderr drain, scoped EOF and reap; borrowed batch sessions then stay LIVE externally through stage/final guarded replay. Acquisition refusal unwinds already-entered scopes before any stage; no per-Skill fetch, environment/PATH recapture or alternate runner.'
+    }
+    agent_loadout.application -> agent_loadout.source_acquisition.bind_source_material 'Desired/Initialize: bind SourceMaterial for EVERY exact target subject/provenance using matching LIVE Git session when required; Directory has no resource/CM/completion'
+    agent_loadout.application -> agent_loadout.generation_management.generation_material 'Name-keyed Source(source) for staged Desired/Initialize OR Retained(borrowed LIVE material) for fixed saved survivors' {
+      description 'Keys equal the entire target Library. Compare original retained SkillSubject with descriptor.library[name].subject, not full GenerationSkill metadata. No saved map, Preparation bytes, per-tree locator or fallback. Exact same-ID whole-generation reuse is separately fully verified and NON-Initialize only; it never bypasses Initialize installed absence.'
+    }
+    agent_loadout.application -> agent_loadout.generation_management.stage 'UNLOCKED stage(descriptor, material, paths, binding: StateRootBinding); four inputs, no live guard/invocation/runner/acquisition owner'
+    agent_loadout.generation_management.stage -> agent_loadout.filesystem.owned_stage 'Check binding/placement; create generation-role StageID OUTER + create_child(outer, candidate), operational lifetime leases acquired/rechecked BEFORE writes; one semantic disposition'
+    agent_loadout.generation_management.stage -> agent_loadout.filesystem.open_tree_destination 'For EACH target name ENTER open_tree_destination(candidate, (library, exact name)); exclusive absent root provisional0700, borrowed writer'
+    alt {
+      when 'Source material: EVERY staged Desired/Initialize target entry' {
+        agent_loadout.generation_management.stage -> agent_loadout.source_acquisition.materialize_skill 'materialize_skill(exact subject, PrivateTreeDestination, bound SourceMaterial); borrow selected bytes only' {
+          description 'Source owns Directory/Git narrowing, exact subject/provenance and complete selected production/framing. Native checked mode or Git logical0755 -> explicit destination seal -> consumer.finish -> required source/writer closure before result; independently reread the destination. No acquisition/fetch/close/completion query or inventory discovery. Matching App-owned Git session stays LIVE EXTERNAL.'
+        }
+        agent_loadout.source_acquisition.materialize_skill -> agent_loadout.generation_management.stage 'MaterializedSkill: complete selected copy/destination verification; borrowed App session still LIVE, not terminal-completion evidence'
+      }
+      when 'Retained material: exact saved before/input survivors ONLY' {
+        agent_loadout.generation_management.stage -> agent_loadout.generation_management.retained_material 'material.copy_tree(name, destination, canonical consumer factories) -> ORIGINAL SkillSubject + Result; compare exact target subject, no Source/native process'
+        agent_loadout.generation_management.retained_material -> agent_loadout.filesystem.copy_tree 'SAME native checked walker from privately owned root + library/name; complete production/stability -> destination.seal(checked mode) -> consumer.finish -> close owned source/child-writer scopes'
+      }
+    }
+    agent_loadout.generation_management.stage -> agent_loadout.filesystem.private_tree_destination 'Close EACH explicitly sealed destination context on every exit; no implicit seal/deletion or borrowed-stage closure; independent complete destination reread remains required'
+    agent_loadout.generation_management.stage -> agent_loadout.generation_management.generation_stage 'Independent complete private-candidate reread + logical bytes' {
+      description 'Use the SAME private pinned-root full verifier as public installed verify, not a public verify(installed-id) call on an arbitrary stage path. Outer container remains0700 while candidate wrappers receive final modes.'
+    }
+    alt {
+      when 'Source I/O, read/copy, temporary traversal/copy/writer handle close or independent verification refuses: return' {
+        agent_loadout.generation_management.stage -> agent_loadout.filesystem.cleanup_owned_stage 'Explicitly remove ONLY positively caller-owned unclaimed uninstalled bytes, Open or Sealed, BEFORE required checked lease closes'
+        agent_loadout.generation_management.stage -> agent_loadout.filesystem.owned_stage 'FINALLY close checked parent/root lease on EVERY staging failure/exception; descriptor-only, even if explicit cleanup fails'
+        agent_loadout.generation_management.stage -> agent_loadout.errors.loadout_error 'Return attributed failure; arbitrary consumer exception remains unchanged; no attempt'
+        agent_loadout.application -> agent_loadout.source_acquisition.acquire_git 'For any owned Git scopes: EXIT/check while unwinding failed staging; preserve primary failure, no attempt/journal/installed or Created result'
+        agent_loadout.application -> agent_loadout.generation_management.retained_material 'If retained: AFTER stage/copy scopes unwind CLOSE Application-owned input leases on EVERY refusal/exception/cancellation'
+      }
+      when 'Full private stage verified/sealed/synchronized AND temporary traversal/copy/writer handles closed' {
+        agent_loadout.generation_management.stage -> agent_loadout.application 'Return single-use GenerationStage with concrete outer/candidate checked lifetime leases; NO Source/retained lease or deferred error; SAME App-owned Git sessions stay LIVE EXTERNAL'
+        agent_loadout.application -> agent_loadout.generation_management.retained_material 'If retained: CLOSE Application-owned input leases after synchronous staging on EVERY exit; none enters stage/reconstruction/journal'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); SAME Bound inode, enter CM ONCE BEFORE replay/initial Apply journal; immediate/entry LoadoutError unchanged -> return' {
+          description 'Refresh required inputs under this SAME borrowed ReadyFinal guard and retain it through replay, external-session close/check, pure reconstruction and journal/install; the acquisition context closes once on every exit without swallowing exceptions/cancellation. Acquisition refusal unwinds App-owned acquisitions and explicitly cleans only positively CallerOwned unclaimed bytes BEFORE checked stage lifetime lease closure; consumed/protected stages and installed material remain. Every terminal exit releases descriptors without lower automatic deletion.'
+        }
+        agent_loadout.application -> agent_loadout.inspector.inspect 'Same guard/paths/validated attempts + SAME invocation/runner'
+        alt {
+          when 'Desired/Initialize reconstruction: fresh current target inputs' {
+            agent_loadout.application -> agent_loadout.configuration 'Fresh exact policy/Loadout under THIS SAME guard/Paths; earlier readiness/stage evidence cannot be reused'
+            agent_loadout.application -> agent_loadout.source_acquisition.target_inspect_skill 'SELECTED replay: fresh Directory root/content; Git overload borrows SAME pre-stage LIVE sessions OFFLINE. Changed required origin/OID -> STALE, never guarded fetch/retry/discovery'
+            agent_loadout.application -> agent_loadout.source_acquisition.acquire_git 'Under SAME live ReadyFinal guard EXIT ALL outer material/replay scopes, THEN check every session.completion BEFORE pure reconstruction/RevalidatedPlan/attempt/journal/transfer' {
+              description 'Selected replay or late Source/completion failure is PRE-ATTEMPT refusal: cleanup ONLY caller-owned unclaimed GenerationStage; no Created/installed material, deferred error, second acquisition or guarded network. Keep external session lifetime out of Stage.'
+            }
+            agent_loadout.application -> agent_loadout.harness_integration.check_binding_readiness 'ONCE for THIS reconstruction under SAME guard/Paths: latest policy + Loadout + selected Directory provenance -> canonical BindingReadiness.bindings; IDs are map keys'
+            agent_loadout.application -> agent_loadout.harness_integration.resolve_topology 'PURE resolve_topology(paths, binding, SAME fresh readiness); shared complete projection equality, no effectful readiness rerun'
+            agent_loadout.application -> agent_loadout.harness_integration.observe_integration 'INDEPENDENT fresh required target/before union + SAME guard/Paths/invocation/runner; Initialize keeps separate prospective preimages'
+          }
+          when 'Retained RemoveRevoked/safe Recovery reconstruction' {
+            agent_loadout.application -> agent_loadout.harness_integration.observe_integration 'Fresh RECORDED before/target union + SAME paths/invocation/runner; no current machine readiness or Source'
+          }
+        }
+        agent_loadout.application -> agent_loadout.planner.reconstruct 'Reload/reobserve; match exact saved body/approvals' {
+          description 'Application supplies fresh matching intent-specific Inputs. Desired/Initialize selected replay borrows SAME pre-stage LIVE sessions, then Application closes/checks ALL outer acquisitions under SAME live ReadyFinal guard BEFORE reconstruction/RevalidatedPlan/attempt/journal/transfer. Changed repository/OID refuses stale without guarded fetch/retry. Readiness runs ONCE, pure topology binding precedes independent observation; Initialize requires installed Absent AND complete prospective preimages. Retained RemoveRevoked/safe Recovery use RECORDED topology and fixed survivors, no desired/Source/network/readiness dependency.'
+        }
+        alt {
+          when 'Locked input/authorization/identity drift: return' {
+            agent_loadout.application -> agent_loadout.generation_management.generation_stage 'Refusal leaves SAME sole CallerOwned disposition; semantic lifetime teardown explicitly disposes before checked lease closure'
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'Refuse stale Plan; no attempt'
+          }
+          when 'Exact RevalidatedPlan and sealed stage match' {
+            agent_loadout.application -> agent_loadout.applier.apply 'Same live guard/exact stage + SAME invocation/runner + UTC clock'
+            agent_loadout.applier.apply -> agent_loadout.applier.attempt_facts 'FIRST freeze AttemptFacts + exact ORIGINAL restart-resource/container/candidate path, device/inode and destination-store bindings; derive finite Program'
+            agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers 'BEFORE possibly effectful journal call: SAME semantic lifetime disables caller disposal; GenerationStage -> Protected' {
+              description 'Protected can begin before any journal exists and grants no effect permission. Protect only exact frozen restart material, not Source caches/unrelated temporary files. All aliases share ONE disposition; lower OwnedStage has no disposal state and Consumed still means an actual candidate move.'
+            }
+            agent_loadout.applier.apply -> agent_loadout.journals 'ONLY NOW persist/sync initial fixed Program/AttemptFacts; dependent effects still forbidden'
+            alt {
+              when 'Initial journal POSITIVELY classified NotPerformed: return' {
+                alt {
+                  when 'Exact ORIGINAL frozen container/candidate path, device/inode AND destination-store binding positively revalidated' {
+                    agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers 'Restore SAME stage CallerOwned; semantic teardown may explicitly clean before required lease closes'
+                  }
+                  when 'ANY original container/candidate path, device/inode or store binding cannot be positively revalidated' {
+                    agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers 'Keep Protected; NotPerformed alone NEVER restores disposal of a substituted/unproven stage'
+                  }
+                }
+                agent_loadout.applier.apply -> agent_loadout.errors.loadout_error 'Known no-attempt refusal; cleanup permitted ONLY for restored exact CallerOwned stage'
+              }
+              when 'Initial journal visible or outcome/durability unknown: return' {
+                agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers 'KEEP Protected through finally/context close; no return-time ownership gap'
+                agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'OutcomeUnknown(InitialJournalUnsettled(AttemptRef, ORIGINAL visible-unconfirmed/unknown outcome, exact frozen restart refs)); NO JournalCheckpoint; ReobserveAttempt(id)'
+              }
+              when 'Unexpected exception or cancellation, including rename BEFORE classified return: propagate' {
+                agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers 'Existing pre-I/O Protected disposition remains; no destructive cleanup and no inference of journal presence/durability'
+                agent_loadout.applier.apply -> agent_loadout.generation_management.generation_stage 'Unwind through SAME semantic lifetime; ORIGINAL exception/cancellation is never reclassified and propagates AFTER shared teardown below'
+              }
+              when 'Initial attempt journal durable' {
+                agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers 'Journal now durably owns exact restart resources; retain Protected disposition already set BEFORE I/O'
+                agent_loadout.applier.apply -> agent_loadout.generation_management.install 'install(guard, exact.paths, stage); recheck sealed identity under SAME guard'
+                agent_loadout.generation_management.install -> agent_loadout.filesystem.install_immutable 'install_immutable(guard, stage.candidate OwnedStage, final parent, generation ID); NEVER stage.outer; NOREPLACE + affected-parent sync'
+                alt {
+                  when 'Same-ID existing corruption or known install refusal: return' {
+                    agent_loadout.generation_management.install -> agent_loadout.applier.execution_result 'UncommittedInterrupted; never repair/overwrite'
+                  }
+                  when 'Visible rename but sync/observation uncertain: return' {
+                    agent_loadout.generation_management.install -> agent_loadout.applier.execution_result 'Preserve exact outer/candidate/final refs; observed move consumes CHILD only, unknown move never invents consumption'
+                  }
+                  when 'Durable new install OR permitted non-Initialize fully verified durable same-ID reuse' {
+                    agent_loadout.generation_management.install -> agent_loadout.generation_management.generation_install_result 'Installed/Reused full integrity evidence; only actual candidate move is Consumed, never outer/reuse'
+                    agent_loadout.applier.apply -> agent_loadout.publications 'Only now eligible to install immutable wrapper' {
+                      description 'The publication pipeline still owns current authority and current-last commit. VerifiedGeneration alone is not permission.'
+                    }
+                    alt {
+                      when 'Publication pipeline remains interrupted or terminal durability unresolved' {
+                        agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers 'Keep frozen original restart resources Protected/Consumed; no caller disposal or receipt authority from visibility alone'
+                      }
+                      when 'Matching publication/restoration/settlement terminal resolution is ready' {
+                        agent_loadout.applier.apply -> agent_loadout.journals 'SAME terminal replacement: authority outcome + pending UNUSED_RESTART CleanupReceipts from ORIGINAL frozen AttemptFacts; sync DURABLY BEFORE disposal' {
+                          description 'Consumed candidate leaves only its unused private outer; reuse/unmoved candidate leaves outer plus that exact original child. Apply the same rule to runtime/wrapper/native-parent stages. Pin original AttemptRef, role, confined outer locator, parent/root identities and candidate identity; never installed, borrowed or Source objects. Validated terminal child + original ancestor facts resolve ancestors without parent rewrite.'
+                        }
+                        agent_loadout.applier.apply -> agent_loadout.applier.cleanup_progress 'ONLY after durable matching terminal+receipt record: shared checked receipt cleanup; partial owner-write/deletion/parent-fsync remains resumable' {
+                          navigateTo recovery_prune
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        agent_loadout.application -> agent_loadout.generation_management.generation_stage 'On EVERY terminal return/exception/cancellation: semantic teardown consults the SAME authoritative disposition shared by ALL aliases'
+        alt {
+          when 'Sole disposition remains/restored CallerOwned with exact checked binding' {
+            agent_loadout.generation_management.generation_stage -> agent_loadout.filesystem.cleanup_owned_stage 'Explicitly dispose only exact unused caller-owned bytes BEFORE required checked parent/root lease closes'
+          }
+          when 'Protected, including pre-journal/may-claimed, or Consumed' {
+            agent_loadout.applier.resource_lifetime_transfers -> agent_loadout.generation_management.generation_stage 'Descriptor-only caller teardown; NEVER regain CallerOwned or delete outer. Durable terminal receipt cleanup is a separate journal-owned path'
+          }
+        }
+        agent_loadout.generation_management.generation_stage -> agent_loadout.filesystem.owned_stage 'FINALLY close BOTH candidate/outer checked lifetime descriptor sets on EVERY exit, even cleanup failure; lower close NEVER recursively deletes'
+        agent_loadout.generation_management.generation_stage -> agent_loadout.application 'ONLY AFTER descriptor closure: pending classified return or ORIGINAL exception/cancellation proceeds unchanged'
+      }
+    }
+  }
+
+  dynamic view recovery_prune {
+    #planned
+    title 'Forward prune and receipt cleanup recovery'
+    description 'For operators and recovery implementers: how do finite prune moves, detached runtimes and UNUSED_RESTART private-outer receipts resume without revoking already-applied authority? Under the SAME catalog guard Application normalizes the exact validated active journal fixed record fingerprint BEFORE constructing a checkpoint, repeated on confirmed Apply. FinishPrune completes only remaining original moves. Matching terminal authority and pending receipts are durable in ONE terminal replacement BEFORE disposal or receipt-owned owner-write. FinishTrashCleanup handles all receipt origins with no current/native/Review/config/Source/retention dependency, new Publication or caller-ownership restoration. Partial descendants and parent-fsync failures remain resumable; replaced roots refuse.'
+    global style implementation_status
+    operator -> agent_loadout.application 'Request recovery of exact prune/cleanup attempt'
+    agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); enter returned CM ONCE BEFORE prune/receipt-only Recovery Plan save; immediate/entry LoadoutError unchanged -> return' {
+      description 'FinishPrune and receipt-only FinishTrashCleanup/ContinueResolution explicitly select the existing FINAL acquisition. Return immediate refusal without entry; an entry-yielded refusal excludes dependent work. Success borrows the SAME ReadyFinal identity guard; the acquisition context owns close exactly once on normal return, exception or cancellation without swallowing body exceptions. Refusal preserves receipts/journal-owned resources. Cleanup adds no observations/current/native/Reviews/config/Source/clock or all-record-health dependency.'
+    }
+    agent_loadout.application -> agent_loadout.inspector.read_journal 'Read exact checked source/ancestor journal records; visibility/checksum alone yields no checkpoint'
+    agent_loadout.application -> agent_loadout.plans 'Load exact referenced saved/ancestor Plans'
+    agent_loadout.application -> agent_loadout.applier.validate_journal 'PURE validate compiler/binding/facts/frontier/one-way lineage + active leaf; checked visible child reserves parent'
+    agent_loadout.application -> agent_loadout.filesystem.synchronize_exact_after 'Under SAME guard derive fixed journal parent/leaf + COMPLETE checked regular-record fingerprint/token/digest; exact sync/recheck BEFORE checkpoint'
+    alt {
+      when 'Missing/invalid/changed/unreadable journal or exact sync unresolved: return' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'NO checkpoint/Plan/child; exact visible sync failure preserves JournalSynchronizationUnsettled + ReobserveAttempt, never untouched-effect refusal'
+      }
+      when 'Exact journal sync/recheck succeeds' {
+        agent_loadout.application -> agent_loadout.applier.journal_checkpoint 'ONLY NOW construct validated active-leaf checkpoint; no parent Program resumption/frontier rewrite/child creation'
+      }
+    }
+    alt {
+      when 'Missing proof, third pair, competing child or replaced trash root: return' {
+        agent_loadout.applier.validate_journal -> agent_loadout.errors.loadout_error 'Refuse; no guessed restore/delete'
+      }
+      when 'Validated source is already fully resolved/cleaned' {
+        agent_loadout.application -> agent_loadout.planner.no_op 'No Plan/attempt/Publication'
+      }
+      when 'Source has remaining authoritative moves OR receipt cleanup' {
+        alt {
+          when 'Some finite original moves not durable' {
+            agent_loadout.application -> agent_loadout.inspector.inspect 'Supply locked installed/lineage evidence + SAME invocation/runner'
+            agent_loadout.application -> agent_loadout.inspector.inspect_retention 'inspect_retention(guard, supplied observed, saved_plans): recheck remaining before-items and positive prerequisites'
+            agent_loadout.inspector.inspect_retention -> agent_loadout.planner.required_generations 'Delegate canonical required_generations(saved body): only EXISTING positive prerequisites; original finite prune/FinishPrune operands do not self-root'
+            agent_loadout.application -> agent_loadout.planner.finish_prune 'Target remaining original finite moves; never reverse'
+          }
+          when 'Matching prune/restoration/settlement/publication terminal + pending receipts already DURABLE; only disposal remains' {
+            agent_loadout.application -> agent_loadout.planner.finish_trash_cleanup 'SAME receipt-only target: pinned original trash/detached-runtime/UNUSED_RESTART private-outer receipts; no installed-ID lookup'
+          }
+        }
+        agent_loadout.application -> agent_loadout.planner.plan 'Supply finalized immutable correlated RecoverInputs instance: bound original finite moves OR receipt-only terminal target/checkpoint'
+        agent_loadout.application -> agent_loadout.plans 'Save exact RecoverBody/checkpoint'
+        agent_loadout.application -> agent_loadout.planner.describe_changes 'describe_changes(body, SAME finalized RecoverInputs instance); supplied prune witnesses/receipts/Recovery evidence, no I/O/second Plan'
+        agent_loadout.application -> agent_loadout.cli 'Render returned ChangeReport + exact saved prune/cleanup Recovery Plan ID only'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit acquisition CM; context closes SAME borrowed guard ONCE before explicit confirmation; no guard-scoped evidence/authority survives release'
+        operator -> agent_loadout.application 'Confirm exact recovery Plan ID'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); SAME Bound inode, enter CM ONCE BEFORE Apply saved-Plan load/checkpoint/receipt replay/child journal; immediate/entry LoadoutError unchanged -> return'
+        agent_loadout.application -> agent_loadout.inspector.read_journal 'Confirmed Apply: reload exact checked leaf/ancestor journals and pending receipts'
+        agent_loadout.application -> agent_loadout.plans 'Reload exact confirmed Recover Plan + original/required ancestor Plans; receipt-only route adds no current/native/Review/config/Source health read'
+        agent_loadout.application -> agent_loadout.applier.validate_journal 'PURE revalidate exact required saved Plans/compiler/binding/frontier/ancestry + active leaf; visible checked child reserves parent'
+        agent_loadout.application -> agent_loadout.filesystem.synchronize_exact_after 'Repeat SAME fixed journal parent/leaf + COMPLETE checked regular-record fingerprint sync/recheck under THIS guard BEFORE checkpoint/reconstruction/child'
+        alt {
+          when 'Missing/invalid/changed/unreadable record or exact sync unresolved: return' {
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'No checkpoint/handoff/child; exact visible sync failure preserves JournalSynchronizationUnsettled + ReobserveAttempt, no parent progress'
+          }
+          when 'Exact journal sync/recheck succeeds' {
+            agent_loadout.application -> agent_loadout.applier.journal_checkpoint 'ONLY NOW reconstruct current checkpoint for exact saved-source comparison'
+          }
+        }
+        alt {
+          when 'FinishPrune still needs authoritative moves' {
+            agent_loadout.application -> agent_loadout.inspector.inspect 'Fresh active frontier/installed evidence + SAME invocation/runner'
+            agent_loadout.application -> agent_loadout.inspector.inspect_retention 'inspect_retention(guard, fresh supplied observed, saved_plans): no hidden native reinspection'
+            agent_loadout.inspector.inspect_retention -> agent_loadout.planner.required_generations 'Delegate SAME canonical positive-existing-ID extraction; preserve bound ContinueResolution target, no second parent interpreter; corrupt Plan -> refuse deletion'
+          }
+          when 'FinishTrashCleanup has receipts only' {
+            agent_loadout.application -> agent_loadout.application 'Use SAME freshly normalized exact leaf/receipts ONLY; no current/native/Reviews/config/Source/clock or retention read'
+          }
+        }
+        agent_loadout.application -> agent_loadout.planner.reconstruct 'Require exact unchanged progress/finite target'
+        alt {
+          when 'Checkpoint changed or remaining target gained positive root: return' {
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'Refuse STALE_PLAN; no new child/effect'
+          }
+          when 'Exact recovery handoff valid' {
+            agent_loadout.application -> agent_loadout.applier.apply 'Exact RecoverBody/no material + SAME invocation/runner; no cleanup clock use'
+            agent_loadout.applier.apply -> agent_loadout.journals 'Durable child resolution_of=stable AttemptRef' {
+              description 'Only durable initial child classification permits dependent work. Initial visible/unknown write -> InitialJournalUnsettled/ReobserveAttempt with frozen refs and NO checkpoint. Any checked visible child reserves source until normalized; never progress parent or create a competing child. No parent resolved_by/overlay/ack; interrupted child ContinueResolution retains SAME target.'
+            }
+            alt {
+              when 'FinishPrune: remaining moves' {
+                agent_loadout.applier.apply -> agent_loadout.filesystem.move_to_trash 'For each exact pair: write-ahead -> NOREPLACE -> both-parent sync'
+                alt {
+                  when 'Before/after sync or observation fails: return' {
+                    agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'Interrupted/uncertain; prior durable moves stay pruned'
+                  }
+                  when 'All finite moves durable and verified' {
+                    agent_loadout.applier.apply -> agent_loadout.journals 'SAME durable CHILD terminal replacement: PruneApplied + exact moved set/pending receipts; only THEN cleanup eligibility'
+                    agent_loadout.applier.apply -> agent_loadout.applier.cleanup_progress 'SAME uninterrupted live ReadyFinal guard: only NOW receipt-pinned non-authoritative disposal' {
+                      description 'Keep the existing acquisition context open through cleanup; no duplicate entry or separate guard close. Any later managed-cleanup request explicitly enters a new LifecycleLock.acquire(existing FINAL route) context, reacquires the SAME Bound inode and refreshes required receipts/checkpoints while retaining the receipt-only dependency boundary.'
+                    }
+                    alt {
+                      when 'Partial deletion fails or process interrupted: return' {
+                        agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'CleanupPending: prune applied; exact receipts retained'
+                      }
+                      when 'Pinned roots absent and parents synchronized' {
+                        agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'Pruned; cleanup complete, no Publication'
+                      }
+                    }
+                  }
+                }
+              }
+              when 'FinishTrashCleanup: matching terminal authority + pending receipt record already DURABLY resolved' {
+                agent_loadout.applier.apply -> agent_loadout.applier.cleanup_progress 'SAME live ReadyFinal guard: no-follow receipt-only resume for trash/detached-runtime/UNUSED_RESTART origins; partial progress okay' {
+                  description 'Durable matching terminal+pending receipts permit owner-write ONLY on pinned receipt-owned disposable directories. UNUSED_RESTART binds ORIGINAL AttemptRef/resource role/confined outer locator/parent-root identities/candidate identity: consumed child -> unused outer only; reuse/unmoved -> outer plus original child. Runtime/wrapper/native-parent stages follow same rule. Never installed/borrowed/Source objects, by-ID lookup, restored CallerOwned or orphan bypass. Parent-fsync failure remains pending; validated terminal child + original ancestor facts suffice without parent rewrite. No current/native/Review/config/Source/retention health dependency.'
+                }
+                alt {
+                  when 'Exact original receipt root is still present' {
+                    agent_loadout.applier.apply -> agent_loadout.filesystem.dispose_tree 'Borrow receipt-pinned checked parent/root + ORIGINAL leaf/fingerprint; same no-follow disposal/owner-write/parent-sync primitive, NEVER fake OwnedStage or CallerOwned'
+                  }
+                  when 'Exact original receipt root is positively absent' {
+                    agent_loadout.applier.apply -> agent_loadout.filesystem.synchronize_exact_after 'Use pinned ORIGINAL parent/leaf: require exact absence + parent binding, synchronize parent, recheck BEFORE receipt completion; no installed-ID lookup'
+                  }
+                }
+                alt {
+                  when 'Receipt root replaced/escape or cleanup failure: return' {
+                    agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'CleanupPending/refusal; unrelated lifecycle remains allowed'
+                  }
+                  when 'All exact receipt roots absent and their containing parents synchronized' {
+                    agent_loadout.applier.apply -> agent_loadout.applier.authority_outcome 'Durable child CleanupCompleted; parent unchanged'
+                    agent_loadout.inspector.attempt_lineage -> agent_loadout.applier.execution_result 'Derive ancestor cleanup completion from child alone'
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

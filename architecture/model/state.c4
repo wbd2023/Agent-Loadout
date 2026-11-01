@@ -9,14 +9,17 @@ model {
     review_authority = store 'Review authority (reviews.json)' {
       #current_authority #mutable #machine_local
     }
-    observations = store 'observations.json' {
+    observations = store 'Revision observations (observations.json)' {
       #mutable #machine_local
     }
-    preparations = store 'Review material' {
-      #immutable #machine_local
-    }
-    baseline_receipt = store 'Baseline import receipt' {
-      #immutable #machine_local
+    preparations = store 'Durable preparation store' {
+      #machine_local #planned
+      material = path 'Immutable preparation.json and material/' {
+        #immutable #planned
+      }
+      decisions = store 'Append-only rejection records' {
+        #mutable #planned
+      }
     }
     plans = store 'Saved Plans' {
       #immutable #machine_local
@@ -31,8 +34,8 @@ model {
       #immutable
       library = path 'Library Skill files'
       shared_view = path 'Shared View'
-      omp_view = path 'OMP additions View'
-      claude_view = path 'Claude effective View'
+      addition_views = path 'views/additions/<group>'
+      effective_views = path 'views/effective/<group>'
     }
     publications = store 'Immutable Publication wrappers' {
       #immutable
@@ -57,14 +60,20 @@ model {
     runtime_root = path '$HOME/.agents/agent-loadout' {
       #standard_path
     }
-    shared_root = path '$HOME/.agents/skills' {
-      #generated #standard_path
+    binding_path = path '$HOME/.agents/agent-loadout.binding.json' {
+      #standard_path #planned
     }
-    claude_root = path '$HOME/.claude/skills' {
-      #generated #standard_path
+    installation_binding = store 'Canonical installation binding' {
+      #current_authority #machine_local #planned
+      description 'One Pending/Bound installation-to-state-root choice, not a second Review ledger.'
     }
-    omp_setting = setting 'OMP additions discovery setting' {
-      #mutable #integration_contract
+    discovery_roots = path 'Configured owned discovery leaves' {
+      #generated #machine_local #planned
+      description 'Derived from concrete machine bindings; identical physical selectors share ownership.'
+    }
+    omp_settings = setting 'Configured native OMP profile settings' {
+      #mutable #integration_contract #planned
+      description 'Only each recorded profile customDirectories value, never whole YAML files.'
     }
     lock = path 'catalog.lock' {
       #mutable #standard_path
@@ -72,7 +81,7 @@ model {
   }
 
   operator .writes agent_loadout.desired 'Owns portable policy'
-  operator .writes agent_loadout.locations 'Binds Directory Source roots on this machine'
+  operator .writes agent_loadout.locations 'Owns Source roots and machine Harness bindings'
 
   agent_loadout.desired .located_at agent_loadout.config_root
   agent_loadout.locations .located_at agent_loadout.config_root
@@ -81,8 +90,8 @@ model {
   agent_loadout.preparations .located_at agent_loadout.state_root
   agent_loadout.plans .located_at agent_loadout.state_root
   agent_loadout.journals .located_at agent_loadout.state_root
-  agent_loadout.baseline_receipt .located_at agent_loadout.state_root
   agent_loadout.lock .located_at agent_loadout.state_root
+  agent_loadout.installation_binding .located_at agent_loadout.binding_path
   agent_loadout.source_cache .located_at agent_loadout.cache_root
   agent_loadout.generations .located_at agent_loadout.runtime_root
   agent_loadout.publications .located_at agent_loadout.runtime_root
@@ -90,8 +99,7 @@ model {
   agent_loadout.current .located_at agent_loadout.runtime_root
 
   agent_loadout.preparations .references agent_loadout.observations 'Binds first-observed evidence'
-  agent_loadout.review_authority .references agent_loadout.preparations 'Assisted approvals cite Review material'
-  agent_loadout.review_authority .references agent_loadout.baseline_receipt 'Imported approvals cite baseline evidence'
+  agent_loadout.review_authority .references agent_loadout.preparations 'Approval preparation_id cites immutable confirmation/body facts, not live availability'
   agent_loadout.plans .references agent_loadout.review_authority 'Binds exact required approval IDs'
   agent_loadout.journals .references agent_loadout.plans 'Binds one attempt to its exact Plan'
 }

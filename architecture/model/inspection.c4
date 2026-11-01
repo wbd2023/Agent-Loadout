@@ -1,0 +1,312 @@
+model {
+  extend agent_loadout.source_acquisition {
+    inspect_skill = operation 'inspect_skill' {
+      #implemented
+      description 'Inspect one selected Directory Skill. Resolve Provider, selected entry, and machine root in that order; observe the bound tree; accept the declared name before the expected hash. Only success constructs SkillInspection. Neither observation nor accepted inspection grants Review approval, retains payload bytes, or freezes the mutable Source.'
+      metadata {
+        implementation 'src/agent_loadout/sources.py:inspect_skill'
+        signature '(desired: DesiredPolicy, locations: DirectoryLocations, provider: str, name: str) -> SkillInspection | LoadoutError'
+        evidence 'tests/test_directory_source.py:DirectorySourceTests.test_unselected_name_precedes_missing_machine_binding'
+      }
+    }
+    tree = contract '_Tree' {
+      #implemented #internal
+      description 'Structural Protocol for a bound reader: observe() -> _Observation | LoadoutError. It observes content without granting trust or retaining its bytes. This is not a nominal base class or a Git backend extension registry.'
+      metadata {
+        implementation 'src/agent_loadout/sources.py:_Tree'
+      }
+    }
+    directory_tree = type '_DirectoryTree' {
+      #implemented #internal
+      description 'Frozen bound reader carrying the machine root, DirectorySelection, and diagnostic addresses. observe() delegates to _observe_tree with self._read and DirectoryProvenance. _read opens the root without following links, captures its identity, walks the selection, reopens the configured root, and checks the binding before returning a digest.'
+      metadata {
+        implementation 'src/agent_loadout/sources.py:_DirectoryTree'
+        composition 'src/agent_loadout/sources.py:_inspect_skill_tree'
+        evidence 'tests/test_directory_source.py:DirectorySourceTests.test_final_root_rebinding_refusal_precedes_metadata_and_hash_mismatch'
+      }
+    }
+    observation = type '_Observation' {
+      #implemented #internal
+      description 'Private frozen report: provenance: SourceProvenance, declared_name: str, tree_hash_version: int, tree_sha256: str. Successful acquisition and frontmatter parsing produced these facts, but selected-name/hash acceptance has not happened. This is not approval, retained bytes, or the public SkillInspection result.'
+      metadata {
+        implementation 'src/agent_loadout/sources.py:_Observation'
+      }
+    }
+    observe_tree = operation '_observe_tree' {
+      #implemented #internal
+      description 'Create one fresh SkillMetadataConsumer and pass it to the supplied read callback. UTF-8 processing happens during that read. Only after successful traversal and root-binding checks does parse_name() interpret the completed retained prefix and construct _Observation.'
+      metadata {
+        implementation 'src/agent_loadout/sources.py:_observe_tree'
+        signature '(read: Callable[[FileConsumer[None]], bytes | LoadoutError], provenance: SourceProvenance, error_address: Address[ValueNode]) -> _Observation | LoadoutError'
+      }
+    }
+    file_consumer_factory = operation '_inspect_skill_tree.file_consumer_factory' {
+      #implemented #internal
+      description 'Local callback captured by Source composition, not a factory Protocol. Each invocation creates a fresh FileHashConsumer from a checked mode. Only a regular immediate child named SKILL.md receives _ObservedFileConsumer(primary, observers=(metadata,)); nested markdown and all other regular files receive the primary hash consumer directly.'
+      metadata {
+        implementation 'src/agent_loadout/sources.py:_inspect_skill_tree.file_consumer_factory'
+        signature '(name: str, mode: int, is_root_entry: bool) -> FileConsumer[bytes]'
+        evidence 'tests/test_directory_source.py:DirectorySourceTests.test_root_markdown_hashes_suffix_and_decodes_across_chunk_boundary'
+      }
+    }
+    observed_file_consumer = type '_ObservedFileConsumer' {
+      #implemented #internal
+      description 'Single-use composition of primary: FileConsumer[Result] and observers: tuple[FileConsumer[None], ...]. update(chunk) calls the primary before observers. finish() calls observers in order before the primary and returns only the primary Result. Any consumer failure aborts the operation.'
+      metadata {
+        implementation 'src/agent_loadout/sources.py:_ObservedFileConsumer'
+        selected_route 'Result=bytes; primary FileHashConsumer; one SkillMetadataConsumer observer returning None'
+      }
+    }
+    target_inspect_skill = operation 'inspect_skill (target2)' {
+      #planned
+      description 'Planned selected-only facade, distinct from implemented schema1 Directory inspection. Directory and Git construct a bound _Tree, share observation and accept the declared name before the real selected expected hash. It does not inspect an inventory or retain payload.'
+      metadata {
+        intended_module 'src/agent_loadout/sources.py'
+        signature 'Directory: (desired: target DesiredPolicy, locations: MachineBindings, provider: str, name: str) -> SkillInspection | LoadoutError. Git typed overload additionally borrows session: matching LIVE GitObjectSession; no process dependencies or inventory CaptureSpec are required by this facade.'
+        selection 'Resolve configured Provider, selected Library entry and required machine-root/configured-origin binding in that order. Preserve existing Directory root-refusal ordering before frontmatter/name/hash acceptance. Source owns exact selected provenance, configured Git bounds, complete payload safety and common name-before-hash acceptance; only success constructs SkillInspection.'
+        coverage 'Observe ONLY the selected complete payload. No automatic discovery, whole-inventory requirement or manufactured skill_roots/CaptureSpec. Valid unsafe-payload kinds in unselected Git siblings do not become refusals merely because a containing object is parsed; every traversed ancestor still receives complete object framing/identity/name/duplicate validation. Selection dot includes every descendant.'
+        lifetime 'The caller acquires/reuses one operation-local Git session per exact normalized origin/OID, including distinct mixed OIDs, and passes the matching LIVE session through this overload. This facade never acquires, closes, finalizes, queries completion, records age, writes authority or consults globals. Planning closes/checks AFTER guarded selected replay under SAME admitted guard, BEFORE pure planning/NoOp/save. Staged Desired/Initialize uses SourceMaterial for EVERY target entry; Application owns ONE session set across unlocked staging AND final guarded selected replay, then closes/checks under SAME final guard BEFORE reconstruction/RevalidatedPlan/attempt. Permitted non-Initialize whole-generation reuse still requires Desired selected replay; it is not a per-name material route or Initialize absence exception. Changed required origin/OID refuses stale without guarded fetch/retry. Retained intents remain Source-free; Preparation bytes serve Review/Inspect only.'
+      }
+    }
+    target_selected_tree = operation '_selected_tree (target2)' {
+      #planned #internal
+      description 'Source-owned selected lookup and typed Directory/Git reader construction. Reuses the existing one-selected-tree _Tree.observe seam, not BoundInventorySource or an acquisition factory.'
+      metadata {
+        intended_module 'src/agent_loadout/sources.py'
+        signature 'Directory: (desired: target DesiredPolicy, locations: MachineBindings, provider: str, name: str) -> tuple[_Tree, TreeIdentity] | LoadoutError. Git typed overload additionally requires session: matching LIVE GitObjectSession.'
+        directory 'After Provider/selected-entry/machine-root checks, bind the real DirectorySelection and root using existing _DirectoryTree mechanics. Native checked traversal, fresh root reopen and existing refusal ordering remain unchanged; target2 lookup is planned, not a claim that the implemented schema1 entry point supports Git.'
+        git 'Require configured normalized origin, exact selected full OID and path within configured skill_roots; bind the Source-private _GitTree only to a LIVE session with matching origin/OID/pinned-stage/AcquiredCommit proof. No inventory scope is constructed. Return the genuine selected expected identity, never a fake all-zero acceptance policy.'
+      }
+    }
+    git_tree = type '_GitTree' {
+      #planned #internal
+      description 'Planned private selected Git adapter structurally conforming to the existing _Tree.observe interface. It borrows exact pinned objects from a matching LIVE session and returns the same private _Observation as Directory.'
+      metadata {
+        intended_module 'src/agent_loadout/sources.py'
+        fields 'Checked configured origin; exact selected revision/path and diagnostic addresses; borrowed matching LIVE GitObjectSession. No inventory CaptureSpec, durable observation, process ownership or payload snapshot.'
+        interface 'observe() -> _Observation | LoadoutError delegates to _observe_tree with self._read and exact GitProvenance. _read(metadata: FileConsumer[None]) -> bytes | LoadoutError uses Source-owned raw-object walking and existing FileHashConsumer/DirectoryHashConsumer framing; attach metadata only to immediate regular root SKILL.md.'
+        validation 'Read raw components/OIDs, verify complete ancestor object framing/identity and exact selected path binding, then check EVERY selected payload descendant for safe types/modes/bytes. Do not traverse or apply payload-safety policy to unselected siblings. Complete selected objects and pinned proof checks precede frontmatter parsing, then common selected-name/hash acceptance. Root markdown is full-stream strict UTF8; nested markdown and other files are binary.'
+        lifetime 'Borrow synchronous bounded object I/O only while the matching session is LIVE; no escaping iterator, acquisition, close, completion query, authority write or separate process driver. Private adapter method-shape conformance is not nominal inheritance or a new kind registry.'
+      }
+    }
+  }
+
+  extend agent_loadout.filesystem {
+    open_directory_root = operation 'open_directory_root' {
+      #implemented
+      description 'Context manager yielding a pinned descriptor for a normalized absolute Directory root, reached without following any path component. The context owns and closes the root descriptor. _DirectoryTree uses a second independent open to check the configured root binding after the walk.'
+      metadata {
+        implementation 'src/agent_loadout/filesystem.py:open_directory_root'
+      }
+    }
+    inspect_tree = operation 'inspect_tree' {
+      #implemented
+      description 'Processing-independent checked traversal with supplied file and directory callables. Borrow root_fd, own its duplicate, classify entries and check modes before fresh consumer construction, deliver complete original chunks, and visit every child in native directory order even if its result is ignored. No result escapes until its checked scope verifies stability and closes owned handles; processing exceptions propagate.'
+      metadata {
+        implementation 'src/agent_loadout/filesystem.py:inspect_tree'
+        factories 'file_consumer_factory: Callable[[str, int, bool], FileConsumer[Result]]; directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]]'
+        lifecycle 'File finish only after successful EOF. Child checked scope and entry pin complete before parent.add(name, value). Directory finish only after all children, followed by its own stability check and cleanup.'
+        evidence 'tests/test_filesystem.py:FilesystemTests.test_non_hash_consumers_count_binary_empty_and_nested_files; tests/test_filesystem.py:FilesystemTests.test_ignoring_child_values_cannot_hide_an_unsafe_descendant'
+      }
+    }
+    file_consumer = contract 'FileConsumer' {
+      #implemented
+      description 'Structural Protocol: update(chunk: bytes, /) -> None; finish() -> Result. Original bytes arrive synchronously; successful EOF is the only completion signal. A failed read or update does not call finish(). Consumers receive neither descriptors nor escaping iterators. Result is generic, not necessarily a digest.'
+      metadata {
+        implementation 'src/agent_loadout/filesystem.py:FileConsumer'
+      }
+    }
+    directory_consumer = contract 'DirectoryConsumer' {
+      #implemented
+      description 'Structural Protocol: add(name: str, value: Result, /) -> None; finish() -> Result. Each child is fully inspected before add(), and finish() follows every child. Ignoring an added value cannot skip traversal or descendant safety checks. The directory result remains provisional until its checked scope succeeds.'
+      metadata {
+        implementation 'src/agent_loadout/filesystem.py:DirectoryConsumer'
+      }
+    }
+  }
+
+  extend agent_loadout.skill_metadata {
+    skill_metadata_consumer = type 'SkillMetadataConsumer' {
+      #implemented
+      description 'Fresh UTF-8 stream validator returning None from finish(). update() decodes the full original stream, including bytes beyond bounded text retention; finish() validates EOF. parse_name() separately reads the completed prefix and requires one literal frontmatter name. UTF-8 or EOF refusal can occur during traversal, before an unsafe later sibling; frontmatter interpretation alone is deferred.'
+      metadata {
+        implementation 'src/agent_loadout/metadata.py:SkillMetadataConsumer'
+        evidence 'tests/test_directory_source.py:DirectorySourceTests.test_root_markdown_validates_utf8_beyond_retained_prefix_and_at_eof; tests/test_directory_source.py:DirectorySourceTests.test_markdown_eof_refusal_precedes_an_unsafe_later_sibling'
+      }
+    }
+  }
+
+  extend agent_loadout.integrity {
+    file_hash_consumer = type 'FileHashConsumer' {
+      #implemented
+      description 'Fresh single-use file state. Hash every original byte and, at successful EOF, frame the content digest with checked file permissions as a tree-hash-v2 node. finish() returns bytes.'
+      metadata {
+        implementation 'src/agent_loadout/integrity.py:FileHashConsumer'
+      }
+    }
+    directory_hash_consumer = type 'DirectoryHashConsumer' {
+      #implemented
+      description 'The class object itself is the supplied directory factory: DirectoryHashConsumer(mode) creates fresh state inside each checked directory scope. add(name, bytes) collects completed child digests. finish() sorts child names and frames checked permissions as a tree-hash-v2 directory node, returning bytes. Canonical sorting belongs here, not to filesystem traversal.'
+      metadata {
+        implementation 'src/agent_loadout/integrity.py:DirectoryHashConsumer'
+      }
+    }
+  }
+
+  agent_loadout.source_acquisition.inspect_skill .creates agent_loadout.source_acquisition.directory_tree 'Binds selected Directory tree' {
+    #implemented #internal
+    description '_selected_tree checks DirectoryPolicy, selected entry, then DirectoryLocations root. Git policy data is implemented, but Git acquisition is unsupported.'
+    metadata {
+      implementation 'src/agent_loadout/sources.py:_selected_tree'
+    }
+  }
+  agent_loadout.source_acquisition.inspect_skill .calls agent_loadout.source_acquisition.tree 'observe()' {
+    #implemented #internal
+    description 'Runtime call through a structural annotation, not nominal inheritance or an import of an implementation through the Protocol.'
+  }
+  agent_loadout.source_acquisition.directory_tree .conforms_to agent_loadout.source_acquisition.tree 'Structurally conforms: observe()' {
+    #implemented #internal
+    description '_DirectoryTree does not inherit from _Tree.'
+  }
+  agent_loadout.source_acquisition.tree .references agent_loadout.source_acquisition.observation 'observe() result, or LoadoutError' {
+    #implemented #internal
+  }
+  agent_loadout.source_acquisition.directory_tree .calls agent_loadout.source_acquisition.observe_tree 'Coordinates observation' {
+    #implemented #internal
+  }
+  agent_loadout.source_acquisition.directory_tree .supplies agent_loadout.source_acquisition.observe_tree 'self._read + provenance' {
+    #implemented #internal
+    description 'The read callback accepts FileConsumer[None] and returns checked digest bytes or LoadoutError. No separate callback Protocol exists.'
+  }
+  agent_loadout.source_acquisition.directory_tree .creates agent_loadout.domain.directory_provenance 'Resolved root + selection path' {
+    #implemented #internal
+  }
+  agent_loadout.source_acquisition.directory_tree .reads sources.directories 'Reads bound Directory selection' {
+    #implemented
+    description 'Canonical Directory Source I/O fact: _read opens the configured root, traverses the selected relative path, and reopens the root to verify binding.'
+    metadata {
+      implementation 'src/agent_loadout/sources.py:_DirectoryTree._read'
+    }
+  }
+  agent_loadout.source_acquisition.directory_tree .calls agent_loadout.filesystem.open_directory_root 'Pins root; reopens to verify binding' {
+    #implemented
+  }
+  agent_loadout.source_acquisition.directory_tree .calls agent_loadout.filesystem.inspect_tree 'via _inspect_skill_tree' {
+    #implemented
+    description 'Canonical checked-walk call. Source maps actual traversal, I/O, stability and UTF-8 exceptions to attributed LoadoutError values. Result=bytes on this route.'
+    metadata {
+      implementation 'src/agent_loadout/sources.py:_inspect_skill_tree'
+    }
+  }
+  agent_loadout.source_acquisition.directory_tree .supplies agent_loadout.filesystem.inspect_tree 'File callback + directory class' {
+    #implemented #internal
+    description '_inspect_skill_tree supplies its local file_consumer_factory and the DirectoryHashConsumer class itself. Filesystem owns invocation after classification and mode checks; Sources owns processing composition.'
+    metadata {
+      implementation 'src/agent_loadout/sources.py:_inspect_skill_tree'
+    }
+  }
+  agent_loadout.source_acquisition.observe_tree .creates agent_loadout.skill_metadata.skill_metadata_consumer 'One fresh metadata observer' {
+    #implemented #internal
+  }
+  agent_loadout.source_acquisition.observe_tree .calls agent_loadout.skill_metadata.skill_metadata_consumer 'parse_name() after checked read' {
+    #implemented #internal
+    description 'The supplied read must finish both traversal and root-binding verification before frontmatter parsing; UTF-8 updates and EOF validation already happened during traversal.'
+  }
+  agent_loadout.source_acquisition.observe_tree .creates agent_loadout.source_acquisition.observation 'Private observed facts' {
+    #implemented #internal
+  }
+  agent_loadout.source_acquisition.observation .contains agent_loadout.domain.source_provenance 'Observed provenance' {
+    #implemented #internal
+  }
+  agent_loadout.source_acquisition.inspect_skill .references agent_loadout.source_acquisition.observation 'Accepts name, then expected hash' {
+    #implemented #internal
+    description 'A private observation is not yet an accepted selected inspection. Either mismatch returns LoadoutError, without constructing SkillInspection.'
+  }
+  agent_loadout.source_acquisition.inspect_skill .creates agent_loadout.domain.skill_inspection 'Only after selected acceptance' {
+    #implemented
+    description 'Success returns Provider/name, resolved provenance and checked tree identity. This is not Review approval or retained payload.'
+  }
+
+  agent_loadout.filesystem.inspect_tree .calls agent_loadout.source_acquisition.file_consumer_factory 'Dispatches supplied file callable' {
+    #implemented #internal
+    description 'Runtime callback invocation, not a filesystem import of sources.py. Pass checked name, permission mode and root-entry flag; obtain fresh FileConsumer[Result].'
+  }
+  agent_loadout.filesystem.inspect_tree .calls agent_loadout.integrity.directory_hash_consumer 'Dispatches supplied class factory' {
+    #implemented
+    description 'Runtime invocation of the DirectoryHashConsumer class supplied by Source, not a filesystem import of integrity.py. Pass the checked directory mode to create fresh DirectoryConsumer[bytes].'
+  }
+  agent_loadout.source_acquisition.file_consumer_factory .creates agent_loadout.integrity.file_hash_consumer 'Fresh primary for every regular file' {
+    #implemented #internal
+  }
+  agent_loadout.source_acquisition.file_consumer_factory .creates agent_loadout.source_acquisition.observed_file_consumer 'Regular root SKILL.md only' {
+    #implemented #internal
+    description 'Wrap the fresh hash primary with the one captured metadata observer. All other regular files return the hash primary directly.'
+  }
+  agent_loadout.source_acquisition.observed_file_consumer .contains agent_loadout.filesystem.file_consumer 'Primary Result; observers None' {
+    #implemented #internal
+    description 'primary: FileConsumer[Result]; observers: tuple[FileConsumer[None], ...]. This is consumer composition, distinct from structural conformance.'
+  }
+  agent_loadout.source_acquisition.observed_file_consumer .conforms_to agent_loadout.filesystem.file_consumer 'Structurally conforms: Result' {
+    #implemented #internal
+    description 'No nominal inheritance. The composite returns its primary Result; selected Directory inspection specializes Result to bytes.'
+  }
+  agent_loadout.integrity.file_hash_consumer .conforms_to agent_loadout.filesystem.file_consumer 'Structurally conforms: bytes' {
+    #implemented
+    description 'Method-shape compatibility only. integrity.py does not import filesystem.py.'
+  }
+  agent_loadout.skill_metadata.skill_metadata_consumer .conforms_to agent_loadout.filesystem.file_consumer 'Structurally conforms: None' {
+    #implemented
+    description 'Method-shape compatibility only. metadata.py does not import filesystem.py. The observer result is None, not the primary tree digest.'
+  }
+  agent_loadout.integrity.directory_hash_consumer .conforms_to agent_loadout.filesystem.directory_consumer 'Structurally conforms: bytes' {
+    #implemented
+    description 'Method-shape compatibility only. integrity.py does not import filesystem.py.'
+  }
+  agent_loadout.filesystem.inspect_tree .calls agent_loadout.filesystem.file_consumer 'Dispatches update; successful-EOF finish' {
+    #implemented
+    description 'Deliver each original chunk synchronously. Do not invoke finish after a failed read/update. Any finish result is provisional until the checked scope succeeds and owned handles close.'
+  }
+  agent_loadout.filesystem.inspect_tree .calls agent_loadout.filesystem.directory_consumer 'Dispatches add; all-child finish' {
+    #implemented
+    description 'Inspect every child in native order, complete its checked scope and close nested handles, then add(name, value). Finish only after all children. Consumers cannot hide unsafe descendants by ignoring values.'
+  }
+  agent_loadout.source_acquisition.target_inspect_skill .calls agent_loadout.source_acquisition.target_selected_tree 'Bind ONE selected Directory or Git tree' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.target_selected_tree .creates agent_loadout.source_acquisition.directory_tree 'Target2 lookup; existing native selected mechanics' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.target_selected_tree .creates agent_loadout.source_acquisition.git_tree 'Checked selected origin/OID/path + matching LIVE session' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.target_inspect_skill .calls agent_loadout.source_acquisition.tree 'observe(): common selected-only seam' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.target_inspect_skill .references agent_loadout.source_acquisition.observation 'Exact provenance; accept name BEFORE expected hash' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.target_inspect_skill .creates agent_loadout.domain.skill_inspection 'Only accepted selected payload; not trust/material/finalization' {
+    #planned
+  }
+  agent_loadout.source_acquisition.git_tree .conforms_to agent_loadout.source_acquisition.tree 'Structurally conforms: observe()' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.git_tree .references agent_loadout.source_acquisition.git_object_session 'Borrow matching LIVE exact origin/OID proof and raw objects' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.git_tree .calls agent_loadout.source_acquisition.observe_tree 'Same deferred frontmatter observation' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.git_tree .supplies agent_loadout.source_acquisition.observe_tree 'self._read + exact selected GitProvenance' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.git_tree .creates agent_loadout.domain.git_provenance 'Configured origin + exact selected revision/path' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.git_tree .references agent_loadout.integrity.file_hash_consumer 'Original complete selected blob bytes' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.git_tree .references agent_loadout.integrity.directory_hash_consumer 'Same canonical selected tree2 framing' {
+    #planned #internal
+  }
+}

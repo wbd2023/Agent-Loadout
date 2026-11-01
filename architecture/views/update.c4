@@ -1,39 +1,217 @@
 views {
   dynamic view update_and_review {
-    title 'Update preparation and Review'
-    description 'How explicitly selected Source contents become a content-bound approval and proposed configuration change.'
-    operator -> agent_loadout.cli 'Requests exact revision or Directory inspection'
-    agent_loadout.cli -> agent_loadout.application 'Starts preparation'
-    agent_loadout.application -> agent_loadout.configuration 'Loads policy and machine bindings'
-    agent_loadout.application -> agent_loadout.updates 'Coordinates update'
-    agent_loadout.updates -> agent_loadout.source_acquisition 'Reads exact contents'
+    #planned
+    title 'Prepare, Review, then plan separately'
+    description 'For operators and application maintainers: authored requests become checked runtime Source inputs and exact retained subjects inside Application. Build borrows Application-owned RetainedMaterial matching the exact baseline, or None IFF affected_names is empty including PublishedBefore; Application closes it on EVERY build exit before install. One Git acquisition stays live through durable observation/build/classified install, then process scopes close/check. Application explicitly disposes positively unused object stages and unmoved same-ID duplicates BEFORE their checked base leases close; moved/possible/live/borrowed/journal-claimed material is never deleted. session_failure is process completion only; disposal refusals accumulate separately in actual-attempt-order cleanup_failures. Known installed/reused stays Created, possible install stays ORIGINAL uncertainty, and only known no-install plus nonempty disposal failures yields NotCreated(primary, cleanup_failures); otherwise primary refusal is bare LoadoutError. Original exceptions/cancellation propagate. Immutable material verification ignores individual history entries; inspection alone reads complete history separately. Review validates the COMPLETE body.choices proposal BEFORE approval; humans apply policy and request planning separately. Directory needs no Git soak/dummy lifecycle.'
+    global style implementation_status
+
+    operator -> agent_loadout.desired 'Explicitly authors target Source identity/policy when needed'
+    operator -> agent_loadout.locations 'Explicitly authors target Directory/Harness bindings when needed'
+    operator -> agent_loadout.cli 'Requests Provider, DirectoryRequest or exact GitRevisionRequest, explicit paths and PreparationChoices references'
+    agent_loadout.cli -> agent_loadout.application 'Dispatch AUTHORED PrepareRequest; pass SAME captured invocation and runner, never CaptureSpecs/subjects/session'
+    agent_loadout.application -> agent_loadout.configuration 'Checked target2 human policy/bindings; resolve authored Provider/kind/paths'
     alt {
-      when 'Directory Source' {
-        agent_loadout.source_acquisition -> sources.directories 'Reads resolved Directory root'
+      when 'Application explicitly selects the existing Bound FINAL route' {
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); enter returned CM ONCE; immediate/entry LoadoutError unchanged -> return' {
+          description 'An immediate refusal returns without entry; an entry-yielded refusal excludes all dependent work. Success borrows the SAME ReadyFinal guard without separate guard entry/close. The acquisition context owns release/close exactly once on normal return, exception or cancellation without swallowing body exceptions. ReadyFinal proves canonical Bound/root/held-inode identity, not all-record health.'
+        }
       }
-      when 'Git Source' {
-        agent_loadout.source_acquisition -> sources.git 'Fetches pinned objects'
+      when 'Application explicitly selects an already allowed first-use bootstrap' {
+        agent_loadout.application -> agent_loadout.path_resolution.bootstrap_state 'Call EXPLICIT bootstrap_state(paths, route, now); enter returned CM ONCE; immediate/entry LoadoutError unchanged -> return' {
+          description 'Only this explicit bootstrap context may handle Pending/Bound-stage work; following work requires its yielded ReadyFinal guard. Bootstrap creates its own new inode, never captures/promotes an old installation inode, decodes/adopts old runtime/state or resets authority. The context owns close once on every exit without swallowing exceptions/cancellation; no separate guard entry/close.'
+        }
       }
     }
-    agent_loadout.application -> agent_loadout.lock 'Acquires before authority persistence'
-    agent_loadout.application -> agent_loadout.updates 'Revalidates Source result and clock'
+    agent_loadout.application -> agent_loadout.inspector.inspect 'inspect(guard, paths, validated lineage, SAME invocation, runner): installed truth, not desired claims'
     alt {
-      when 'Directory Source' {
-        agent_loadout.updates -> agent_loadout.preparations 'Writes Directory Review material'
+      when 'Foreign/corrupt/interrupted or required baseline unavailable: return' {
+        agent_loadout.inspector.inspect -> agent_loadout.errors.loadout_error 'Refuse invented/adopted before-state'
       }
-      when 'Git Source' {
-        agent_loadout.updates -> agent_loadout.observations 'Records first observation and checks soak'
-        agent_loadout.updates -> agent_loadout.preparations 'Writes Git Review material'
+      when 'Verified managed Publication or known installed Absent ONLY; no prospective root/native-array claim' {
+        agent_loadout.application -> agent_loadout.application 'Construct runtime-only PreparationRequest(resolved CaptureSpec, authored choices) and exact installed PreparationBaseline; generation ID/name index already binds before material, no per-tree locator'
+        agent_loadout.application -> agent_loadout.path_resolution.state_root_binding 'Capture immutable binding naming/placement view from this ReadyFinal for preparation StageID; no live guard or cross-release authority'
+        agent_loadout.application -> agent_loadout.application 'Exit the explicitly selected acquisition CM; context closes SAME borrowed guard ONCE before acquisition/material work; no guard-scoped evidence/authority survives release'
+        alt {
+          when 'baseline.affected_names is empty, INCLUDING empty PublishedBefore' {
+            agent_loadout.application -> agent_loadout.application 'before_material = None; never fabricate an empty RetainedMaterial lease'
+          }
+          when 'Nonempty exact affected-name set' {
+            agent_loadout.application -> agent_loadout.generation_management.open_retained_material 'Application OPENS/OWNS before_material for exact baseline VerifiedGeneration/affected_names; recheck generation ID, descriptor binding and original subjects'
+          }
+        }
+        agent_loadout.application -> agent_loadout.source_acquisition 'bind_inventory(resolved CaptureSpec) -> inert DirectoryDefinition | GitDefinition; no I/O, discovery or acquisition'
+        agent_loadout.application -> agent_loadout.filesystem.owned_stage 'Create bound preparation-role StageID outer from captured binding; Git ONLY uses separate create_disposable object namespace, never fake binding/orphan candidate. Retain operational locked base leases through explicit cleanup; close never deletes'
+        alt {
+          when 'Directory Source: no Git observation or wait' {
+            agent_loadout.application -> agent_loadout.source_acquisition 'Use DirectoryDefinition.source directly: BoundInventorySource with the real DirectoryCaptureSpec; no CM/completion/Git properties'
+            agent_loadout.application -> agent_loadout.updates 'build_preparation(request, baseline, BORROWED LIVE before_material | None, DirectoryAcquisition(source_reader), stage); no locator resolution or hidden retained-scope opening'
+          }
+          when 'Git Source: exact configured origin/full commit only' {
+            agent_loadout.application -> agent_loadout.source_acquisition 'ENTER private acquire_git(GitDefinition.revision: DERIVED GitRevisionSpec, SAME invocation, runner, caller-owned object stage), outside guard'
+            agent_loadout.source_acquisition -> agent_loadout.path_resolution.process_runner 'ENTER exact-origin fetch; consume stdout incrementally while runner drains stderr concurrently'
+            agent_loadout.source_acquisition -> agent_loadout.path_resolution.process_runner 'EXIT fetch; THEN completion() must prove exit0/no transport or finalization error BEFORE object/origin proof' {
+              navigateTo process_execution
+            }
+            alt {
+              when 'Fetch terminal evidence, exact-origin acquisition or complete object proof fails: return' {
+                agent_loadout.source_acquisition -> agent_loadout.errors.loadout_error 'Primary exact Source refusal; no observation/build or alternate origin/ref/date. All runner/acquisition scopes close; Application closes any before lease, explicitly disposes only unused owned stages before base-lease close, and reports NotCreated ONLY if disposal failures are nonempty, otherwise bare primary'
+              }
+              when 'Fetch finalized successfully AND full commit bytes/type/recomputed identity verify' {
+                agent_loadout.source_acquisition -> agent_loadout.application 'ONE live GitObjectSession(acquired: exact-origin AcquiredCommit); session owns registrations, borrows SAME runner batch I/O through install'
+                agent_loadout.application -> agent_loadout.source_acquisition 'GitDefinition.bind(SAME matching LIVE session) -> BoundInventorySource; check exact origin/OID, retain REAL GitCaptureSpec BEFORE observation/build/capture'
+                agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); SAME Bound inode, enter CM ONCE BEFORE Git observation; immediate/entry LoadoutError unchanged -> return' {
+                  description 'Only after successful entry reload/revalidate origin/OID/request/baseline; the acquisition context owns close once on every exit. Every early return closes any Application-owned before lease and all acquisition/process scopes, THEN explicitly disposes positively unused stages before their checked base leases close. Keep actual disposal failures separate from process completion, preserve original exceptions/cancellation and earlier observations; never delete consumed/possible/journal-owned/borrowed material.'
+                }
+                agent_loadout.application -> agent_loadout.updates 'record_first_observation(guard, honest session.acquired proof, current REAL GitCaptureSpec, trusted POST-acquisition UTC now)'
+                alt {
+                  when 'Relevant drift, clock rollback or unresolved observation persistence: return' {
+                    agent_loadout.updates -> agent_loadout.errors.loadout_error 'Primary refusal; NO build before observation durability and no rollback of possible observation/floor. Exit guard/acquisition and close any before lease; Application explicitly disposes unused stages before base closure. No successful creation/reuse or unresolved install: bare primary if cleanup_failures empty, else NotCreated(primary, REQUIRED NONEMPTY cleanup_failures)'
+                  }
+                  when 'Exact observation/floor durable' {
+                    agent_loadout.updates -> agent_loadout.observations 'Durable honest origin/OID pair; preserve earlier first time, never Git dates'
+                    agent_loadout.updates -> agent_loadout.application 'DURABLE RevisionObservationState -> select its exact origin/OID RevisionObservation'
+                    agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit acquisition CM; context closes SAME borrowed guard ONCE before capture/copy/diff; SAME borrowed batch session stays live, no guard-scoped evidence/authority survives release'
+                    agent_loadout.application -> agent_loadout.updates 'build_preparation(request, baseline, BORROWED LIVE before_material | None, GitAcquisition(SAME reader, DURABLE exact observation), stage); builder never closes/reopens lease or resolves old locators/Source'
+                  }
+                }
+              }
+            }
+          }
+        }
+        agent_loadout.updates -> agent_loadout.source_acquisition 'During build: SAME source_reader.capture_inventory(stage) -> complete CapturedInventory; Source owns raw bytes/framing/EOF and independent destination reread, not approval/soak policy'
+        agent_loadout.updates -> agent_loadout.filesystem.open_tree_destination 'For EACH exact affected before-name ONLY ENTER generated absent preparation slot; provisional0700, scoped private destination'
+        agent_loadout.updates -> agent_loadout.generation_management.retained_material 'before_material.copy_tree(name, destination, canonical consumer factories) -> ORIGINAL SkillSubject + Result; compare exact baseline subject, never resolve locator or old Source'
+        agent_loadout.generation_management.retained_material -> agent_loadout.filesystem.copy_tree 'ONE checked native walker: validate production/stability -> explicit destination seal(checked mode) -> consumer.finish -> close owned source/child-writer scopes'
+        agent_loadout.updates -> agent_loadout.filesystem.private_tree_destination 'Close each explicitly sealed destination scope; independently reread COMPLETE bytes/names/modes for full diff/choices/material; close ALL build traversal/writer/callback handles'
+        agent_loadout.application -> agent_loadout.generation_management.retained_material 'AFTER build unwinds on EVERY return/exception/cancellation: CLOSE Application-owned before_material if present; never carry it through install'
+        alt {
+          when 'Capture, full diff, independent reread or exact authored-reference resolution fails: return' {
+            agent_loadout.updates -> agent_loadout.application 'Primary refusal with no successful durable creation/reuse and no unresolved install effect; earlier durable observation remains'
+            agent_loadout.application -> agent_loadout.source_acquisition 'For Git: EXIT acquisition, close ALL process/producer scopes, THEN check completion; Directory has no session lifecycle'
+            agent_loadout.application -> agent_loadout.filesystem.cleanup_owned_stage 'Explicitly dispose ONLY positively unused caller-owned object/preparation stages, in actual attempt order; no moved/possible/live/borrowed/journal-claimed material'
+            agent_loadout.application -> agent_loadout.filesystem.owned_stage 'AFTER disposal attempts: descriptor-only CLOSE required checked base leases on every exit, including cleanup refusal'
+            agent_loadout.application -> operator 'No install: bare primary LoadoutError if cleanup_failures empty; else NotCreated(primary, REQUIRED NONEMPTY cleanup_failures), exit1; no directory-absence/earlier-observation claim. Original exception/cancellation propagates unchanged instead'
+          }
+          when 'Complete independently verified capture and sole canonical body.choices' {
+            agent_loadout.updates -> agent_loadout.application 'StagedPreparation: sole body.choices/proposed_inventory.scope bind complete material ID; temporary handles CLOSED, checked stage base lease retained; before_material already CLOSED'
+            agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); SAME Bound inode, enter CM ONCE BEFORE baseline/policy/observation/stage replay/install; immediate/entry LoadoutError unchanged -> return'
+            agent_loadout.application -> agent_loadout.updates 'install_preparation(guard, SAME source_reader, staged body/material, fresh checked CaptureSpec): baseline/policy/observation/material/install checks'
+            agent_loadout.updates -> agent_loadout.source_acquisition 'SAME reader.revalidate_inventory(body.proposed_inventory, fresh CaptureSpec): exact scope equality; Directory FULL inventory/root/content/manifests/coverage, Git pinned proof/objects OFFLINE while borrowed session LIVE; neither fetches or calls live completion'
+            alt {
+              when 'Known baseline/Source drift or corrupt same-ID refusal BEFORE installation: return after any owned Git finalization' {
+                agent_loadout.updates -> agent_loadout.application 'Classified primary refusal: invocation has no successful durable creation/reuse result AND no unresolved install effect, not a claim that no same-ID entry exists'
+                agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit acquisition CM; context closes SAME borrowed guard ONCE'
+                agent_loadout.application -> agent_loadout.source_acquisition 'For Git: EXIT acquisition/process scopes, THEN check completion; no active producer/callback survives'
+                agent_loadout.application -> agent_loadout.filesystem.cleanup_owned_stage 'Application explicitly disposes only positively unused/unmoved caller-owned stages before their required checked base leases close; retain actual-attempt-order disposal LoadoutErrors'
+                agent_loadout.application -> agent_loadout.filesystem.owned_stage 'Descriptor-only CLOSE after disposal attempts on every exit, even when cleanup refuses'
+                agent_loadout.application -> operator 'Bare primary if cleanup_failures empty; otherwise NotCreated(primary, REQUIRED NONEMPTY cleanup_failures), exit1. Preserve observations; no directory-absence claim; arbitrary exception/cancellation propagates original'
+              }
+              when 'Preparation installation visibility/durability uncertain: return effect-bearing report' {
+                agent_loadout.updates -> agent_loadout.application 'Classified pending PreparationPersistenceUncertain(exact ID/refs, ORIGINAL outcome); preserve moved/possibly installed preparation stage BEFORE cleanup'
+                agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit acquisition CM; context closes SAME borrowed guard ONCE'
+                agent_loadout.application -> agent_loadout.source_acquisition 'For Git: EXIT acquisition AFTER install classification; close ALL process/producer scopes, THEN session.completion() -> session_failure ONLY'
+                agent_loadout.application -> agent_loadout.filesystem.cleanup_owned_stage 'Explicitly dispose positively unused object/other caller-owned stages ONLY; preserve moved/possibly installed preparation bytes; collect cleanup_failures in actual attempt order'
+                agent_loadout.application -> agent_loadout.filesystem.owned_stage 'AFTER permitted disposal: descriptor-only CLOSE all required checked base leases on every exit, including cleanup refusal'
+                agent_loadout.application -> operator 'PreparationPersistenceUncertain(exact ID/refs, ORIGINAL outcome, session_failure, cleanup_failures); exit1, never downgrade to NotCreated/bare error or erase observation'
+              }
+              when 'Preparation durably installed OR existing exact same-ID material fully verified/reused' {
+                agent_loadout.updates -> agent_loadout.preparations.material 'Known durable immutable material: pending Created; reuse checks fixed decisions directory, NEVER individual history entries; positively unmoved duplicate remains disposable'
+                agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit preparation acquisition CM; context closes SAME borrowed guard ONCE'
+                agent_loadout.application -> agent_loadout.source_acquisition 'For Git: EXIT acquisition AFTER install/reuse classification; close ALL process/producer scopes, THEN completion -> session_failure ONLY; Directory has none'
+                agent_loadout.application -> agent_loadout.filesystem.cleanup_owned_stage 'Application explicitly disposes positively unused Git object stage, positively UNMOVED same-ID duplicate and other permitted unused stages; actual attempt order -> cleanup_failures, BEFORE base closure'
+                agent_loadout.application -> agent_loadout.filesystem.owned_stage 'Descriptor-only CLOSE required checked stage base leases on every exit, AFTER permitted disposal; never delete moved/possible/live/borrowed/journal-claimed material'
+                agent_loadout.application -> operator 'Created(exact preparation_id, body, material_refs, session_failure, cleanup_failures); retain Created even if either failure field set, exit1; exit0 ONLY None/empty. No consumed-stage deletion or observation rollback'
+                alt {
+                  when 'Human separately requests retained inspection before Review' {
+                    operator -> agent_loadout.application 'InspectPreparationRequest(exact preparation_id); no approval confirmation or current Source dependency'
+                    agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route) for coherent read-only inspection; enter returned CM ONCE; immediate/entry LoadoutError unchanged -> return'
+                    agent_loadout.application -> agent_loadout.updates 'read_preparation(guard, id): full immutable body/material + safe fixed decisions REAL directory; no individual history entries'
+                    agent_loadout.application -> agent_loadout.updates '_read_rejections(guard, LIVE VerifiedPreparation): complete strict existing history, filename-derived IDs/preparation/subject roles, deterministic record-ID order; own handles close'
+                    agent_loadout.updates -> agent_loadout.application 'Inspected(intact body/material, rejections: WHOLE tuple[RejectionRecord, ...] | LoadoutError); empty tuple success; history refusal retains body/material and exits1'
+                    agent_loadout.application -> agent_loadout.application 'Close VerifiedPreparation read lease; exit acquisition CM, which closes SAME borrowed read guard ONCE on every exit before returning retained evidence'
+                  }
+                  when 'Human proceeds directly to ordinary Review' {
+                    agent_loadout.application -> operator 'Review/material integrity does NOT read individual mutable rejection entries'
+                  }
+                }
+                operator -> agent_loadout.cli 'LATER ReviewRequest(preparation_id, confirm SAME ID, Approve(item_keys) or Reject(item_keys, reason))'
+                agent_loadout.cli -> agent_loadout.application 'Dispatch AUTHORED item-key selectors, never resolved SkillSubjects'
+                agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); enter returned CM ONCE BEFORE Review approval/floor OR rejection history; immediate/entry LoadoutError unchanged -> return' {
+                  description 'Direct acquisition precedes either decision branch; immediate refusal returns without entry and entry-yielded refusal excludes dependent work. Success borrows the SAME ReadyFinal guard without separate guard entry/close. Its context owns close exactly once on normal return, exception or cancellation without swallowing body exceptions. Reject stays configuration/observation/soak-independent; identity readiness adds no global-health/current/native/Source inspection.'
+                }
+                agent_loadout.application -> agent_loadout.updates 'read_preparation(exact requested ID): full OFFLINE immutable body/material + safe fixed decisions geometry; NO individual history enumeration/_read_rejections'
+                agent_loadout.updates -> agent_loadout.application 'Scoped VerifiedPreparation: sole body.choices, proposed_inventory.scope and exact immutable inventory/material index; unrelated malformed history does not gate Review'
+                agent_loadout.application -> agent_loadout.application 'Confirm SAME ID; resolve THIS retained index: Approve -> eligible selectable PROPOSED subjects only; Reject -> exact retained subjects in allowed before/proposed history roles'
+                alt {
+                  when 'Material fails, confirmation differs or keys are duplicate/missing/ambiguous/unselectable/wrong-role: return' {
+                    agent_loadout.application -> agent_loadout.errors.loadout_error 'No fact/history append, recapture or name/path/other-preparation fallback'
+                  }
+                  when 'Exact same-ID material and all requested subjects verified' {
+                    alt {
+                      when 'Human rejects exact retained subjects in permitted before/proposed decision-history roles' {
+                        agent_loadout.application -> agent_loadout.updates 'record_rejection(guard, preparation, exact history-role subjects, reason, explanatory UTC): validate safe container and requested append/exact retry occupant ONLY, never unrelated history/_read_rejections'
+                        agent_loadout.updates -> agent_loadout.preparations.decisions 'No-replace/sync existing-format exact record; immutable body unchanged; NO approval/config/proposal/Source/observation/soak gate, revocation or approval deletion'
+                        agent_loadout.updates -> agent_loadout.application 'Rejected(preparation_id, rejection_record_id, subjects, reason)'
+                        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit rejection-history acquisition CM; context closes SAME borrowed guard ONCE'
+                      }
+                      when 'Human approves exact explicitly listed proposed subjects, including alternatives' {
+                        agent_loadout.application -> agent_loadout.reviews 'read_authority: derive actual missing subjects; completed facts need no observation/re-soak'
+                        agent_loadout.application -> agent_loadout.configuration 'Load CURRENT complete validated desired/machine policy for proposal'
+                        agent_loadout.application -> agent_loadout.updates 'propose_configuration(exact preparation, current desired, locations): reads ONLY preparation.body.choices; PRE-APPEND gate'
+                        alt {
+                          when 'Current policy/authority unavailable, affected fields conflict or complete proposal invalid: return' {
+                            agent_loadout.application -> agent_loadout.errors.loadout_error 'NO new approval or dependent floor write; retained Preparation unchanged'
+                          }
+                          when 'Complete canonical proposal, including AlreadyApplied/unchanged documents, validates' {
+                            agent_loadout.updates -> agent_loadout.application 'PRECOMPUTED ConfigurationProposal: complete canonical owning documents/IDs/before expectations'
+                            agent_loadout.application -> agent_loadout.reviews 'approve(guard, exact preparation/confirmation/subjects, actual missing-set pending inputs, trusted UTC); independently recheck eligibility/revocations'
+                            alt {
+                              when 'New fact ineligible/revoked, wait pending or required floor unresolved: return' {
+                                agent_loadout.reviews -> agent_loadout.errors.loadout_error 'No approval append; report any exact possible floor persistence effect, never compensate trust'
+                              }
+                              when 'Approval replacement visibility/durability unresolved: return' {
+                                agent_loadout.reviews -> agent_loadout.application 'ReviewPersistenceUncertain(preparation_id, subjects, exact requested fact IDs/AuthorityWriteResult); NOT false NoEffect'
+                              }
+                              when 'All missing facts durable or completed exact approvals reused' {
+                                agent_loadout.reviews -> agent_loadout.review_authority 'ONE all-or-none missing approval fact batch; NEW Git floor durable first; explicit alternatives select nothing'
+                                agent_loadout.reviews -> agent_loadout.application 'Recorded/AlreadyRecorded exact IDs; no future re-soak'
+                                agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit Review acquisition CM; context closes SAME borrowed guard ONCE before human edits/separate planning'
+                                agent_loadout.application -> operator 'Approved(preparation_id, exact IDs/subjects, PRECOMPUTED proposal); no fallible proposal step after append; NEVER auto-edit'
+                                alt {
+                                  when 'Portable fields change' {
+                                    operator -> agent_loadout.desired 'HUMAN applies proposed exact subject/rename/Loadout edits'
+                                  }
+                                  when 'Directory root-only equal-content relocation' {
+                                    operator -> agent_loadout.locations 'HUMAN applies root edit; desired semantics unchanged'
+                                  }
+                                  when 'Both documents change' {
+                                    operator -> agent_loadout.desired 'HUMAN applies portable edits'
+                                    operator -> agent_loadout.locations 'HUMAN applies machine edits'
+                                  }
+                                  when 'No selection decisions or relevant fields already authored' {
+                                    agent_loadout.application -> operator 'AlreadyApplied: complete validated unchanged documents; approving alternatives chooses NO collision winner'
+                                  }
+                                }
+                                operator -> agent_loadout.cli 'SEPARATE Plan request AFTER any human configuration application'
+                                agent_loadout.cli -> agent_loadout.application 'Approval did not save/apply a Plan or change runtime'
+                                agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); SAME Bound inode, enter CM ONCE BEFORE separate fresh Plan inputs/save; immediate/entry LoadoutError unchanged -> return'
+                                agent_loadout.application -> agent_loadout.planner.plan 'Separate planning: exact CURRENT target/Source/topology/approval IDs; authorization BEFORE NoOp' {
+                                  description 'This separately requested normal Plan workflow directly enters each explicitly selected existing FINAL LifecycleLock acquisition once. Required inputs are freshly read under its SAME borrowed ReadyFinal guard; approval supplied no planning bypass or reusable guard-scoped evidence/authority. Each acquisition context owns close once on every exit and preserves exceptions/cancellation.'
+                                  navigateTo plan_and_commit
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
-    operator -> agent_loadout.cli 'Approves exact reviewed content'
-    agent_loadout.cli -> agent_loadout.application 'Requests approval'
-    agent_loadout.application -> agent_loadout.lock 'Acquires before Review persistence'
-    agent_loadout.application -> agent_loadout.configuration 'Reloads policy and bindings'
-    agent_loadout.application -> agent_loadout.updates 'Rechecks eligibility and provenance'
-    agent_loadout.application -> agent_loadout.reviews 'Records exact approval'
-    agent_loadout.reviews -> agent_loadout.review_authority 'Adds approval'
-    operator -> agent_loadout.desired 'Accepts proposed portable policy when changed'
-    operator -> agent_loadout.locations 'Accepts proposed Directory binding when changed'
   }
 }

@@ -2,15 +2,17 @@
 
 ## Status
 
-This document defines the accepted target architecture and clean migration from the current v0.4.0
-implementation. It is implementation guidance, not a description of the current runtime.
+This document defines the accepted complete target design and a later manual changeover from v0.4.0.
+The target uses desired/locations schema 2, generation layout 4 and tree-hash version 2.
 `CONTEXT.md` remains authoritative for domain language, `docs/audit.md` remains authoritative for
 accepted product decisions and unresolved findings, and the LikeC4 sources under `architecture/`
 remain authoritative for modeled architecture relationships and generated views.
 
-The `rewrite` worktree now contains pure Python domain values alongside the reviewed architecture.
-It has no runnable CLI or Publication machinery; implementation proceeds against isolated homes.
-The explicit migration inputs at the end block real-home cutover.
+The `rewrite` worktree implements schema-1 policy values/parsers and read-only Directory inspection.
+The complete schema-2/lifecycle design is modeled before further runtime coding; it is not an
+implementation claim. There is no runnable rewrite CLI or Publication machinery. Development and
+future acceptance use isolated homes. Verified backups and explicit manual preparation precede
+real-home use.
 
 ## Goal
 
@@ -33,8 +35,9 @@ desired configuration --+-> Planner -> saved Plan -> Applier -> immutable genera
 Agent Loadout guarantees:
 
 - A saved Plan describes the complete transition from an observed managed state to one exact target.
-- Applying a Plan refuses changed desired semantics, Reviews, topology, owned OMP setting,
-  Sources, or managed runtime state.
+- Applying a Plan refuses drift in its relevant desired/Source requirements, exact approval
+  witnesses, topology, owned OMP settings or managed runtime state. Unrelated valid inputs and
+  completed-approval soak policy do not stale it.
 - Every published generation contains a complete Library, Loadout, canonical documents, and Harness
   views.
 - A retained view resolves only to Skill files in its own immutable generation.
@@ -68,22 +71,40 @@ $XDG_CONFIG_HOME/agent-loadout/locations.json
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "sources": {},
   "library": {},
   "loadout": {
     "shared": [],
-    "additions": {"omp": [], "claude": []}
+    "additions": {"coding": [], "research": []}
   }
 }
 ```
 
-`locations.json` is machine-local acquisition binding:
+`locations.json` owns machine-local acquisition and Harness integration bindings:
 
 ```json
 {
-  "schema_version": 1,
-  "directory_roots": {}
+  "schema_version": 2,
+  "directory_roots": {},
+  "harness_bindings": {
+    "shared-user": {
+      "kind": "view_link",
+      "path": "/home/example/.agents/skills",
+      "view": {"kind": "shared"}
+    },
+    "claude-personal": {
+      "kind": "claude_home",
+      "home": "/home/example",
+      "addition_set": "coding"
+    },
+    "omp-main": {
+      "kind": "omp_profile",
+      "home": "/home/example",
+      "agent_directory": "/home/example/.omp/agent",
+      "addition_set": "research"
+    }
+  }
 }
 ```
 
@@ -94,7 +115,7 @@ must match parser behavior and are tested as contract fixtures.
 #### Providers and Sources
 
 Provider is the clean, stable identity of the person or organization accountable for supplied Skill
-content. Desired schema version 1 supports exactly one configured Source per Provider. The `sources`
+content. Desired schema version 2 supports exactly one configured Source per Provider. The `sources`
 map is therefore keyed directly by Provider ID; there is no separate Provider object, Source ID, or
 duplicated Provider field inside a Source.
 
@@ -114,10 +135,11 @@ The same Provider is resolved on one machine through `locations.json`:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "directory_roots": {
     "local-provider": "/absolute/path/to/skill-root"
-  }
+  },
+  "harness_bindings": {}
 }
 ```
 
@@ -136,9 +158,9 @@ A Git Source is:
 }
 ```
 
-The example wait is illustrative. Migration requires an explicit nonnegative value for every Git
-Source; the implementation supplies no silent default. Git Source definitions do not contain a
-moving selected revision or a user-selected cache path.
+The example wait is illustrative. Every Git Source requires an explicit nonnegative value; the
+implementation supplies no silent default. Source definitions contain no moving selected revision
+or user-selected cache path.
 
 The in-memory `GitPolicy.minimum_soak` is a `datetime.timedelta`; portable JSON keeps an explicit
 nonnegative integer `minimum_soak_seconds`. Configuration parsing converts that boundary value
@@ -149,7 +171,7 @@ once and refuses values it cannot represent exactly as whole seconds.
 the entire repository. Directory Sources instead have a machine root in `locations.json`, not
 `skill_roots`.
 
-Provider and Source remain distinct concepts even though their schema-v1 address is shared. The
+Provider and Source remain distinct concepts even though their schema-2 address is shared. The
 Provider identifies accountability; desired Source policy describes acquisition kind; machine-local
 locations finish resolving Directory acquisition. A configuration change never rewrites resolved
 provenance stored in Reviews, Plans, generations, or Publications.
@@ -158,7 +180,8 @@ Source and location invariants are:
 
 - Provider IDs are globally unique clean names.
 - `directory_roots` contains exactly the configured Directory Providers and no Git or unknown keys.
-- `locations.json` may be absent only when desired policy contains no Directory Sources.
+- An absent `locations.json` means empty machine bindings only when there are no Directory Sources.
+  It never implicitly installs native roots; removing existing bindings is still a confirmed Plan.
 - Directory roots are normalised absolute real POSIX directories when inspected. Literal backslashes
   are allowed in machine-local root names; portable relative selection paths remain stricter.
 - There is no fallback search, path template, Provider-name-derived path, environment overlay, or
@@ -225,7 +248,7 @@ retained generations do not require the current Directory root or Source availab
 
 ##### Deferred scoped Sources
 
-Schema version 1 deliberately does not support several simultaneous Sources for one Provider. If a
+Schema version 2 deliberately does not support several simultaneous Sources for one Provider. If a
 real Provider later needs multiple repositories, a schema-version migration may nest stable scopes:
 
 ```json
@@ -248,7 +271,7 @@ real Provider later needs multiple repositories, a schema-version migration may 
 Library selections would then add a scope such as `"source": "experiments"`. For scoped Directory
 Sources, `locations.json` would migrate in the same schema change to Provider -> scope -> absolute
 root. Immutable Review and generation provenance already stores resolved origins, so this future
-migration would not rewrite history. Version 1 reserves no speculative scope, alias, mirror, or
+migration would not rewrite history. Version 2 reserves no speculative scope, alias, mirror, or
 repository-identity fields.
 
 #### Library
@@ -269,7 +292,7 @@ Each Git-selected entry contains:
 Directory selections contain `provider`, a normalized relative `path`, `tree_sha256`, and `state`,
 but no `revision`. `archive_reason` is required for archived Skills and forbidden for available
 Skills. `former_names` is optional and omitted when empty. Selection kind is derived from the
-configured Source and is not duplicated. Desired schema version 1 fixes tree-hash version 2;
+configured Source and is not duplicated. Desired schema version 2 fixes tree-hash version 2;
 immutable Reviews and generations record the tree-hash version explicitly.
 
 Library invariants:
@@ -378,62 +401,101 @@ The streaming composition spike is retained on branch `prototype/stream-fanout-0
 
 #### Loadout
 
-The one cross-Harness Loadout is:
+The one portable cross-Harness Loadout contains a shared name set and named addition sets:
 
 ```json
 {
   "loadout": {
     "shared": ["skill-a"],
     "additions": {
-      "omp": ["skill-b"],
-      "claude": ["skill-c"]
+      "coding": ["skill-b"],
+      "research": ["skill-c"]
     }
   }
 }
 ```
 
-The arrays are sorted unique name sets. Shared is disjoint from each additions set. OMP and Claude
-additions may overlap. Every selected name exists in the Library and is available.
+Every array is a sorted unique name set. Shared is disjoint from each addition set; addition sets
+may overlap each other. Every selected name exists in the one Library and is available. Group IDs
+are clean string keys, not Provider identities, machine-profile IDs or adapter class names.
 
-Effective exposure is:
+The closed `ViewSelection` values are `Shared`, `Additions(group)` and `Effective(group)`.
+Effective means shared union the named addition set. All portable groups, even empty or locally
+unbound groups, belong to the complete Generation Loadout. The descriptor stores this Loadout once;
+View membership and relative link text are derived, not a second stored policy.
 
-```text
-Codex and Gemini = shared
-OMP              = shared union OMP additions
-Claude           = shared union Claude additions
-```
+#### Harness bindings
 
-These are concrete supported Harnesses, not a generic adapter configuration language.
+`MachineBindings` replaces the implemented schema-1 `DirectoryLocations` at the target cutover.
+It contains `directory_roots` and `harness_bindings`; the latter maps clean binding-instance IDs to
+one of three correlated records:
 
-##### Deferred configurable Harness homes
+- `ViewLinkBinding(path, selection)`: one explicit destination and a `ViewSelection`. It guarantees
+  the exact generated link, not native discovery or launcher configuration for an arbitrary client.
+- `ClaudeHomeBinding(home, addition_set)`: derive `home/.claude/skills` and force the complete
+  effective View. No undocumented Claude configuration-directory override is invented.
+- `OmpProfileBinding(home, agent_directory, addition_set)`: derive the native `home/.agents/skills`
+  Shared root and use the native CLI for the profile-scoped additions-only custom directory.
+  `agent_directory` is the `PI_CODING_AGENT_DIR` scope, not the native shared root.
 
-- [ ] Explore passing a configured collection of Harness homes and per-Harness extras, including
-  OMP and Claude, into integration instead of hardcoding the supported destinations and additions.
-  Define the configuration shape and ownership after checking each Harness's discovery and setting
-  requirements. Preserve path-ownership checks and exact Plan, apply and Recovery semantics.
+`home` is a real launch HOME, not a request to provision a user account. The operator must launch
+the actual client in that context. Binding-instance IDs and portable addition-set IDs have distinct
+roles: several profiles may use one group, and one native kind may have several groups. An empty
+binding map means no requested local exposure, not fallback to historical fixed destinations.
 
-This is requested future work, not a change to the current version-1 format or fixed integration
-contract. Revisit the concrete Harness/topology decisions explicitly before implementing it.
+Resolve physical resources once. Identical destination/selector pairs may share one leaf while
+retaining all owning binding IDs; conflicting selectors refuse even if their current members match.
+OMP always requires native Shared plus its profile extras. Multiple profiles sharing HOME share
+that native leaf but may have distinct settings scopes and addition sets. A native scope cannot have
+conflicting HOME or target-array identities.
+
+Reject aliases, nested owned leaves, authority/runtime/lock overlap, foreign existing directories
+or links, and replacement of selected Source payloads. Broad unused Source roots do not make every
+unrelated destination invalid. Generic destination parents must exist; fixed native parent creation
+is an exact journaled operation, never arbitrary home-directory chmod or deletion.
+
+Readiness canonicalizes the supplied binding policies once and returns that immutable map, with
+IDs derived from its keys. One private pure `_project_bindings` lowers both readiness inputs and
+recorded topology through the same per-kind geometry and shared owner/conflict aggregation.
+`resolve_topology(paths, binding, readiness)` only correlates that complete projection and binds
+the same map to the installation ID; it performs no second readiness pass and stores no measured
+evidence. Projection equality does not prove freshness: Application supplies the same current
+policy/Loadout/selected payload inputs and paths within each admitted reconstruction, then makes
+independent guarded observations. Readiness never survives release, staging or reacquisition.
+
+Changing bindings can reuse an identical Generation but still requires a Plan and new Publication.
+Adding, retiring or retargeting roots/settings requires an explicit quiescent handoff over the union
+of old/new resources. Only `current` selection is atomic, not the whole multi-root handoff.
+
+Retiring an OMP scope detaches its managed `skills.customDirectories` value to semantic `[]`,
+explicitly shown and confirmed in the Plan. There is no hidden pre-tool baseline store or historical
+array restoration. Before-commit Recovery still restores the exact pre-transition array. Other OMP
+settings are untouched. Shared discovery may remain when another binding still owns that leaf;
+removing one binding is not a promise to disable a native client's other discovery mechanisms.
 
 #### Desired identity
 
-`desired_id` is a domain-separated SHA-256 hash of normalized portable policy. `locations_id` is a
-separate domain-separated hash of normalized machine-local bindings. Canonical schema-v1 document
-bytes reconstruct the validated JSON layout from domain values. Encoding uses UTF-8 JSON with sorted
-object keys, no optional whitespace, unescaped Unicode except required JSON escapes, and no BOM or
-trailing newline. Non-finite numbers are refused. The hash inputs are respectively
-`b"agent-loadout-desired-v1\0" + encode_desired` and
-`b"agent-loadout-locations-v1\0" + encode_locations`; IDs are lowercase SHA-256 hex. A generated
-document may append one newline, but the newline does not enter the hash. Absent and explicitly
-empty locations documents yield the same bindings and identity.
+`desired_id` identifies the complete canonical portable document; `locations_id` identifies the
+complete canonical machine-binding document. Target domains are `agent-loadout-desired-v2` and
+`agent-loadout-locations-v2`, each followed by NUL and canonical UTF-8 JSON. The implemented v1
+domains/vectors remain as-built evidence until the later clean runtime cutover.
 
-In version 1, Git `skill_roots` and Library `former_names` retain authored order and that order
-affects `desired_id`; it is not a Source precedence rule. Loadout arrays must already be sorted.
-Changing array identity semantics requires a new ID-version contract.
+Object keys are sorted; optional empty fields are omitted as specified; there is no insignificant
+whitespace, ASCII escape rewriting, BOM or trailing newline in identity bytes. Non-finite numbers
+and Unicode surrogates refuse. An emitted document may append one newline outside its hash.
+Absent and explicitly empty machine documents have the same allowed empty semantics.
 
-Unused Source policy does not change a generation. A desired-based Plan binds the desired semantics
-and only the resolved Directory root entries its target uses; unrelated machine-location changes do
-not stale it. Changing relevant policy or a relevant root stales the saved Plan.
+Git `skill_roots` and Library `former_names` keep authored order. Loadout name arrays are sorted
+sets, and group/binding map key order has no semantic precedence. A new binding-instance ID changes
+topology identity, not Generation bytes. Portable groups remain identity-bearing even if unbound.
+
+Whole-document IDs are reports/proposal identities, NOT saved Plan requirements. Planning owns one
+relevant projection: the complete target Library/Loadout and topology, used Source constraints and
+ordered roots not already in immutable target provenance, and used Directory roots. It excludes
+unused Providers/roots, soak, observations, clock, cache/preparation paths, rejection history
+and unrelated Review facts. Exact bound approval IDs are checked separately without reselection.
+Relevant content/provenance/policy/topology drift stales a Plan; changing only completed-approval
+soak policy or unrelated valid inputs does not.
 
 ### Reviews
 
@@ -462,8 +524,7 @@ An approval binds:
 - tree-hash version and exact tree hash
 - resolved Source provenance: `{root, path}` for Directory Sources or
   `{repository, revision, path}` for Git Sources
-- basis: `assisted_review`, `owned_review`, or `baseline_import`
-- preparation ID for assisted approval or baseline import ID for migration approval
+- the exact confirmed preparation ID supporting creation of that approval
 - UTC recorded time
 
 Portable desired policy does not make trust portable. A Directory approval is bound to the resolved
@@ -480,6 +541,12 @@ Approval and revocation IDs are canonical hashes derived from their records and 
 as stored fields. Records are immutable, duplicates are rejected, array order is explanatory
 rather than authorization precedence, and approval after revocation does not restore trust.
 
+`Approval` stores `subject`, `preparation_id` and `recorded_at` directly; there is no basis union or
+import discriminator. Retrying the same logical subject/preparation pair reuses the original fact,
+time and ID. Completed matching exact-subject authority may be reused without a new fact or re-soak,
+preserving its original preparation reference. That reference is historical evidence, not a
+continuing requirement to reopen preparation material during authorization.
+
 Source equality is necessary evidence, not approval. A revocation is sticky for the versioned tree
 hash regardless of Provider, name, or Source and cannot be undone by a supported command. Rejection
 does not change current authority and remains in immutable preparation history instead.
@@ -488,9 +555,25 @@ Saved Plans bind the exact derived approval IDs required by their finite target 
 requires those approvals to remain present and every target tree to remain absent from current
 revocations. Unrelated approval, rejection, or revocation activity does not stale the Plan.
 
+Every ordinary approval, including self-authored Directory content, requires exact retained
+preparation material and explicit Review confirmation. Directory kind never proves ownership, and
+there is no ownership shortcut, self-attestation or imported approval route.
+Directory Review has no Git soak; the ordinary Git route keeps observation/clock/soak gates.
+
+Fresh planning chooses a deterministic exact matching approval, using the least derived ID.
+Replay validates each saved ID against its exact target subject and current revocations; it never
+substitutes a newer/preferred matching approval. A missing bound fact refuses even when another
+matching approval exists. Authorization precedes semantic no-op detection.
+
+Authority persistence outcomes are explicit. If replacement is visible but synchronization or
+response delivery fails, report the intended record/fact identity and old/new/unknown observation;
+do not claim approval definitely did not happen. Resolve exact after-state under the guard and
+synchronize before acknowledgement. Identical logical retry reuses the original fact/ID/time;
+never compensate by deleting a possibly committed approval, revocation or observation.
+
 The tool atomically replaces and synchronizes the complete file while holding the lifecycle lock,
-but supported operations only add facts. Baseline import appends its complete confirmed approval
-set in one all-or-none write.
+but supported operations only add facts. Ordinary preparation-backed approval appends the complete
+eligible missing-subject set all-or-none; one failing new subject prevents any partial batch.
 
 Archived Skills remain approved. Rejected and revoked content is outside the current Library, though
 its Source, approval, preparation material, or unreachable historical generation may remain.
@@ -539,8 +622,13 @@ forward clock jump is genuine, which is an explicit local-time limitation.
 
 Missing or corrupt observation state after bootstrap blocks new third-party preparation and approval
 but does not block verification, Rollback, or Recovery of already approved generations. Repair
-restarts affected soak periods rather than inventing historical times. Baseline import has one
-explicit migration exemption and creates no fabricated observations.
+restarts affected soak periods rather than inventing historical times. There is no import or
+manual-changeover exemption from the ordinary approval rules.
+
+For a new origin/revision, record a conservative serialized local UTC sample after exact acquisition
+and identity verification. Durably advance floor before dependent new approvals. A failed later
+preparation leaves this true observation intact. Compare `now - first_observed_at >= minimum_soak`,
+not overflow-prone `first + wait`; remaining duration need not be a representable future datetime.
 
 ### Prepared updates
 
@@ -550,12 +638,13 @@ Review material is durable private state, not an evictable cache:
 $XDG_STATE_HOME/agent-loadout/preparations/<preparation-id>/
   preparation.json
   material/
+  decisions/       # Separate append-only rejection history.
 ```
 
 Every preparation records:
 
 - Source kind, Provider, selected path, and exact current and proposed resolved provenance
-- complete before and after Skill inventories
+- complete before and proposed Skill inventories over explicitly declared Review/scan scopes
 - every added, removed, changed, renamed, and colliding clean name
 - complete file entry manifests including type, mode, length, and digest
 - full safe textual diffs and inspectable binary identities and bodies
@@ -563,6 +652,48 @@ Every preparation records:
 - for relocation, old and new Git origins or Directory roots, affected Library names, and proof of
   equal or changed path, tree, file, and mode identities
 - one hash binding all Review material
+
+`PreparationBody.choices` is the sole sealed decision owner. Runtime preparation requests carry
+authored build inputs but are never persisted whole; `proposed_inventory.scope` already owns the
+resolved capture context, including empty inventories. Build resolves authored references once.
+Retained verification checks those canonical keys without reselection, and proposal generation
+reads choices from the verified body rather than accepting another copy.
+
+Before material is the affected selected Library from one independently verified published
+Generation, including archived/unexposed entries and explicitly affected cross-Provider subjects.
+The full Library index supplies collision context; unrelated payloads are not falsely reported as
+removals. Clean initial absence provides an empty before Library. Unpublished desired entries are
+claims, not installed baseline evidence. Per-Skill old Git revisions remain independent.
+Application opens one checked `RetainedMaterial` lease for exactly those affected names and lends
+it to the unlocked builder. Its synchronous
+`copy_tree(name, destination, file_consumer_factory=..., directory_consumer_factory=...)` is the
+actual byte producer and returns the original descriptor-owned `SkillSubject` plus the completed
+processing result. It checks the live lease, permitted name and original store/root/subject binding
+before and after the shared native copy. No per-tree locator or root-fd accessor supplies bytes,
+and no old Source is fetched. Empty affected scope needs no fake lease. Application closes the
+lease on every build return, refusal, exception or cancellation after copy scopes unwind.
+
+`read_preparation` verifies immutable body/material and safe fixed wrapper geometry, including the
+bound private real `decisions` directory. It does not enumerate or parse rejection-history entries
+as a material-access prerequisite. The private Updates `_read_rejections` reader is used only by
+history inspection, while the verified preparation lease is live. It returns complete validated
+history in derived-record-ID order or a history refusal, never filtered partial history.
+
+An `Inspected` report retains intact body/material if that separate history read fails, exposes the
+history refusal instead of an invented empty history, and exits 1. Approval, prepared-byte copying
+and same-ID immutable verification do not invoke the history reader. A rejection append validates
+its requested subjects, safe namespace and exact retry occupant, not unrelated prior contents.
+
+The proposed inventory includes bounded Source discovery plus explicit selection paths. Automatic
+discovery stops below an immediate regular root `SKILL.md`; capture still checks its entire payload.
+Explicit nested selections remain legal. Retain path/name alternatives; never choose by scan order.
+Historical unselected upstream inventories are not invented when old origins are unavailable.
+
+Raw manifest paths are byte-component tuples encoded as canonical padded base64 component arrays;
+the root is `[]`. Refuse empty, slash, NUL, dot and dot-dot components. This is reversible identity,
+not lossy display escaping. File records contain path, mode, length and content SHA-256; directory
+records include root/empty directories. Reconstruct tree-hash-v2 ordering from decoded
+UTF-8/surrogateescape names, never base64 or raw-byte lexical order.
 
 A Git preparation additionally records the explicitly requested full commit ID, first-observation
 record, and current soak interval. A Directory preparation records the exact resolved root and
@@ -579,6 +710,63 @@ soak gate. Approval records exact trust and emits complete canonical proposed ch
 Planning accepts the update only after the operator applies every exact proposed semantic change to
 the owning human configuration document. A root-only Directory relocation leaves `desired.json`
 unchanged and proceeds through the new exact approval plus the relevant `locations.json` binding.
+
+Inventory and selected-content interfaces have different coverage. `bind_inventory(CaptureSpec)`
+is the one inert Source-owned factory for genuine discovery workflows. Directory definitions
+provide an immediately usable reader; Git definitions project a real revision-only acquisition
+request and bind a matching LIVE session. `BoundInventorySource` owns inspection, private capture
+and full revalidation over its complete declared scope plus explicit paths. Updates receives that
+reader, not raw Git object mechanics. Directory operations own real checked native handles per call,
+without dummy contexts or completion; Git readers borrow and expire with their session.
+
+Selected validation and desired/Initialize replay instead use the target `inspect_skill` facade
+and existing one-selected-tree observation interface. They inspect every selected payload, including
+archived/unexposed entries, but do not discover or reject unrelated unselected payload siblings.
+Git ancestor object framing/identity is still verified; selecting `"."` includes every descendant.
+The implemented schema-1 Directory facade remains honest baseline evidence, not claimed Git support.
+
+`GitRevisionSpec(repository, revision)` contains only the checked real origin/full OID needed for
+acquisition. It is a runtime request, not supply proof, discovery context or persisted snapshot.
+Application reuses one operation-local acquisition per exact normalized origin/OID across selected
+entries and separately bound inventory queries; mixed OIDs remain distinct. No fabricated roots,
+CaptureSpec, global cache manager or per-Skill fetch is introduced. Genuine Git observation ordering
+and pure eligibility stay with Application/Updates/Reviews; readers grant no trust or elapsed age.
+
+Source-backed generation material uses typed `SourceMaterial` bindings. Directory material carries
+its real provenance; Git material borrows the matching LIVE session and selected path, deriving
+origin/revision from that session rather than copying another subject. Source-owned
+`materialize_skill(subject, destination, source)` copies the complete selection and compares
+its subject/provenance. It independently verifies the destination; no discovery/acquisition/close.
+`GenerationMaterial` is the closed runtime-only sum `Source(SourceMaterial)` or
+`Retained(borrowed RetainedMaterial)`. Generations does not branch on Directory versus Git.
+`PreparedTreeRef` is only an Updates/Review inspection locator, never a generation input.
+There is no `RetainedTreeRef` or persisted per-name material route map.
+
+Application derives the entire material map from the saved intent and target. Every newly staged
+Desired/Initialize Library name uses Source, including archived/unexposed entries. RemoveRevoked
+and safe Recovery copy only the exact saved before/input generation's surviving names, with no
+Source fallback. Rollback uses its whole verified retained predecessor and does not stage.
+Permitted non-Initialize same-ID whole-generation reuse requires separate complete verification;
+it is not partial per-name reuse and never exempts Initialize from installed-absence proof.
+
+Filesystem `copy_tree` and `inspect_tree` share one checked native walker. The explicit
+`open_tree_destination(stage: OwnedStage, slot: tuple[bytes, ...])` context creates an absent root
+provisionally `0700` below a live private stage. The internally generated slot is nonempty and
+confined; raw components exclude empty, slash, NUL, dot and dot-dot. `PrivateTreeDestination` offers
+`child_directory(raw, mode)`, `child_file(raw, mode)` and `seal(mode)`; a file writer offers
+`seal()`. Writers own their descriptors, close them on every exit and never implicitly seal,
+delete bytes or close the borrowed stage. Native copy supplies the checked original root mode;
+Git supplies logical `0755`. Child modes remain bound to their checked creation modes.
+
+Every file is fully written before those same original bytes reach processing. Complete producer
+validation (including Git full body, trailer and recomputed object ID) precedes destination seal;
+seal precedes `consumer.finish()`. Directory seal follows complete children and checked source
+stability. Required writer/source scopes must close successfully before semantic success; outer
+Git session completion remains Application's responsibility. Producer/update/seal failure skips
+finish and leaves partial private bytes to the semantic owner's existing disposal decision.
+Sources composes manifest/hash/metadata processing; Updates and Generations independently reread
+the complete sealed destination. Input hashing or seal alone is not destination verification.
+No Source observation becomes retained or approved data.
 
 Git preparation disables replacement objects and refs, hooks, filters, text conversion, external
 diff, submodule execution, and checkout execution. It accepts only an explicitly requested full
@@ -602,16 +790,17 @@ The body contains only:
 - only the desired, Source, and approval requirements relevant to that target
 - required generation, topology, document, and tree-hash format versions
 
-Supported intent values are:
+The body is a closed sum of six correlated intent/target families:
 
-- `publish_desired`
-- `initialize`
-- `rollback`
-- `recover`
-- `remove_revoked`
-- `prune`
+- `publish_desired`: managed before-state to complete Generation/topology target.
+- `initialize`: proven absent runtime to first Publication with no predecessor.
+- `rollback`: managed before-state to its immediate retained predecessor and recorded topology.
+- `recover`: exact checkpoint to restore, settle, safe reduction, prune or receipt completion.
+- `remove_revoked`: observed current Library minus every relevant revoked tree and its exposure.
+- `prune`: finite verified unrooted Generation operands, not a Publication target.
 
-Migration is a one-shot executable and receipt, not a legacy intent in the normal runtime.
+Each family accepts only its relevant typed inputs; no optional target/desired/recovery field bag
+or hidden I/O loader is permitted.
 
 A Plan ID is a domain-separated canonical hash of the complete identity-bearing body. `recorded_at`
 does not affect identity. Replanning from identical bound inputs produces the same Plan ID. Changing
@@ -620,6 +809,13 @@ the before-state, target, relevant requirements, or lifecycle semantics produces
 Plans do not persist a second change model or a low-level operation program. CLI changes derive from
 the immutable before and target descriptors. Apply derives fixed operations according to the bound
 lifecycle-semantics version. This keeps the semantic transition as the only approval authority.
+
+`describe_changes(body, inputs)` receives the SAME finalized matching intent-specific Inputs used
+to construct the body. Full before descriptors, Recovery evidence and prune witnesses come from
+those immutable values, not a fingerprint assumed to contain them. This is pure projection:
+no second planning pass, CLI reload, live handle or additional persisted before/Changes copy.
+Publication reports carry complete before/after `GenerationSkill` values, so a former-name-only edit
+is visible without another parallel list of metadata fields.
 
 `apply` requires both `--plan <id>` and `--confirm <same-id>`. Under the lifecycle lock it reloads
 the saved record, verifies its ID, reloads authoritative state, reconstructs the same semantic Plan
@@ -640,42 +836,96 @@ Inspection classifies the managed installation as:
 - `managed`
 - `interrupted`
 
-Any other partial or unmanaged state is an error unless a validated migration record owns it.
+Installed `Absent` proves only the known bound runtime/store/selector absence and no authoritative
+unsettled work. It claims nothing about unobserved configured destinations or native arrays.
+`Managed` includes the selected canonical wrapper/Generation and exact recorded topology. An
+`Interrupted` observation includes the validated attempt lineage and folded resource frontier.
+Unowned partial, corrupt or foreign state is an error; no old-layout program is decoded or adopted.
 
-An observed fingerprint includes:
+Installed fingerprints include only the relevant evidence actually measured:
 
-- current selector text and resolved Publication ID, or clean absence
-- complete Publication descriptor and selected generation verification
-- generated discovery-root link texts and topology
-- semantic OMP `skills.customDirectories` array only
-- resolved installation state root and persistent lock identity
-- relevant resolved Directory root bindings for desired-based Plans
-- unresolved journal ID
+- runtime/selector absence, or current text and resolved canonical Publication/Generation
+- generated roots and semantic OMP arrays for recorded installed or active-attempt scopes
+- canonical installation binding, resolved state root and persistent lock identity
+- exact checked unresolved journal fingerprint, validated active-leaf lineage and folded frontier,
+  not a durable Recovery checkpoint inferred from read-only validation
 
-Unrelated OMP settings, YAML bytes, and desired JSON formatting are not observed state.
+Application separately supplies desired-based Source requirements and prospective Harness-resource
+observations to planning. They are not invented by source-free installed inspection. Unrelated OMP
+settings, YAML bytes and desired JSON formatting are not observed installation state.
 
 ## Location ownership
 
-Agent Loadout does not expose a generic installation-path framework.
+Consumer destinations are configurable; Agent Loadout installation geometry is not a generic path
+framework. `locations.json` owns Directory Source roots and concrete Harness bindings. Standard
+tool placement still derives once per invocation:
 
-Configurable machine input is limited to Directory Provider roots in `locations.json`. Tool and
-consumer paths derive from established environment or integration contracts:
+- `$XDG_CONFIG_HOME/agent-loadout`: human configuration.
+- `$XDG_STATE_HOME/agent-loadout`: private authority and lifecycle records.
+- `$XDG_CACHE_HOME/agent-loadout`: disposable Source cache.
+- `$HOME/.agents/agent-loadout`: versioned runtime geometry.
+- `$HOME/.agents/agent-loadout.binding.json`: the canonical installation/state binding anchor.
+- `catalog.lock`: the one permanent inode in the bound state root.
 
-| Path or value                    | Owner                                                  |
-| -------------------------------- | ------------------------------------------------------ |
-| `$XDG_CONFIG_HOME/agent-loadout` | standard-derived human configuration                   |
-| `$XDG_STATE_HOME/agent-loadout`  | standard-derived private authority and lifecycle state |
-| `$XDG_CACHE_HOME/agent-loadout`  | standard-derived disposable Source cache               |
-| `$HOME/.agents/agent-loadout`    | versioned Agent Loadout runtime geometry               |
-| `$HOME/.agents/skills`           | supported shared Agent Skills discovery root           |
-| `$HOME/.claude/skills`           | supported personal Claude discovery root               |
-| OMP `skills.customDirectories`   | one setting owned through OMP's native CLI             |
-| `catalog.lock`                   | persistent inode in the resolved state root            |
+Consumer HOME/profile/destination values do not relocate the tool's runtime, state, cache or lock.
+Empty/relative XDG values use standard defaults, not path templates. A changed state-root request
+must refuse before creating a second authority. State relocation is not an ordinary binding edit.
+Stage beside each final destination; never assume rename across unrelated filesystems.
 
-Relative XDG values are not interpreted as path templates. Changing the resolved state root of an
-existing installation is a separate state migration and must not silently create a second Review
-authority or lock for the same runtime. Staging occurs beside each final destination;
-cross-filesystem rename is never assumed between unrelated roots.
+The canonical anchor is `PendingBinding(version, runtime_root, state_root, bootstrap_nonce)` or
+`BoundBinding(version, runtime_root, state_root, bootstrap_nonce, lock_identity)`. Its derived ID
+binds Plan/Publication/journal topology; it owns a different fact from Review authority.
+
+Bootstrap has TWO independent no-replace elections:
+
+1. The fixed HOME-derived Pending anchor selects one state root for that HOME, including competing
+   invocations with different XDG state locations.
+2. Promotion of the nonce-stage to the final state root selects one claim-owned root and permanent
+   lock for that storage namespace, including different HOMEs sharing one XDG state location.
+
+The second election cannot be replaced by filling an empty final directory in place. A native
+two-HOME/one-XDG probe showed HOME B could otherwise adopt HOME A's lock inode without an attacker.
+The first election alone protects neither shared storage nor that lock identity.
+
+Before any guard, paths-owned `_claim_pending_binding(paths, proposed)` performs only explicit
+bootstrap's fixed-anchor election. `CheckedDirectory.open_storage_parent` creates only missing
+tool-storage parents `0700`, preserves existing modes, synchronizes new children before parents
+and rechecks ancestry. Read-only routes never create parents. XDG section 4 recommends private
+creation with SHOULD, not MUST; the stricter creation rule is this tool's own contract
+([specification](https://specifications.freedesktop.org/basedir/latest/#referencing)).
+
+Shared private filesystem `_write_record(parent, name, expected, data, mode)` and
+`_synchronize_entry(parent, name, expected)` return truthful `AtomicMutationOutcome` values.
+Ordinary public facades still require the real guard; there is no optional or fabricated guard.
+The pre-lock path owner writes a complete canonical private sibling, synchronizes it and publishes
+the fixed Pending leaf with expected absence and `NOREPLACE`. A losing contender strictly checks
+the winner's runtime/state placement and uses the WINNER's nonce, never its own. Recheck and
+synchronize that exact winner and ancestry before candidate state creation.
+
+Pending acquisition creates/opens only that nonce scaffold, then rereads the canonical anchor
+BEFORE creating its lock, and rereads it again under the acquired flock. A delayed Pending reader
+after Bound/final installation cannot create a second lock or authority. Only a positively
+self-created exact empty scaffold can be contained on failure; shared/unproven leftovers refuse.
+Under the staged guard synchronize the complete empty initial state, then durably replace Pending
+with Bound containing the exact staged lock inode BEFORE final state-directory `NOREPLACE`.
+Synchronize the final parent and recheck location/identity while retaining the same open lock.
+
+Bound is identity-bound, not permission to recreate authority. Pending with a present final refuses;
+Bound with an absent final may finish only the exact existing sealed EMPTY nonce-stage. Missing
+both paths, conflicting stages or the wrong root/lock inode refuse. Initial sealing and stage
+promotion require complete valid empty Reviews/observations/stores and existing durability order.
+
+Ordinary acquisition of an already installed final state instead checks canonical Bound, existing
+root ownership/mode/confinement/path binding and recorded HELD lock inode. `ReadyFinal` proves this
+identity, not all-record health, initialized runtime or approved content. Each
+owner checks the records its operation needs: damaged observations can block new Git preparation
+or approval without preventing acquisition for explicit observation repair, retained verification,
+Rollback/Recovery or receipt-only cleanup. Missing Review authority still fails closed where
+needed and is never reset. No PID expiry, lock breaking, header proof or readiness replica.
+
+Unbound `status` is read-only. `verify` refuses not-initialized; schema needs no HOME/state.
+Prepare/review/initial planning may explicitly bootstrap. Bound damage is not bootstrap; observation
+repair has its own exact damage confirmation and never fabricates earlier observation times.
 
 Authored Directory roots may live anywhere and need not follow a
 `~/.agents/skill-sources/<provider>` layout. Research, principles, project-local Skills, upstream
@@ -686,7 +936,7 @@ modeled for another purpose.
 
 ### Runtime layout
 
-Generated runtime material is:
+Generated runtime material uses layout 4:
 
 ```text
 ~/.agents/agent-loadout/
@@ -700,36 +950,35 @@ Generated runtime material is:
       views/
         shared/
           <skill-name> -> ../../library/<skill-name>
-        omp/
-          <skill-name> -> ../../library/<skill-name>
-        claude/
-          <skill-name> -> ../../library/<skill-name>
+        additions/
+          <group>/
+            <skill-name> -> ../../../library/<skill-name>
+        effective/
+          <group>/
+            <skill-name> -> ../../../library/<skill-name>
   publications/
     <publication-id>/
       publication.json
       views -> ../../generations/<generation-id>/views
   current -> publications/<publication-id>
-
-~/.agents/skills -> agent-loadout/current/views/shared
-~/.claude/skills -> ../.agents/agent-loadout/current/views/claude
 ```
 
-OMP `skills.customDirectories` contains the absolute path:
+Every portable group has additions-only and effective directories, including empty/unbound groups.
+Configured destinations link through stable `current/views/...` selectors; no selector path is
+derived from membership hashes or machine binding IDs. Native OMP uses Shared at its launch HOME
+and an absolute `current/views/additions/<group>` path through its profile-scoped native setting.
+Native Claude receives `current/views/effective/<group>`. Generic links select their explicit View.
 
-```text
-~/.agents/agent-loadout/current/views/omp
-```
-
-The OMP view contains additions only; OMP also discovers the shared root. The Claude view contains
-its full effective set. Every inner view link resolves only within the same generation and never
-passes through `current` or another mutable path.
+Every inner View link resolves only within its own Generation, never through `current` or an
+external Source. Machine destination/profile changes can reuse the same verified Generation;
+changed topology still requires a Plan and Publication.
 
 The generation Library is keyed physically by clean Skill name. Selected Provider and Source
 provenance live in `generation.json`, not in the discovery path.
 
 ### Generation descriptor and identity
 
-Generation layout version is 3 and tree-hash version remains 2. `generation.json` contains exactly:
+Generation descriptor schema is 1, layout is 4, and tree hash remains 2. It contains exactly:
 
 - generation schema, layout, and tree-hash versions
 - every Library Skill's clean name, Provider, resolved Git or directory provenance, `tree_sha256`,
@@ -747,6 +996,68 @@ Plans, attempts, Publications, journals, cache or runtime paths, and unused Sour
 resolved provenance changes generation identity even when Skill bytes are equal; changed approval
 metadata does not.
 
+The new private formats start at schema 1: Reviews, Revision observations, preparations, Plans,
+Generation/Publication descriptors, attempt journals and installation bindings.
+These schema numbers are independent of layout 4, topology format 2 and lifecycle semantics 2.
+Desired/locations use schema 2 because the implemented schema-1 contracts are being replaced.
+
+Final generated Generation/Publication wrapper directories are `0755`, descriptors are `0644`,
+and ordinary Linux generated symlinks are `0777` with exact derived text. Payload modes, including
+each Skill root, remain exactly reviewed. Runtime/store and OUTER owned stage containers are `0700`;
+seal an installable candidate child with final wrapper modes inside that private ancestry.
+
+### Private stage ownership
+
+The shared restart-material protocol is owned by `ResourceLifetimeTransfers` in
+[`architecture/model/lifecycle.c4`](../architecture/model/lifecycle.c4). The
+`generation_stage_and_install` sequence carries its complete branching and teardown order; other
+workflow views show their local ordering and navigate there instead of defining another copy.
+
+`GenerationStage` contains concrete OUTER and direct `candidate` CHILD `OwnedStage` operands and
+one shared cleanup disposition. Only the child is passed to `install_immutable`. An observed move
+consumes that child only; same-ID reuse consumes neither operand. The outer remains available for
+its exact cleanup owner, and required parent/root lifetime leases remain live until installation
+or explicit eligible disposal finishes. Closing temporary writers does not close those leases.
+`Protected` means caller disposal is prohibited, not that a journal exists or is durable.
+Recovery obtains journal evidence from persisted records, not this disposition.
+
+The timing matters because a journal can reference an unmoved candidate, and persistence can raise
+after rename but before delivering its outcome. Cleanup must therefore already be prohibited
+during that uncertainty; Recovery establishes actual journal/material truth from persisted evidence.
+
+Resource closure and byte disposal are separate responsibilities. The semantic lifetime owns
+deletion eligibility, while `OwnedStage.close` releases handles. This prevents a lower finalizer
+from discarding restart material. Preparation, disposable Git-object stages and record stages keep
+their existing explicit disposal owners; they do not acquire journal-style protection merely by
+being temporary stages.
+
+Reclaimable outer names use
+`.agent-loadout-stage-v1.<binding_id>.<role>.<nonce>`: exactly 64 lowercase hex binding characters,
+one closed role (`generation`, `preparation`, `publication`, `initial-runtime`, `native-parent`)
+and 32 lowercase hex nonce characters, at most 137 ASCII bytes. `StageID.new(binding, role)`
+requires the immutable canonical `StateRootBinding`; `parse(str)` checks pure CLI grammar and
+`parse_leaf(binding, bytes)` additionally checks the current Bound namespace. Naming is not
+disposal permission. Parents derive only from fixed roles, `ResolvedPaths` and supported saved
+Plan topology, never operator-supplied cleanup paths.
+
+One allocator backs three constructors: `OwnedStage.create(parent, StageID)` for bound outers,
+`create_disposable(parent)` for Git-object stages, including unbound commands, named
+`.agent-loadout-objects-v1.<nonce>` (at most 58 ASCII bytes), and
+`create_child(outer, b"candidate")` without an independent StageID. It borrows the parent, owns a
+CLOEXEC duplicate, exclusively creates `0700`, opens an operational
+`O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC` root, takes exclusive nonblocking directory flock and
+rechecks original path/inode/ancestry/mode/physical binding BEFORE exposing the stage or writing.
+`O_PATH` is not a flock-capable substitute. Child parent duplicates retain the OUTER open-file
+description and its lease. Every alias is close-only: NEVER `LOCK_UN`, which would prematurely
+unlock shared aliases. Root flock proves liveness exclusion only, not catalog authority or NoRef.
+
+A reclaimer can win the mkdir-to-flock gap. The creator then refuses Busy/drift before writes;
+it must not recreate/adopt the name or unlink an unlocked allocation. Unsupported locking refuses.
+Git-object stages live in a separate checked cache hierarchy outside every reclaimable ancestor.
+Excluding only a child name would not protect its writers from ancestor deletion. They are excluded
+from orphan reclamation because transport writers may outlive Application; this design adds no
+ProcessRunner inheritance protocol.
+
 ### Generation verification and installation
 
 Full verification parses the canonical descriptor, recomputes its ID, enforces exact wrapper
@@ -761,11 +1072,25 @@ escaping a Skill root; matching a hash never makes an unsafe entry type acceptab
 generations are immutable by tool ownership and complete drift detection, not by changing reviewed
 payload modes.
 
-A generation is materialized in a unique private sibling stage on the generation-store filesystem,
-fully verified, synchronized, and installed with a no-replace rename. A Publication wrapper may
-reference it only after durable verified installation. An existing same-ID generation is reused only
-after full verification; corruption refuses rather than repairing or overwriting it. Incomplete
-private stages are non-authoritative and cleaned separately from generation pruning.
+`stage(descriptor, material, paths, binding: StateRootBinding)` runs unlocked with exactly four
+arguments. Application captures the immutable Bound view from its initial successful ReadyFinal
+guard; this is read-only naming identity, not a retained guard, session owner or freshness proof.
+The portable descriptor contains no installation namespace and `ResolvedPaths` supplies placement
+only. Generations checks their placement agreement, chooses its own `generation` role and allocates
+the concrete outer/child pair on the destination filesystem. Every Library slot is copied through
+the explicit destination writer, independently verified and synchronized.
+
+Final guarded installation rechecks the SAME binding and exact operands. A Publication wrapper may
+reference a generation only after durable verified installation. An existing same-ID generation is
+reused only after full verification; corruption refuses rather than repairing or overwriting it.
+Incomplete private stages are non-authoritative and use the separate reclamation contract below,
+not generation pruning.
+
+Placement stays explicit through dependent calls. `verify_publication(guard, paths, ref)` and
+`install(guard, paths, stage)` forward the same `paths` into canonical installed-generation
+verification. `observe_integration` likewise receives `paths` for recorded-topology projection.
+Application and Inspector forward their captured value; Applier forwards `exact.paths`. The guard
+supplies identity, not a hidden `ResolvedPaths`, resolver or second verification route.
 
 ### Honest discovery guarantee
 
@@ -785,8 +1110,8 @@ is no generic Harness adapter framework.
 
 OMP is intrinsically a two-root consumer: native shared discovery plus custom additions. A fallback
 that changes only its custom root cannot provide generation isolation. If OMP fails the preferred
-selector topology, migration stops for an explicit ownership or quiescent-handoff decision rather
-than silently claiming atomic effective exposure.
+selector topology, real-home activation waits for an explicit ownership or quiescent-handoff
+decision rather than silently claiming atomic effective exposure.
 
 ## Publications and journals
 
@@ -809,12 +1134,30 @@ $XDG_STATE_HOME/agent-loadout/
   journals/<attempt-id>.json
 ```
 
-The existing persistent lock inode is retained. All mutations of Reviews, observations,
-preparations, Plans, generations, topology, Publications, journals, and retention take the same
-exclusive nonblocking lock. Read operations needing a coherent cross-file observation take it too.
-Network fetches, diff construction, and private immutable generation staging do not hold the
-lifecycle lock. They use unique non-authoritative stages. The operation acquires the lock before
-recording or installing results, then revalidates every bound input and exact staged identity.
+The installation's permanent lock inode is retained. All authority writes, final installs, topology,
+Publication/journal/retention mutations and coherent cross-file reads take the same exclusive
+nonblocking guard. Network fetches, diff construction, bulk capture/copy and unique private staging
+stay outside it. Reacquire the same binding/inode and reload exact relevant inputs before authority.
+
+Each use case explicitly selects an existing final-state `LifecycleLock.acquire` context or, only
+where first setup is allowed, `bootstrap_state`. Immediate acquisition refusal returns unchanged;
+enter the selected context once and stop on an entry refusal. Successful entry lends that exact
+identity-ready guard to the body. The acquisition alone owns unlock/closure on every exit; neither
+caller nor callee enters or closes the borrowed guard again.
+
+All initial and reacquired scopes follow that rule. Reacquisition checks the same bound inode and
+reloads relevant evidence; no authorization or observation proof survives release. Keep arbitrary
+exceptions unchanged and retain known effects through cleanup, rather than broadly converting
+body/release failure into an untouched refusal.
+
+There is no migration namespace or separate mutation-admission wrapper. Use-case owners still
+enforce their own interrupted-state, authorization and record requirements. Receipt-only cleanup
+needs only its live identity guard and exact durable lineage/receipts, not current, native-tool,
+Review/configuration/Source or clock health.
+
+Fresh checked local Directory re-observation is allowed and required during locked revalidation;
+a stat-only token cannot prove unchanged content. Git objects are revalidated offline under the
+guard, with no fallback fetch. A consumer's prior observation never freezes a mutable Source.
 
 A Publication wrapper is immutable. Its descriptor records:
 
@@ -822,9 +1165,9 @@ A Publication wrapper is immutable. Its descriptor records:
 - the exact approval IDs that authorized the target Library
 - intent
 - immediate predecessor Publication and generation IDs, both null only for initialization
-- target topology and semantic owned OMP value
-- Publication, topology, and lifecycle format versions
-- explanatory completion time
+- exact resolved binding instances, immutable installation-binding reference and View selections
+- Publication schema 1, topology format 2 and lifecycle semantics 2
+- explanatory `recorded_at` fixed when the attempt/wrapper is created, not a future completion time
 
 The Publication ID is the domain-separated hash of the canonical descriptor. The descriptor does
 not store its own ID; verification requires the recomputed ID to equal its directory name. The
@@ -836,9 +1179,20 @@ generation. A fully verified and synchronized wrapper may exist before commitmen
 uncommitted and orphaned until `current` selects it.
 
 `current` is both the live runtime selector and the sole Publication-history head. Its durably
-synchronized atomic replacement is the only commit point. Before replacement, failure is
-uncommitted and Recovery restores the exact before-state. After replacement, the Publication is
-committed; Recovery verifies and settles journal bookkeeping and never restores its predecessor.
+synchronized atomic replacement is the only Publication commit point. Exact before-state permits
+precommit restoration. A visible after-selector whose parent synchronization failed is
+durability-unconfirmed, never a plain uncommitted failure or permission to reverse selection.
+Recovery re-observes under the guard: synchronize/verify/settle exact after; restore exact before;
+refuse third or unreadable state. After durable commitment, never restore the predecessor merely
+because acknowledgement, verification or current authorization later failed.
+
+Committed retained integrity checks canonical wrapper identity, geometry and modes, its complete
+Generation, supported intent/predecessor pairing, installation-bound topology and recorded IDs.
+`verify_publication` does not require a historical saved Plan or execution journal. This integrity
+result grants no trust: current authorization separately checks recorded approval IDs and sticky
+revocations. Active execution and Recovery still require complete
+Plan/journal/compiler/wrapper/checkpoint agreement. A journal cannot commit an orphan wrapper or
+reverse a durably selected wrapper; missing terminal acknowledgement is not current corruption.
 
 A journal binds one unique attempt to its saved Plan and lifecycle-semantics version. It stores the
 derived fixed operation program and, for every operation:
@@ -847,12 +1201,34 @@ derived fixed operation program and, for every operation:
 - write-ahead in-flight operation and index
 - completed operation count
 - observed failure
-- terminal outcome and resolution attempt when applicable
+- terminal authority outcome, cleanup progress and stable parent attempt reference when applicable
 
 The journal is atomically replaced and synchronized before and after each operation. A crash during
 an operation permits only that operation's exact before or after state. Any third value is unrelated
 drift and Recovery refuses it. Phase-name strings and broad historical prefix sets are not Recovery
 authority. The journal's current record has a derived checksum that excludes the checksum field.
+
+The compiler derives the one fixed program from the exact Plan, supported semantics and frozen
+attempt facts. Recovery verifies the serialized program equals that derivation and recomputes
+every store/topology operand; checksums never authorize arbitrary paths, scripts or callbacks.
+When several operations touch one resource, compare the folded state at the recorded frontier,
+not every overwritten earlier after-state simultaneously.
+
+`AttemptRef(attempt_id, plan_id, program_fingerprint)` is stable.
+`JournalCheckpoint(attempt, record_checksum)` represents validated AND exactly synchronized current
+progress for Recovery Plan staleness. Read-only `ValidatedAttempt`/active-leaf evidence is not a
+durable checkpoint. If initial journal persistence returns visible-but-durability-unconfirmed or
+unknown, `InitialJournalUnsettled` preserves the attempt, ORIGINAL mutation outcome and complete
+frozen restart references, with NO invented checkpoint. `FailureObservation` distinguishes this
+initial-write evidence from an operation failure carrying a real checkpoint. The actionable hint
+is `ReobserveAttempt(attempt_id)` through existing `plan recover`, not a new resume command.
+
+A child stores `resolution_of: AttemptRef`. Even a checked visible child of unresolved durability
+RESERVES its parent: neither parent continuation nor a competing child is permitted until exact
+normalization. Only the child's durable terminal outcome resolves its ancestors; Inspector derives
+that status without rewriting parents. There is no parent `resolved_by`, resolution overlay,
+backlink acknowledgement or `ResolveSourceAttempt` operation. Competing active children, cycles or
+incompatible checkpoints refuse. A cleanup-only child does not reopen completed prune authority.
 
 Normal Publication durability ordering is:
 
@@ -867,22 +1243,30 @@ Normal Publication durability ordering is:
 
 ### Initialization
 
-Initialization requires clean absence of all owned runtime paths and no arbitrary Claude Skills
-root. Unrelated OMP configuration may exist. Partial old or manual state is refused rather than
-adopted. Initialization and migration are quiescent operations: Harnesses must not scan the
-not-yet-committed managed roots.
+Initialization requires absent owned runtime/discovery destinations, not adoption of arbitrary
+directories or foreign links. Existing unrelated OMP arrays are captured exactly. Canonical private
+authority may already exist from preparation/Review; initialization still has no prior Publication.
 
-The Plan shows every new root and the previous and target OMP arrays. Apply installs and verifies
-the generation and Publication wrapper, installs stable shared and Claude roots, and changes the
-owned OMP setting while `current` is still absent. Those stable roots may temporarily resolve
-through the absent selector. Creating and synchronizing `current` is the final step and sole commit
-point.
+These are two independent supplied proofs: inspector's installed-only `Absent`, then a separately
+resolved target topology with guarded prospective `IntegrationObservation` and `BindingReadiness`.
+Check every target owned leaf and native pre-array before planning. Persist the existing measured
+observation ONCE in `InitializeBody.before.prospective_integration`, alongside the exact installed
+fingerprint. Reacquisition revalidates both scopes. Compilation, handoff and RestoreAbsent bind the
+ORIGINAL Initialize target/preimages; neither status nor an empty preparation baseline can invent
+this prospective evidence.
 
-A crash before `current` is created is uncommitted. Recovery removes only journal-owned setup,
-restores the previous semantic OMP array, and retains unselected staged bytes only for explicit
-cleanup. A crash after durable `current` creation is committed; Recovery verifies the selected
-Publication and settles success rather than undoing it. The first descriptor has null predecessor
-Publication and generation IDs. Ordinary Rollback is unavailable until a later Publication exists.
+Build a complete private runtime sibling on its final filesystem: independently verified/synced
+Generation followed by its unique first normal attempt-bound Publication wrapper, with no `current`.
+After exact locked reconstruction/authorization and journal persistence, no-replace install this
+complete tree as the first authoritative runtime operation. Its after-fingerprint includes the
+unique attempt/Plan/Generation/binding; it is not an ambiguous empty directory.
+
+Under the explicitly confirmed quiescent handoff, install configured owned roots/native settings
+while `current` is absent, then create and synchronize `current` last. Before-commit Recovery
+restores exact external preimages and detaches only this journal-owned unselected runtime container
+to confined cleanup, restoring final absence without deleting another attempt's material.
+After visible/durable selection, verify and settle rather than undoing initialization. The first
+predecessor is one correlated absent `PublicationRef`, not two independent nullable IDs.
 
 ### Normal Publication
 
@@ -899,30 +1283,52 @@ From verified managed state, normal Publication:
 Stable discovery roots and OMP configuration normally do not change. A semantic no-op creates no
 attempt, Publication, or selector replacement.
 
+If configured topology changes, the same intent performs an explicit quiescent handoff over the
+union of old/new physical leaves and native scopes before selecting `current`. Display exact
+before/after links and semantic arrays; `apply` requires the bound quiescence acknowledgement.
+Temporary missing/mismatched group paths are allowed only during that no-scanning handoff.
+A topology-only change is not a content no-op; equal Generation and equal topology are no-op only
+after current target authorization. No new generic operation or seventh intent is introduced.
+
 ### Rollback
 
-Rollback targets the current Publication descriptor's immediate predecessor, not the latest
-directory by timestamp and not current desired configuration. It requires the complete retained
-generation and current approval of every target tree. Missing, corrupt, unsupported, or revoked
-predecessors refuse.
+Rollback targets the current descriptor's immediate predecessor Generation AND recorded topology,
+never timestamp order or mutable desired/machine configuration. Verify retained wrapper/payloads
+offline and require current exact approvals with no target revocation. Null, missing, corrupt,
+unsupported or revoked predecessors refuse without a fallback.
 
-Rollback is a new exact Plan and Publication. It retains the displaced current generation, so the
-immediate reverse transition remains available.
+Rollback creates a new exact Plan and Publication; retained displaced content permits reversal.
+Different recorded topology requires the same quiescent exact-resource handoff. It does not
+reinterpret old groups using current bindings or re-soak completed approvals.
 
 ### Recovery
 
-While a journal is unresolved, only inspection, revocation, and Recovery planning are permitted.
-Before the journaled `current` replacement commits, normal Recovery restores the exact state from
-before the interrupted operation, including before a failed Rollback. It uses retained generations
-and current Reviews, not mutable desired configuration or Sources. After durable `current`
-replacement, the Publication is committed; Recovery verifies and settles that success and never
-restores its predecessor merely because journal acknowledgement is absent.
+An unresolved authoritative attempt permits only coherent inspection, revocation and Recovery.
+For Publication-family work, exact precommit recovery restores the recorded before-state from its
+Plan/journal/retained bytes and current authority, not desired configuration, Sources or network.
+After visible/durable target selection, Recovery synchronizes/verifies/settles that selection and
+never restores its predecessor because bookkeeping failed.
 
-If an uncommitted exact before-generation now contains revoked content, Recovery does not restore or
-silently filter it. `recover` with `exclude_revoked` builds a separately displayed Plan equal to the
-previous Library minus revoked Skills and all their exposure. It may produce an empty Library. The
-operator confirms that exact safe target, and Recovery creates a new Publication whose predecessor
-is the last committed `current`. Additional revocation stales an unexecuted safe Recovery Plan.
+Both `Application.plan(Recover)` and confirmed Recovery Apply begin with the same normalization
+prefix under the SAME existing-final guard: read the checked journal, load its exact saved Plan
+and ancestors, purely validate compiler/lineage and select the active leaf, derive its fixed
+checked journal parent/leaf and COMPLETE expected regular-record fingerprint/token/digest, then
+call `synchronize_exact_after`. ONLY exact synchronization and recheck success constructs the
+current `JournalCheckpoint` and `RecoverInputs`. Missing, invalid, unreadable or substituted
+evidence constructs neither checkpoint nor Plan. Exact-visible synchronization failure preserves
+`JournalSynchronizationUnsettled` and `ReobserveAttempt`, not a no-effect claim. This prefix never
+rewrites content/frontiers, resumes a parent or creates a recovery child.
+
+If the exact before Generation is now revoked, ordinary restoration refuses. Explicit
+`exclude_revoked` builds a separately displayed/confirmed safe target removing every relevant
+revoked Skill and exposure, possibly empty. New relevant revocation stales that saved target;
+unrelated facts do not. With no revoked before tree, normalize to ordinary restoration. An
+interrupted initialization has no before Generation to invent or reduce.
+
+If Recovery itself is interrupted, the next confirmed Recovery continues the validated active
+leaf's terminal target; it does not treat a partial restoration as a new semantic before-state.
+One-way lineage records preserve exact ownership. Prune and cleanup use their non-Publication
+recovery targets described below.
 
 ### Revocation removal
 
@@ -941,7 +1347,6 @@ Always retain:
 - its immediate predecessor when present
 - every generation referenced by an unresolved journal
 - every generation required by a still-executable saved Plan
-- migration recovery material until explicit retirement
 
 Publication, Rollback, Recovery, and revoked removal never prune implicitly. A prune Plan names
 exact verified unrooted generation IDs, paths, and byte counts. Apply atomically renames those
@@ -949,13 +1354,132 @@ generations into generation-local managed trash; that rename is the authoritativ
 attempt journal then records resumable recursive deletion from trash as non-authoritative cleanup.
 Reviews and observations are never pruned.
 
+Retention uses positive selection/restoration/reuse prerequisites, not every mentioned ID.
+Prune operands do not root their own deletion Plan or journal. Proven stale Plans stop retaining
+their prerequisites; when executability cannot be disproved without unavailable desired/Source
+inputs, conservatively retain. Unrelated new inventory does not enlarge a confirmed prune target.
+
+Planner owns `required_generations(body)`, the one pure exhaustive interpretation of existing
+material prerequisites. Inspector calls it for saved-Plan witnesses, then adds checked current,
+predecessor and active-lineage evidence and conservatively classifies staleness. Replay
+shares that meaning; Inspector does not grow another Plan interpreter. A descriptor-valued Rollback
+target still names an EXISTING predecessor and must be kept. A newly derived prospective target,
+prune deletion operands and receipt-only cleanup are not positive prerequisites. Continuation uses
+its already-bound original terminal target, never a second interpretation of parent records.
+
+Each no-replace same-filesystem move to `generations/.trash/<attempt>/<generation-id>` is
+authoritative after both parents are synchronized. Prune has no `current` replacement or
+Publication. Confirmed `FinishPrune` Recovery completes only the remaining finite moves and never
+reverses already-pruned items. Before/after fingerprints bind the same root entry identity at its
+installed or attempt-owned trash location; third, both, changed or unreadable states refuse.
+
+Record `PruneApplied` durably before deleting pruned generations. A detached failed-initialization
+runtime uses its corresponding durable restoration/settlement outcome instead, not another prune
+decision. Both use the existing receipt-only cleanup path: a resumable non-authoritative tail, not
+an exact-two-state durable operation. Missing descendants and prior disposal-mode changes are
+normal progress.
+
+Receipts pin exact no-follow trash/abandoned roots. A replaced root refuses, and a newly installed
+Generation of the same ID is never touched. Only after the matching authority outcome is durable
+may cleanup grant owner-write to those pinned disposable directories, including reviewed `0555`
+payload directories inside a detached runtime. It never changes live/installed payload modes.
+Pending cleanup reports applied-plus-pending and does not block unrelated normal lifecycle work.
+Explicit cleanup Recovery binds only its exact receipts and checkpoint, not current
+desired/Source/Review/native state or a new retention scan.
+
+The matching terminal outcome and pending `CleanupReceipts` are persisted in the SAME record
+replacement before private deletion. Receipts also cover UNUSED original restart staging: an
+installed/consumed candidate leaves only its outer; reuse or an unmoved candidate leaves the
+original outer plus candidate. Wrapper, initial-runtime and native-parent stages use the same
+original frozen restart-resource facts. Exact original IDs, parents and binding are mandatory;
+installed, borrowed and cache bytes never become receipt operands. Terminal-child facts resolve
+ancestors without rewriting their records or resetting `Protected` material to `CallerOwned`.
+Existing `CleanupProgress` and `FinishTrashCleanup` handle partial removal and read-only payloads.
+If a receipt root is already absent, the durable receipt authorizes synchronization of absence at
+its exact original pinned parent/leaf through existing `synchronize_exact_after`; no root fd,
+fabricated `OwnedStage` or new absence mechanism is needed.
+
+### Built-in orphan reclamation
+
+The user-selected built-in workflow reclaims abandoned recognized private stages, including work
+that never acquired a durable journal. It is explicit private disposal, not Prune, a seventh Plan
+intent, a generic plugin cleanup service or automatic startup cleanup. The `orphan_reclamation`
+sequence shows discovery, exact human confirmation, fresh proof and ordered deletion.
+
+`Application.orphans(paths) -> OrphanSnapshot | LoadoutError` uses only an existing Bound FINAL
+catalog context. It never implicitly bootstraps and does not require current/Review/native/config/
+Source/clock/floor/retention health. Application strictly loads the COMPLETE required journal,
+saved-Plan and ancestor claim evidence and asks Applier to validate compiler/lineage agreement.
+Unreadable, unsupported or indeterminate claims refuse a confirmable snapshot rather than being
+skipped. Role parents derive only from paths and supported saved Plan topology: generation store
+(or initial-runtime parent while that store is absent), preparation store, publication store,
+initial-runtime parent and declared native fixed ancestors.
+
+`Inspector.open_orphan_snapshot` owns independently opened nonblocking root leases. Its
+`OwnedStage.open_for_reclaim(parent, stage_id, expected_root)` opens a fresh operational description
+rather than an active holder's duplicate. Busy requires positive flock conflict; Gone requires
+positive original absence, not a removal claim; substitution/read errors refuse. Reclaimable
+requires held leases, exact original parent/root/address/binding and complete NoRef evidence.
+A reference to either outer OR contained candidate protects the entire outer as Referenced and
+identifies its existing Recovery leaf. Pending terminal receipts classify ReceiptOwned and use
+existing receipt Recovery instead. Busy is distinct from either reference classification.
+Discovery closes all Inspector-owned leases before returning the immutable report.
+
+The versioned `orphan-snapshot-v1` ID uses existing canonical `record_id` mechanics over binding,
+complete recognized inventory, role-parent/root fingerprints, classifications, complete checked
+journal membership/fingerprints and needed saved-Plan ancestry. It contains no payload content
+hash, trust, timestamp, PID or live descriptor. No snapshot store, new RecordKind or orphan ledger
+is introduced. Disappearance/rebinding DURING a scan refuses an unstable observation; a later
+complete STABLE inventory, including empty, returns a normal snapshot.
+
+`Application.reclaim_orphans(ReclaimOrphansRequest(stage_ids, snapshot_id, confirm_id), paths)`
+reconstructs the SAME complete fresh snapshot under an existing-final guard. BOTH supplied IDs
+must equal its fresh ID, all explicitly selected canonical IDs must be unique and in this binding,
+and EVERY selected stage must be Reclaimable BEFORE the FIRST delete. The human confirms the
+displayed exact selection and snapshot; there is no all/wildcard/path/force/age/expiry/PID selector.
+Inspector retains its leases while Applier borrows them for disposal and synchronization.
+Changed, missing, Busy, Referenced, ReceiptOwned or indeterminate selection refuses without deleting
+any selected root. References and receipts point to their existing Recovery paths, not a bypass.
+
+ONE filesystem `_dispose_tree(parent, name, root, expected_root)` serves ordinary
+`cleanup_owned_stage`, terminal-receipt cleanup and orphan reclamation. Its caller supplies the
+distinct real authority: positive caller ownership, matching durable terminal receipt, or this
+fresh complete NoRef snapshot. It rechecks original root/address binding before chmod/delete,
+never follows descendants and never closes borrowed base/liveness descriptors. `Removed` means
+root absent AND parent synchronized. `Incomplete(actual_root: Absent | EntryFingerprint |
+Unavailable, failure)` preserves partial deletion, mode changes and uncertainty rather than
+inventing atomic rollback or untouched failure.
+
+`ReclaimResult` is `Refused`, `Reclaimed`, or `CleanupIncomplete`. Refused preserves the exact
+authored StageID selection and, when observation succeeded, the current snapshot/classifications.
+Rendering needs no request reload or hidden second context. Reclaimed and CleanupIncomplete retain
+the authorizing snapshot ID. Reclaimed names exact durably removed roots; CleanupIncomplete keeps
+original selection, completed prefix, failed reference, actual observation and failure. Stop at the
+first failure without implicit retry. Substituted old roots refuse.
+After incomplete cleanup, inspect again and confirm a new exact remaining selection if present;
+Busy waits for the real holder to close, Referenced uses existing Recovery, and ReceiptOwned uses
+receipt Recovery. No installed/borrowed roots, unknown names, record siblings, shared bootstrap
+NonceStage, cache or Git-object stages are eligible.
+
+If root deletion succeeded but parent synchronization failed, report
+`CleanupIncomplete(actual_root=Absent)` and exit 1. A later `orphans` observes CURRENT inventory;
+stable absence means no current payload action, not that the historical deletion or durability
+uncertainty was settled. An old request with that missing root refuses Changed/missing; absence is
+never reported as this invocation's removal. If it reappears after crash, require full new proof
+and confirmation. Unlike persisted terminal receipts, orphan discovery has no saved exact-parent
+absence authority: no orphan continuation/receipt/absent-sync or resume command is added.
+
 ## OMP setting ownership
 
 The concrete OMP adapter exposes:
 
 ```text
-read() -> tuple[str, ...]
-compare_and_set(expected, replacement) -> tuple[str, ...]
+read() -> tuple[str, ...] | LoadoutError
+compare_and_set(
+    guard: LockGuard,
+    expected: tuple[str, ...],
+    replacement: tuple[str, ...],
+) -> OmpSettingOutcome
 ```
 
 It uses only `omp config get`, `set`, and `reset` for `skills.customDirectories`, with isolated
@@ -995,17 +1519,17 @@ Target modules are:
 - `config.py`: strict desired and locations parsing, cross-validation, canonical policy projection,
   and typed identities
 - `reviews.py`: exact approval and sticky revocation authority with strict atomic persistence
-- `sources.py`: Directory and pinned-Git acquisition from explicit resolved inputs, consumer
-  composition, Source binding checks and selected-policy/provenance comparison
+- `sources.py`: selected acceptance/material bindings, bound inventory readers, revision-only Git
+  acquisition, consumer composition and exact Source/provenance checks
 - `metadata.py`: Source-independent streaming UTF-8 prefix collection and Skill frontmatter parsing
 - `integrity.py`: hash consumers and one canonical implementation of versioned node framing
 - `filesystem.py`: processing-independent checked traversal, byte delivery, completion and cleanup
 - `updates.py`: first-observed state, preparation, soak enforcement, and complete Review material
-- `planning.py`: pure typed intents, semantic before/target Plans, derived changes, and construction
-- `generations.py`: immutable generation materialization and verification
+- `planning.py`: pure typed Plans/replay, reporting from supplied Inputs and retained prerequisites
+- `generations.py`: immutable materialization/verification; borrowed inputs, no Git acquisition
 - `inspector.py`: coherent managed-state observation, fingerprints, Generation and Publication
   integrity checks, journal inspection, and Harness-topology verification without mutation policy
-- `harnesses.py`: fixed discovery topology and concrete OMP setting adapter
+- `harnesses.py`: shared pure resource lowering, fresh readiness, pure topology binding and OMP CAS
 - `application.py`: use-case coordination, authoritative loading, locking, re-observation, exact
   Plan reconstruction, Plan persistence, status assembly, and calls into the Planner and Applier
 - `applier.py`: private journaled attempt execution, Generation and Publication installation,
@@ -1017,6 +1541,187 @@ Current `manager.py`, `planner.py`, `staging.py`, `runtime.py`, `transactions.py
 object-reading code is retained behind the new responsibilities. No public test-only failure
 parameter remains.
 
+### Extension and change ownership
+
+Open/closed applies along a specific extension axis, not to every new behavior. Trusted compiled
+adapters and injected processors/execution drivers are valid seams; user-loaded plugins, reflected
+codecs and serialized operation callbacks are not implied. New provenance, trust, hash/layout or
+native-effect meaning still requires explicit types, validation and supported-format decisions.
+
+| Change                    | Owner                | Extension rule                              |
+| ------------------------- | -------------------- | ------------------------------------------- |
+| Providers/Skills/groups   | Configuration        | Existing maps, no per-instance branches.    |
+| Inventory mechanics       | Sources              | Bound reader; common orchestration.         |
+| Selected read/copy        | Sources              | Selected interface, never forced discovery. |
+| New Source kind           | Schema/Source/Review | Explicit provenance and age semantics.      |
+| Link-based Harness        | Configuration        | ViewLinkBinding guarantees the link only.   |
+| Native geometry           | Harnesses/schema     | Shared lowering; permissions stay explicit. |
+| Novel native effect       | Compiler/Recovery    | Typed/versioned meaning, not callbacks.     |
+| Byte processor            | Sources/processor    | Existing descriptor-free consumer.          |
+| Soak value/test clock     | Config/Updates       | Pure gate; completed trust is unchanged.    |
+| New trust rule/basis      | Reviews/schema       | Explicit authority-contract expansion.      |
+| Report explanation        | Planner/Application  | Same finalized Inputs, no saved authority.  |
+| Saved-Plan material roots | Planner/Inspector    | Positive semantics versus checked status.   |
+| Record kind               | Record owner/schema  | Shared strict JSON/identity mechanics.      |
+| Text/JSON presentation    | CLI                  | Semantic reports/evidence stay intact.      |
+| New CLI command           | Application/CLI      | Expand finite request/report vocabulary.    |
+| Layout/hash semantics     | Generation/Integrity | Version identity, not algorithm selection.  |
+| Runtime storage/platform  | Filesystem/Paths     | Real lock/rename/sync guarantees must hold. |
+| Process/fault driver      | Private driver seam  | One executor; no public fault parameter.    |
+
+The Source refinement hides mechanically different inventory reads/copies behind one interface,
+but deliberately preserves Directory/Git acquisition and observation asymmetry. Selected acceptance
+is a separate seam; a common inventory abstraction must not broaden its refusal scope.
+
+The Harness refinement shares projection and returns canonical readiness output. Existing link
+consumers and more homes/groups need configuration, not another adapter class. Another native
+effect is not automatically compatible with OMP ordered-array completion/restoration semantics.
+
+Reporting and saved-Plan retention reuse Planner-owned meaning without moving observation or I/O
+there. Existing configuration drafts/codecs, processor composition, injected clock, process driver,
+proposal variants and distinct verification/access/stage lifetimes already provide the needed
+locality. Finite CLI/trust/Plan/compiler/Recovery families remain closed and exhaustively checked.
+This map is not a claim that unknown future contracts need no redesign.
+
+### Complete program contract coverage
+
+The model's typed nodes carry important fields, public inputs/results, effects, resource ownership,
+identity and refusals. This index maps every accepted responsibility to a navigable review question;
+it is not a second schema, type implementation or permission to code before the design gate.
+
+- Domain/configuration2: `program_target_policy`; portable groups versus machine binding instances.
+- Existing schema1/field mechanisms: `program_policy_values`,
+  `program_configuration_construction`; retained as-built evidence, not the future wire contract.
+- Strict JSON, canonical record IDs, current wire namespaces and target format ownership:
+  `program_record_contracts`; one schema-owned RecordKind, not CLI-owned schemas.
+- Source capture/discovery/Git/process safety: `source_materialization_contracts`; real measured,
+  retained and selected results with no fake expected hash, hidden imports or copier cleanup leak.
+- Full current/bounded-proposed inventories and relocation: `preparation_inventory_and_provenance`.
+- Revision observation/clock/soak/persistence order: `observation_soak_lifecycle`.
+- Exact approvals, sticky revocation and saved witnesses: `review_authorization_contracts`.
+- Intent-derived Source/retained material and concrete destination production:
+  `material_capture_to_generation`, `source_materialization_contracts` and
+  `program_generation_lifetime`; integrity never grants approval and preparations are not inputs.
+- Six correlated intent/target/requirement families: `program_planning_contracts`.
+- Coherent absent/managed/interrupted state and strict retained metadata:
+  `program_installed_observation`; foreign or corrupt evidence never becomes a permissive state.
+- Immutable program/frontier/outcomes and one-way resolution: `program_attempt_protocol`.
+- Positive retention prerequisites and finite prune/cleanup: `program_retention_contracts`
+  and `recovery_prune`; no selector commit, self-rooted delete operands or reverse trash recovery.
+- Complete private-stage inventory, liveness, reference proof and exact human-selected disposal:
+  `program_orphan_reclamation` and `orphan_reclamation`;
+  [built-in contract](#built-in-orphan-reclamation) and
+  [stage naming/lifetime](#private-stage-ownership), separate from Prune and receipt Recovery.
+- Native/explicit binding contracts and layout4 geometry: `program_harness_bindings`,
+  `program_configured_view_layout` and `configured_topology_handoff`.
+- Standard placement, TWO independent installation elections and bootstrap crash/concurrency:
+  `program_bootstrap_binding`, `bootstrap_binding` and
+  [binding decision](adr/0002-separate-portable-policy-and-machine-locations.md).
+- Shared private I/O, guards and truthful mutation outcomes: `program_mutation_contracts`.
+- Scoped Git/OMP execution, streaming and terminal effect evidence: `program_process_contracts`.
+- Explicit application load/stage/reload/reconstruct/authorize handoff:
+  `program_control_contracts`, `program_installed_read_contracts`, `program_authority_use_cases`.
+- Thin CLI requests/reports/confirmation/JSON/exits: `program_cli_contracts`.
+- Typed details and actionable finite Recovery hints: `program_refusal_contracts`.
+
+Read-only installed status/verification use neither desired configuration nor Sources/network.
+Status may successfully report unsafe authorization; verify/apply refuse unsafe target authority.
+Schema output precedes HOME/path/lock/native construction. Configuration loading belongs to
+Application, concrete record schemas and facts belong to their modules, and `records.py` remains
+pure strict JSON/canonical identity mechanics. No GodManager, Services bag, codec registry,
+generic user operation program or reflection serialization is introduced.
+
+Authored requests contain IDs, item keys, paths and explicit flags only. Application resolves Source
+roots/origins, exact Review subjects, checked damage/UTC, active-leaf Recovery checkpoints
+and Plan-bound handoff acknowledgements after loading the exact relevant evidence. CLI parsing
+performs no filesystem, native-tool or clock access. Schema has an explicit raw-byte output arm,
+rendered unwrapped before invocation construction. Hash reports partition the complete selected
+Library into Directory/root or Git/origin/exact-revision/bounds inventories, including unexposed
+entries; an empty Library returns empty collections, not an invented singleton inventory.
+
+Git preparation acquires outside the lock, durably records first observation under it, releases for
+bulk preparation and reacquires to validate/install. Approval computes the complete configuration
+proposal before atomic authority append; proposal refusal creates no approval. Explicit alternative
+approvals select nothing, and a valid no-selection decision returns unchanged complete documents.
+Reject remains independent of current configuration, observations and eligibility.
+
+One captured invocation environment also owns executable lookup for every child process. Anchor
+PATH components using `os.get_exec_path` and `os.path.join(captured_cwd, component)` without
+`abspath`, `normpath` or `realpath`; preserve empty/relative and symlink-sensitive absolute entries
+when Git/OMP changes cwd, including child `/usr/bin/env node` lookup. Tool-specific safe overrides
+layer over this one base, never Source-supplied executable strings.
+
+One injected `ProcessRunner` returns `ContextManager[ScopedProcess | LoadoutError]`; constructing
+the scope spawns nothing. The CLI composition binds its concrete driver. The runner owns children,
+all pipes, concurrent stderr draining, waiting/reaping and exactly-once cleanup. Git and OMP borrow
+only `read_stdout`, write-all `write_stdin` and idempotent `close_stdin` inside the live scope.
+There is no initial stdin duplicate, completed-only execution path or whole-blob stdout buffer.
+Diagnostic retention is bounded and explicitly marked; draining continues and payload is never
+truncated.
+
+Normal exit closes input, incrementally drains remaining output, reaps and records terminal
+evidence. Only after exit may the caller query `completion()` and report success; finalization
+failure is a returned refusal, not a raised `LoadoutError`. Consumer exceptions remain unchanged
+while owned execution is aborted/reaped. Failure before a usable lease may still mean the tool
+started: only positive nonexecution proof permits `NotInvoked`; otherwise reobserve native effects.
+No live I/O, descriptors or iterators escape. The post-scope terminal query exposes facts only.
+
+Git fetch must close and complete successfully before exact-origin acquisition proof. Its batch
+reader can then remain live through observation/build/install, using one validated OID request at
+a time and exact header/body/trailer/hash framing. A blob producer finishes only after full object
+validation; a precise Source-private refusal carrier can unwind its byte iterator without yielding
+an error as payload or suppressing arbitrary consumer exceptions. Validation/hashes close/check
+before public success. Planning retains LIVE sessions through selected guarded replay, then closes
+and checks while retaining the SAME admitted guard before pure planning, NoOp or Plan persistence.
+
+Desired/Initialize Apply acquires one operation-local session set UNLOCKED before staging and binds
+Source for EVERY selected target entry. `stage(descriptor, material, paths, binding)` borrows the
+immutable initial ReadyFinal `StateRootBinding` and closes temporary traversal/copy/writer handles,
+returning complete private bytes. Its concrete outer/child checked parent/root lifetime leases
+remain live for installation or explicit permitted disposal, not Source I/O. Application-owned
+sessions stay live EXTERNAL to that stage through final guarded selected replay. Still under that
+final SAME-bound guard, Application closes/checks ALL acquisitions before pure reconstruction,
+RevalidatedPlan, attempt/journal or ownership protection. Stage does not acquire/finalize sessions
+or receive a guard/invocation/runner. Late Source failure is pre-attempt refusal and only eligible
+unclaimed-stage cleanup; no second replay acquisition, per-Skill fetch or guarded network.
+Retained intents stay Source-free; Application closes their real retained leases after staging
+on every exit, not through `GenerationStage`.
+
+Preparation forms its pending installation result, exits acquisition and checks session completion.
+Only after Git processes have ended does Application explicitly dispose their caller-owned object
+stage. It also disposes positively unmoved same-ID duplicate candidates and other proven-unused
+private stages while still permitted, before closing the required checked stage leases. Moved,
+possibly installed, protected or borrowed material is never an ordinary disposal operand.
+
+`Created` and `PreparationPersistenceUncertain` retain their PRIMARY exact ID/material/install
+outcome with separate `session_failure` and ordered `cleanup_failures`. Either diagnostic makes
+the command unsuccessful without erasing its installation effect. These diagnostics are not
+preparation identity, authority or cleanup instructions.
+
+A primary refusal without disposal failures remains `LoadoutError`. If disposal also fails after
+a positively known unsuccessful/no-unresolved installation, `NotCreated(primary, cleanup_failures)`
+preserves the original refusal and requires a nonempty cleanup-failure tuple, exiting 1. This says
+only that the invocation produced no successful durable creation/reuse or unresolved install; it
+does not assert directory absence, no existing same-ID preparation or no prior observation write.
+Unknown installation stays uncertain; known durable installation/reuse stays `Created`.
+Arbitrary exceptions/cancellation remain exceptions, and secondary cleanup cannot replace them.
+OMP collects its complete JSON locally through that SAME scoped seam and finalizes every native
+process before classifying semantic outcomes. A failed initial get has unavailable preimage, not
+invented expected state. A possibly started setter failure requires actual readback or unknown
+state, even if the observed array happens to equal before.
+
+The OS contracts are prerequisites, not proof of actual crash survival:
+
+- [Linux rename](https://man7.org/linux/man-pages/man2/rename.2.html): open descriptors survive
+  rename; `RENAME_NOREPLACE` needs same-mount/filesystem support.
+- [Linux fsync](https://man7.org/linux/man-pages/man2/fsync.2.html): file sync does not sync its
+  containing directory entry; explicit parent synchronization and uncertainty handling remain.
+- [Linux flock](https://man7.org/linux/man-pages/man2/flock.2.html): advisory open-file-description
+  locks, duplicate-descriptor lifetime and nonblocking busy refusal; no atomic lock upgrade/break.
+
+Actual configured native contexts, reload/precedence behavior, supported platform primitives and
+power-loss acceptance remain later implementation gates. DSL validation cannot satisfy them.
+
 The CLI remains a thin renderer. Proposed workflows are:
 
 ```text
@@ -1024,14 +1729,21 @@ agent-loadout status
 agent-loadout validate
 agent-loadout hashes
 agent-loadout prepare <provider-id> --revision <full-commit-id>
-agent-loadout review <preparation-id> --approve <names...> --confirm <preparation-id>
+agent-loadout inspect-preparation <preparation-id>
+agent-loadout review <preparation-id> --approve <material-key...> --confirm <preparation-id>
+agent-loadout review <preparation-id> --reject <material-key...> --confirm <preparation-id>
+agent-loadout revoke <tree-identity> --reason <reason>
+agent-loadout repair-observations --confirm <exact-damage-id>
 agent-loadout plan
 agent-loadout plan initialize
 agent-loadout plan rollback
 agent-loadout plan recover <journal-id> [--exclude-revoked]
 agent-loadout plan remove-revoked
-agent-loadout apply --plan <plan-id> --confirm <plan-id>
+agent-loadout plan prune <generation-id...>
+agent-loadout apply --plan <plan-id> --confirm <plan-id> [--quiescent]
 agent-loadout verify
+agent-loadout orphans
+agent-loadout reclaim-orphans --stage <canonical-stage-id> --snapshot <id> --confirm <same-id>
 agent-loadout schema <record-kind>
 ```
 
@@ -1039,146 +1751,116 @@ Exact spelling remains subordinate to workflow tests, but these operations and s
 `validate` concerns desired and Source readiness; `verify` concerns current published state and
 does not require mutable Sources or desired configuration to match.
 
+`orphans` reports the complete recognized inventory and snapshot ID; repeat `--stage` for each
+explicitly selected Reclaimable ID and confirm that SAME snapshot ID. Both operations are planned,
+not runnable in the current Python baseline. Complete inspection (including empty) and Reclaimed
+exit 0; refused/indeterminate selection and CleanupIncomplete exit 1; malformed syntax exits 2.
+They have no all/path/force/age options and perform no implicit retry or background cleanup.
+
 ## Error and refusal model
 
-Expected validation and operational refusals are returned as `LoadoutError` values, not raised.
-The error value has a finite `StrEnum` code, actionable message, structured details, and optional
-journal and Recovery hint when those workflows exist. `config.parse_desired` returns a validated
-desired policy or a value coded `INVALID_RECORD`, `UNSUPPORTED_RECORD`, or `INVALID_POLICY`.
-Strict JSON decoding rejects duplicate keys and non-finite numbers before domain validation.
-Required future codes cover unmanaged state, busy lock, stale Plan, unapproved or revoked trees,
-pending soak, Source mismatch, unsafe trees, collisions, corrupt generations, journal mismatch,
-Recovery drift, unsupported Harness topology, OMP setting drift, and I/O failure. Unexpected
-programmer defects still raise exceptions.
+Expected operational refusals are `LoadoutError` values, not programmer exceptions. The target
+extends code/path/message with a closed meaningful `RefusalDetails` sum and finite `RecoveryHint`,
+not `Any`, a context dictionary or universal optional-field bag. Detail families cover record/
+resource problems, authority/time, and topology/attempt effects with exact IDs and expected/observed
+evidence. Hints include replan, `ReobserveAttempt`, exact checkpoint Recovery, bootstrap resume,
+native-context repair and observation repair; they never contain executable arbitrary commands.
+
+Codes cover malformed/unsupported records, binding/lock/unmanaged state, exact stale requirements,
+unapproved/revoked trees, soak/clock, Source relocation/unsafe content, native topology/CAS drift,
+corrupt retained generation, compiler/journal/frontier mismatch and I/O/persistence uncertainty.
+Existing three-field/seven-code behavior is as-built evidence until the later code cutover.
+Unexpected programming defects still raise rather than being suppressed as operational errors.
 Unsupported native filename decoding returns `UNSUPPORTED_RUNTIME` at `"$"`, rather than attributing
 the process precondition to a configuration field, unsafe tree, or changed Source content.
 
 Unsafe-tree refusals escape included filesystem entry names as ASCII, so non-UTF-8 names and control
 characters cannot disrupt UTF-8 diagnostics.
 
-Argparse usage errors return 2, returned operational refusals return 1, and success or semantic
-no-op returns 0. JSON output exposes the same structured code. Tests assert codes and observable
-state, not incidental prose.
+Argparse usage errors return 2; expected refusal, interruption, durability/observation uncertainty,
+applied-but-unsettled or cleanup failure returns 1; complete success and semantic no-op return 0.
+Text and a versioned `output_version=1` JSON envelope render the SAME typed report/outcome/error,
+including truthful effects. Schema emits its schema bytes directly. Tests assert state and codes,
+not incidental prose or a source-text mirror.
 
 There is no force bypass for trust, identity, unsupported formats, foreign path ownership, partial
 unmanaged state, or Recovery drift.
 
-## Clean migration from v0.4.0
+## Implementation and manual changeover
 
-### 1. Capture the deployed baseline
+The rewrite is current-format-only. It has no old-layout reader, automated migrator, imported
+approval privilege, migration journal or migration-specific Recovery. The single operator will
+perform one supervised changeover after the replacement works. That procedure is not a second
+product subsystem or a temporary reimplementation of the same journaled migrator.
 
-Before source implementation changes affect the installed tool, capture and verify:
+### Implement and prove the replacement privately
 
-- exact deployed desired catalog and evidence semantics
-- every selected name, Provider, tree ID, Source origin, revision, and path
-- equality among selected Sources, installed bodies, and live documents
-- current Loadout membership and discovery topology
-- existing transaction, generated roots, lock inode, Claude root, and semantic OMP array
-- every resolved Directory Provider root and the exact state-root/catalog.lock binding
+Develop against isolated homes and new-layout fixtures. The deployed v0.4.0 tool and real home
+remain untouched while the replacement is built. Keep tree-hash v2 and useful checked filesystem/
+Git-object mechanics, not obsolete module ownership or old-layout execution.
 
-Commits `b8cc66b` and `08f9bd0` identify code and documentation history only. They do not contain
-the external deployed Skill inventory and cannot establish Review subjects.
+Before real-home use:
 
-Every Git Source must receive an explicit initial soak duration before migration configuration is
-complete.
+- prove normal preparation, explicit Review, initialization, Publication, Rollback and Recovery
+- verify fresh and retargeted discovery through the stable-root -> `current` -> Publication wrapper
+  -> Generation View chain on installed OMP, Claude, Codex and Gemini at their reload boundaries
+- inspect complete relative assets, names, Provider precedence and duplicates
+- verify OMP changes preserve unrelated configuration and interrupted set/reset remains truthful
+  when `current` is absent
+- prove selector visibility and explicit parent synchronization on the actual filesystem
+- inject failure before and after every normal durable operation and Recovery operation
+- interrupt initial journal persistence after rename but before result delivery, preserving exact
+  restart material and descriptor closure under the shared lifetime contract
+- restore failed initialization with nonempty `0555` payload directories and complete the existing
+  receipt-only cleanup without touching live or newly installed same-ID material
+- prove both bootstrap elections across same-HOME/different-XDG and two-HOME/shared-XDG contenders,
+  complete Pending publication, checked parent creation and delayed Pending rechecks before lock
+- prove unlocked Source-first generation staging, real retained copying, explicit root sealing,
+  child-only consumption and four-argument binding checks without premature lifetime closure
+- prove exact journal normalization before checkpoint construction, visible-child reservation and
+  matching terminal receipt creation/absence synchronization without guessed durable checkpoints
+- prove built-in orphan inspection/confirmation/reclamation, live-directory leases, full claim
+  scans, partial removal and stable-empty versus historical sync-failure uncertainty
 
-### 2. Implement privately
+AL-CHECK-004 owns installed-Harness wrapper-chain acceptance; AL-CHECK-005 owns interrupted OMP
+configuration, selector visibility and explicit synchronization in an isolated home. These checks
+do not prove survival of an actual kernel or power loss. A failed native topology gate requires an
+explicit design decision, not silently mixed native/shared discovery or a weaker guarantee.
 
-Develop the replacement against isolated homes and new-layout fixtures. The installed v0.4.0
-tool and real home remain unchanged. There is no dual-read, dual-write, alias, or normal-runtime
-compatibility layer.
+### Prepare the manual changeover
 
-Retain the tree-hash v2 algorithm and useful no-follow filesystem and Git-object logic. Replace old
-module ownership and tests rather than retaining six-target lifecycle concepts.
+Only after those gates pass, capture and verify the exact old configuration, installed Skill
+bodies, relevant state, discovery links, Source locations and semantic OMP arrays needed to restore
+the old installation. Keep backups outside active discovery and new-tool-owned runtime/state.
+Source commits alone do not establish that external inventory or provide a recovery copy.
 
-### 3. Prove actual Harness topology and crash behavior
+Author the replacement's desired and locations documents explicitly. Use ordinary preparation and
+Review to establish every new approval; old labels, backups and installed hashes grant no imported
+authority. Git observation and soak start honestly under normal policy, without backdated evidence
+or a changeover exemption. Rehearse the workflow in isolation, but do not transplant rehearsal
+bindings, journals or authority as a conversion path. The real installation establishes its own
+normal authority after conflicting old state is set aside; plan for any configured soak delay.
 
-Before touching the real home:
+### Perform one quiescent switch
 
-- run fresh and retargeted discovery through the complete stable-root -> `current` -> Publication
-  wrapper -> generation View chain on installed OMP and Claude versions
-- preserve the recorded Codex and Gemini checks, then repeat them through the final wrapper chain
-- inspect complete relative assets, names, Provider precedence, and duplicates
-- verify OMP setting changes preserve unrelated configuration
-- verify interrupted OMP set/reset behavior when `current` is absent
-- prove atomic selector replacement and parent-directory synchronization on the actual filesystem
-- inject failure before and after every durable operation and Recovery operation, including the
-  `current` commit point
+Stop the old publisher and quiesce affected Harnesses. After verifying the recovery source and
+exact targets, manually detach only the old managed integration and set aside old tool-owned
+runtime/state/configuration that would conflict with a fresh installation. Do not run old and new
+publishers concurrently or use either executable against the other's state.
 
-AL-CHECK-004 verifies the final wrapper chain on installed Gemini, Codex, OMP, and Claude versions
-at their documented reload boundaries. AL-CHECK-005 verifies interrupted OMP configuration with
-absent `current`, atomic selector visibility, and explicit parent synchronization in an isolated
-home.
-Implementation must still verify complete assets and precedence, inject every durable-operation
-failure, and run platform-specific filesystem durability acceptance; user-space tests do not prove
-survival of an actual kernel or power loss.
+The new tool then uses its normal bootstrap, preparation-backed approvals, explicit Initialize
+Plan and confirmation. It establishes a fresh installation binding and persistent lock identity;
+it need not capture or promote the old lock inode. Existing or partial foreign state still
+refuses, never implicitly adopts old records or creates empty replacement authority.
 
-If OMP cannot consume the preferred selector topology, stop for an explicit design decision. A full
-custom View cannot hide an old native shared root. Do not weaken the consistency claim silently.
+Verify actual discovery, complete assets, native settings and normal new-format operations before
+retiring old paths. If new initialization is interrupted, resolve it through normal new-format
+Recovery before any supervised switch back. Restoring the old executable requires its matching
+verified old state; do not reinterpret new state as old-layout data.
 
-### 4. Import baseline trust explicitly
-
-A one-shot migration executable builds an immutable receipt containing:
-
-- exact deployed baseline subjects and tree IDs
-- verified Source provenance
-- canonical digests of old desired and live records
-- old runtime fingerprint and topology
-- imported Review records
-- unresolved legacy alternatives
-- generated desired ID
-- generated locations ID and resolved Directory root map
-- complete migration backup inventory
-- exact confirmation Plan ID
-
-The operator confirms that exact subject list once. Imported Reviews use `baseline_import` and state
-this is a new starting trust decision, not evidence of historical file-by-file Review. Every new or
-changed third-party hash uses normal preparation afterward.
-
-The import is idempotent for the exact same receipt and refuses divergent reruns. First-observed
-times start honestly at migration; they are not backdated from Git or old labels.
-
-### 5. Perform one journaled layout cutover
-
-Quiesce Harness reloads and stop using the old CLI. Keep the existing lock inode. Preserve verified
-old generated roots and the previous semantic OMP array in non-discoverable migration recovery
-state.
-
-Install the replacement CLI snapshot before cutover. Its normal lifecycle commands refuse the old
-layout; only its one-shot migrator may operate until migration completes.
-
-Build and verify the complete first generation and Publication wrapper. The confirmed migration Plan
-then journals every operation that:
-
-- moves old generated roots and old live documents out of discovery
-- installs converted portable desired policy and machine-local Directory bindings
-- installs private trust, observation, Plan, journal, and receipt state under the preserved state
-  root
-- installs stable shared and Claude roots while `current` is absent
-- changes only the owned OMP array
-- creates and synchronizes `current` last as the sole migration commit point
-
-There is no period in which old and new tools may publish concurrently and no live legacy aliases. A
-crash before `current` restores the exact old layout and OMP setting; a crash after durable
-`current` settles committed success. The one-shot migrator alone understands old-layout
-restoration. Normal new lifecycle code rejects layout version 2.
-
-### 6. Verify and terminate migration machinery
-
-Verify the new generation, actual Harness discovery, complete assets, initialization semantics, a
-new-layout change, Rollback, reapply, and migration Recovery.
-
-Then:
-
-- replace the historical `docs/architecture.md` with the verified current architecture
-- update layout and security documentation and changelog
-- delete superseded source modules, schemas, tests, paths, terminology, and one-shot migration code
-- reinstall the final package after deleting the one-shot migration entry point
-- retain the immutable migration receipt and non-discoverable backup until explicit deletion
-  approval
-
-The old v0.4.0 executable may be restored only together with verified old-layout restoration.
-Once new operational changes exist, do not run it against new state.
+Retain the verified backups until the operator explicitly approves their deletion. No commands in
+this plan execute the changeover now; exact paths, contents and confirmations are established at
+the actual point of change.
 
 ## Finding termination
 
@@ -1227,10 +1909,45 @@ The replacement must prove at least:
 - retained generations verify and Rollback from immutable provenance after current Source relocation
   or removal, without network access
 - exact approval requirements and sticky revocation across Provider or name changes
-- baseline import exactness, idempotence, and one-time availability
+- exact subject/preparation retries reuse approval facts without timestamp duplicates or re-soak
 - first-observed soak boundaries, retries, clock rollback, and policy changes
+- preparation before-copy borrows supplied retained bytes with old Sources unavailable, and closes
+  the real lease on success, refusal and exception without hidden path resolution
+- generation material is derived from intent with no persisted route map: Source for every staged
+  Desired/Initialize name, retained-only reduced survivors, no prepared input or Source fallback,
+  and separately verified non-Initialize whole-generation reuse
+- real retained copy returns the original exact subject, checks permitted membership/binding and
+  independently verified destination; all Application-owned leases close on every staging exit
+- root/child writer sealing follows complete native EOF/stability or Git body/trailer/OID proof,
+  precedes consumer finish, preserves native root modes/empty directories and always closes scopes
+- stage uses the immutable initial Bound view as its fourth argument; final install checks the SAME
+  binding, child move consumes only candidate, and reuse consumes neither candidate nor outer
+- same-ID preparation reuse disposes only its positively unmoved duplicate; late session/disposal
+  failures preserve exact `Created` or uncertain-install effects and truthful unsuccessful reports
+- malformed rejection-history contents do not block intact immutable preparation access or approval;
+  history inspection reports damage separately, while unsafe fixed wrapper geometry still refuses
 - crash before `current` restores the before-state; crash after durable `current` settles success
 - crash and Recovery before and after every other durable operation
+- initial journal rename/result-delivery uncertainty preserves original outcome/frozen restart
+  references without checkpoint; exceptions do not unlock caller disposal
+- Recover planning AND Apply normalize exact checked journal/Plan/ancestor/active-leaf evidence
+  through synchronization before checkpoint; visible children reserve parents without competitors
+- terminal outcome and unused-original-stage receipts share one record replacement; consumed/reused
+  candidates select correct original leftovers, and already-absent receipt roots synchronize only
+  their original pinned parent without touching installed/rebound/same-ID replacements
+- fixed Pending and final-state NOREPLACE independently exclude same-HOME/different-XDG and
+  two-HOME/shared-XDG split/adopted authority; winner nonce and pre-lock/under-flock rechecks defeat
+  delayed Pending contenders without recreating Bound damage
+- bound closed-role StageID grammar/parent derivation, separate unbound object namespace, directory
+  flock with operational fds, duplicate-alias close-only lifetime and creator/reclaimer allocation
+  races; unsupported locks, substitution or unreadable binding refuse before writes/deletion
+- orphan scans validate ALL required claims and protect outer/candidate references and receipts;
+  Busy requires positive conflict, malformed/indeterminate evidence yields no confirmable snapshot
+- fresh snapshot/confirmation IDs and every unique exact selection validate before the first delete;
+  no current/Review/Source/native health gate, implicit bootstrap or excluded-namespace cleanup
+- shared disposal stops at first failure with exact completed prefix and actual partial root state;
+  Gone-during-scan refuses, later stable empty inventory succeeds, root-absent/parent-sync failure
+  remains an unsuccessful historical uncertainty with no orphan resume/absence-sync command
 - desired and Source independence of Rollback and Recovery
 - revoked predecessor refusal and confirmed safe Recovery
 - OMP unrelated-setting preservation, interrupted set/reset handling, and semantic array restoration
@@ -1238,14 +1955,14 @@ The replacement must prove at least:
 - retention roots and exact confirmed pruning
 - installed OMP, Claude, Codex, and Gemini discovery at documented reload boundaries
 
-## Inputs required before real migration
+## Inputs required before real changeover
 
-The architecture is implementable without additional design choices. Real migration still requires:
+The replacement can be implemented without deployed-state conversion. Real-home use still requires:
 
-1. An explicit `minimum_soak_seconds` for every Git Source.
-2. Confirmation of the generated exact deployed baseline Review subject list.
-3. Successful OMP and Claude discovery through the final Publication-wrapper selector chain.
-4. Successful OMP interrupted set/reset and actual-filesystem selector durability gates.
+1. Verified backups and the exact old integration/state targets for a supervised quiescent switch.
+2. Authored desired/locations configuration, including explicit Git `minimum_soak_seconds`.
+3. Ordinary retained-material-backed approvals with honest Git observation and soak where required.
+4. Successful installed-Harness discovery, interrupted native-setting and actual-filesystem gates.
 
-Failure of the OMP topology gate is a new design input, not permission to silently use mixed native
-shared and custom roots.
+These are manual deployment inputs, not a baseline-import interface or an automated migration
+protocol. Until they are available, development stays isolated and the deployed tool remains intact.

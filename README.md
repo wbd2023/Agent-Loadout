@@ -6,9 +6,10 @@ See the [domain glossary](CONTEXT.md) for the project-specific language.
 
 ## Rewrite status
 
-This branch remains architecture-first. It now contains the reviewed LikeC4 model, strict
-configuration parsing, and read-only Directory Skill inspection. There is no runnable Agent Loadout
-CLI in this worktree yet.
+This branch is model-first. The complete target covers domain types, interfaces, ownership,
+resource lifetimes, refusal/recovery and versioned records before further runtime coding.
+Python still implements schema-1 configuration and read-only Directory inspection only.
+There is no runnable rewrite CLI, schema-2 parser, preparation or Publication engine yet.
 
 The current v0.4 implementation remains runnable in the sibling `current` worktree.
 
@@ -16,15 +17,79 @@ Authoritative design artifacts:
 
 - [`CONTEXT.md`](CONTEXT.md): domain vocabulary
 - [`architecture/`](architecture/): modeled architecture relationships and generated views
-- [`docs/rewrite-plan.md`](docs/rewrite-plan.md): invariants, persistence, lifecycle, and migration
+- [`docs/rewrite-plan.md`](docs/rewrite-plan.md): invariants, lifecycle and manual changeover
 - [`docs/adr/`](docs/adr/): consequential technical decisions
 - [`docs/audit.md`](docs/audit.md): findings and accepted product-policy decisions
 
 ## Architecture model
 
-The hand-authored LikeC4 model under [`architecture/`](architecture/) is the authoritative source
-for architecture relationships and generated views. It does not replace domain language, decision
-rationale, prose invariants, or future executable verification.
+The hand-authored LikeC4 sources under [`architecture/`](architecture/) form one navigable program
+model: module ownership, significant domain types, structural contracts and selected runtime
+collaborations. It is not an exhaustive class/function inventory or generated source-code mirror.
+Domain meaning, decision rationale, exact signatures and executable proof retain their own owners.
+
+Start with **Program modules and implementation status**. Every module navigates into its important
+typed contracts:
+
+- Policy and Harness bindings: `program_target_policy`, `program_harness_bindings`.
+- Source content and Review: `source_materialization_contracts`,
+  `preparation_inventory_and_provenance`, `review_authorization_contracts`.
+- Application entry points: `program_installed_read_contracts`, `program_authority_use_cases`,
+  `program_cli_contracts`.
+- Plan/Apply collaboration: `program_control_contracts`; call order: `plan_and_commit`.
+- Private stage disposal: `ResourceLifetimeTransfers` in `program_generation_lifetime`;
+  complete branching: `generation_stage_and_install`;
+  [ownership rationale](docs/rewrite-plan.md#private-stage-ownership).
+- First Publication: `initialization`; TWO independent bootstrap elections and their identity
+  rationale: `program_bootstrap_binding`, `bootstrap_binding` and
+  [ADR0002](docs/adr/0002-separate-portable-policy-and-machine-locations.md).
+- Interrupted work: `recovery_before_commit`, `recovery_after_commit`,
+  `recovery_revoked_predecessor`, `recovery_prune`.
+- Built-in private orphan inspection/reclamation: `program_orphan_reclamation`,
+  `orphan_reclamation`; [contract](docs/rewrite-plan.md#built-in-orphan-reclamation).
+  This is not generation Prune or automatic cleanup.
+
+The five existing implemented views remain available: `program_policy_values`,
+`program_configuration_construction`, `program_inspection_contracts`,
+`directory_selected_inspection` and `checked_consumer_lifecycle`. They are the schema-1/Directory
+baseline, not a claim that planned schema-2 and lifecycle symbols already exist.
+
+Use **Sequence** for call order, or **Start** to step through modeled calls and focus participants.
+
+Green marks implemented capabilities, amber marks partial modules, and muted marks planned work.
+`internal` identifies private implementation contracts, not supported public extension surfaces.
+The [complete contract coverage index](docs/rewrite-plan.md#complete-program-contract-coverage)
+links the remaining proof views and owning invariants. The entry views summarize responsibilities;
+specialized views retain initialization, Recovery, process, trust and resource-lifetime detail.
+
+The [extension and change map](docs/rewrite-plan.md#extension-and-change-ownership) distinguishes
+mechanical adapters from provenance, trust, native-effect or identity changes. Inventory readers,
+selected material bindings, shared Harness projection and Planner-owned reports/prerequisites keep
+change local without making safety-critical contracts dynamically pluggable.
+
+Git policy/provenance and pure processing values are implemented data; Git acquisition, private
+mutation, target parsers and every lifecycle/native integration remain planned. Actual configured
+client/reload behavior and power-loss durability are later proof gates, not model-validation claims.
+
+Planned generation staging derives material from saved intent: Source for every newly staged
+Desired/Initialize Library entry, exact retained survivors for revoked removal/safe Recovery,
+and no preparation input or persisted per-name route map. The four-argument stage interface takes
+an immutable `StateRootBinding` solely for canonical bound stage naming, not a live guard.
+Root writers explicitly seal before consumer completion; immutable install consumes only the
+direct candidate child, not its outer lease. Recovery normalizes exact journal evidence before
+constructing a checkpoint, and terminal receipts retain original unused staging operands.
+
+The planned `orphans` and exact-confirmed `reclaim-orphans --stage ... --snapshot ... --confirm ...`
+workflow uses directory-flock liveness plus a strict complete claim scan and fresh snapshot.
+It excludes installed/borrowed/cache/shared-bootstrap/unknown material, has no force/age/all
+selector, and adds no orphan ledger or resume command. A later stable empty inventory does not
+retroactively settle historical root-removal/parent-sync uncertainty.
+
+Implemented nodes name real Python symbols and metadata. Planned nodes instead declare intended
+ownership, important fields, typed inputs/results, effects, lifetimes, identity and refusals.
+Structural conformance is not inheritance/imports; supplied-callable dispatch is not filesystem
+coupling to processors. The module projection filters detail rather than inventing import cycles.
+The complete contract coverage index links the supported normal-workflow and implemented views.
 
 From the root of this `rewrite` worktree, with Node >=22.22.3 and Corepack available, install
 the pinned toolchain and validate the architecture model and Markdown:
@@ -39,6 +104,9 @@ Use `corepack pnpm run architecture:dev` for local interactive preview. Static-s
 `corepack pnpm run architecture:build` is generated under `.likec4-dist/` and is not committed.
 
 ## Python configuration and Source inspection
+
+This section describes the implemented schema-1 baseline. The target schema-2 replacement is
+designed above and in the canonical model; no normal-runtime compatibility alias is promised.
 
 `src/agent_loadout/model.py` groups portable desired policy by Provider. `DirectoryPolicy` and
 `GitPolicy` each own one Source policy and Skill-name-keyed entries with matching selection types.

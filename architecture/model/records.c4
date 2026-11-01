@@ -1,0 +1,103 @@
+model {
+  extend agent_loadout.records {
+    decode_json = operation 'decode_json' {
+      #implemented #pure
+      description 'Decode bytes or text as strict UTF-8 JSON and materialize the COMPLETE tree before domain validation. Duplicate object keys, non-finite numbers, Unicode surrogates, malformed encoding/syntax and excessive nesting become structured record refusals with raw diagnostic addresses. Success is untrusted object, not validated domain data. No file I/O, codec registry or permissive schema interpretation.'
+      metadata {
+        implementation 'src/agent_loadout/records.py:decode_json'
+        signature '(data: bytes | str) -> object | LoadoutError'
+      }
+    }
+    encode_canonical_json = operation 'encode_canonical_json' {
+      #implemented #pure
+      description 'Project already validated JSON-shaped values to sorted-key compact UTF-8 bytes, without BOM/newline or forced ASCII escape spelling; refuse non-finite values. Array order is preserved, not normalized by this mechanism. Semantic projection, omitted fields and supported versions belong to each record owner; this function neither reflects dataclasses nor validates domain constraints.'
+      metadata {
+        implementation 'src/agent_loadout/records.py:encode_canonical_json'
+        signature '(value: object) -> bytes'
+      }
+    }
+    record_id = operation 'record_id' {
+      #implemented #pure
+      description 'SHA-256 over caller-owned versioned domain bytes, one NUL delimiter and canonical payload bytes; return lowercase hex. This is an identity mechanism, not trust, authorization, a self-ID field or a record loader. Each semantic owner defines its one version/domain and identity-bearing projection. Explanatory fields are excluded by that owner, not guessed here.'
+      metadata {
+        implementation 'src/agent_loadout/records.py:record_id'
+        signature '(domain: bytes, payload: bytes) -> str'
+      }
+    }
+  }
+  extend agent_loadout.schema {
+    desired_vocabulary = type 'Desired: implemented schema-1 vocabulary' {
+      #implemented #pure
+      description 'Actual RecordNode namespace of Field constants for schema_version, sources, library and loadout, with owned shapes/specifications. This is not DesiredPolicy, a constructor or a validator. The current parser uses v1; target2 replacement is explicitly planned rather than silently accepted by this vocabulary.'
+      metadata {
+        implementation 'src/agent_loadout/schema.py:Desired'
+      }
+    }
+    locations_vocabulary = type 'Locations: implemented schema-1 vocabulary' {
+      #implemented #pure
+      description 'Actual RecordNode namespace for schema_version and directory_roots. V1 contains no native Harness configuration. Target MachineBindings and locations2 replace that wire contract only in the later clean cutover; there is no implicit compatibility or precedence layer.'
+      metadata {
+        implementation 'src/agent_loadout/schema.py:Locations'
+      }
+    }
+    source_vocabulary = type 'Source: owned wire fields' {
+      #implemented #pure
+      description 'RecordNode namespace: kind, repository, skill_roots and minimum_soak_seconds Field constants and Source-specific RecordSpec groups. Constants spell supported values; authored JSON supplies the actual kind. Directory/Git parsing and selection rules remain explicit domain checks, not dataclass field reflection.'
+      metadata {
+        implementation 'src/agent_loadout/schema.py:Source'
+      }
+    }
+    entry_vocabulary = type 'schema.LibraryEntry: owned wire fields' {
+      #implemented #pure
+      description 'Wire vocabulary for Provider, path, expected tree hash, state, revision, archive reason and former names. It is distinct from generic model.LibraryEntry. RecordSpec required/allowed checks do not validate field values or replace Source-specific revision/archive checks.'
+      metadata {
+        implementation 'src/agent_loadout/schema.py:LibraryEntry'
+      }
+    }
+    target_formats = type 'Target versioned wire vocabularies' {
+      #planned #pure
+      description 'Constant namespaces and structural specs, NOT a runtime codec/adapter registry. Target desired/locations2; Reviews/RevisionObservation/preparation/Plan/Generation/Publication/attempt-journal/installation-binding schemas1; generation layout4, tree2, topology2, lifecycle2 and output1. Each record owner keeps strict parse/projection/identity semantics, and packaged schemas are parity-tested descriptions, never permissive runtime authority.'
+      metadata {
+        intended_module 'src/agent_loadout/schema.py'
+        design 'docs/rewrite-plan.md:Complete program contract coverage and format contracts'
+      }
+    }
+    record_kind = type 'RecordKind' {
+      #planned #pure
+      description 'One packaged-schema allowlist enum for desired2, locations2, installation_binding1, reviews1, revision_observations1, preparation1, rejection1, plan1, generation1/layout4, publication1 and attempt_journal1. It is not a package filename/path/URL or dynamic codec lookup. CLI and Application share this pure schema-owned selector; neither layer imports the other to obtain it.'
+      metadata {
+        intended_module 'src/agent_loadout/schema.py'
+        symbol 'RecordKind'
+      }
+    }
+  }
+
+  agent_loadout.records.decode_json .creates agent_loadout.errors.loadout_error 'Malformed raw tree is a refusal value' {
+    #implemented
+  }
+  agent_loadout.records.encode_canonical_json .supplies agent_loadout.records.record_id 'Semantic caller passes canonical payload bytes' {
+    #implemented
+    description 'The semantic caller composes these operations; record_id itself only hashes its supplied bytes and does not serialize implicitly.'
+  }
+  agent_loadout.schema.desired_vocabulary .references agent_loadout.fields.field 'Owned fixed-record keys and shapes' {
+    #implemented
+  }
+  agent_loadout.schema.locations_vocabulary .references agent_loadout.fields.field 'Owned root-map vocabulary' {
+    #implemented
+  }
+  agent_loadout.schema.source_vocabulary .references agent_loadout.fields.record_spec 'Ordered structural Source groups' {
+    #implemented
+  }
+  agent_loadout.schema.entry_vocabulary .references agent_loadout.fields.record_spec 'Conditional domain checks remain explicit' {
+    #implemented
+  }
+  agent_loadout.schema.target_formats .references agent_loadout.fields.field 'One wire vocabulary per supported owner' {
+    #planned
+  }
+  agent_loadout.schema.target_formats .references agent_loadout.fields.record_spec 'Explicit required/optional structural checks' {
+    #planned
+  }
+  agent_loadout.schema.record_kind .references agent_loadout.schema.target_formats 'Allowlist, not executable registry' {
+    #planned
+  }
+}

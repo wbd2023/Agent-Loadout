@@ -1,7 +1,8 @@
 # Shared Skill Discovery Architecture
 
-> **Status:** Historical discovery and migration design. It does not describe the accepted rewrite
-> target; use `architecture/`, `docs/rewrite-plan.md`, and `docs/adr/` for that design.
+> **Status:** Historical v0.4 discovery/transition notes, not current changeover instructions. The
+> rewrite uses a later manual fresh start. See `architecture/`, `docs/rewrite-plan.md` and
+> `docs/adr/` for the current target.
 
 ## Current architecture and behaviour
 

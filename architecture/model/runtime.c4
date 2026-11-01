@@ -1,40 +1,80 @@
 model {
-  agent_loadout.harness_integration .reads agent_loadout.shared_root
-  agent_loadout.harness_integration .reads agent_loadout.claude_root
-  agent_loadout.harness_integration .reads agent_loadout.omp_setting 'Reads OMP discovery configuration'
-  agent_loadout.harness_integration .writes agent_loadout.shared_root 'Installs or restores owned link'
-  agent_loadout.harness_integration .writes agent_loadout.claude_root 'Installs or restores owned link'
-  agent_loadout.harness_integration .writes agent_loadout.omp_setting 'Compare-and-sets owned discovery roots'
+  agent_loadout.harness_integration .reads agent_loadout.discovery_roots {
+    #planned
+  }
+  agent_loadout.harness_integration .reads agent_loadout.omp_settings 'Reads concrete profile scopes' {
+    #planned
+  }
+  agent_loadout.harness_integration .writes agent_loadout.discovery_roots 'Changes exact owned leaves' {
+    #planned
+  }
+  agent_loadout.harness_integration .writes agent_loadout.omp_settings 'Native semantic compare-and-set' {
+    #planned
+  }
 
-  agent_loadout.generation_management .calls agent_loadout.source_acquisition
-  agent_loadout.generation_management .writes agent_loadout.generations
+  agent_loadout.generation_management .calls agent_loadout.source_acquisition 'Consumes exact selected material' {
+    #planned
+  }
+  agent_loadout.generation_management .writes agent_loadout.generations {
+    #planned
+  }
 
-  agent_loadout.applier .reads agent_loadout.plans
-  agent_loadout.applier .writes agent_loadout.journals
-  agent_loadout.applier .references agent_loadout.generation_management
-  agent_loadout.applier .references agent_loadout.harness_integration
-  agent_loadout.applier .writes agent_loadout.publications
-  agent_loadout.applier .writes agent_loadout.current 'Sole Publication commit point'
-  agent_loadout.applier .writes agent_loadout.trash
+  agent_loadout.application .reads agent_loadout.plans 'Loads exact saved semantic Plan' {
+    #planned
+  }
+  agent_loadout.applier .writes agent_loadout.journals {
+    #planned
+  }
+  agent_loadout.applier .references agent_loadout.generation_management {
+    #planned
+  }
+  agent_loadout.applier .references agent_loadout.harness_integration {
+    #planned
+  }
+  agent_loadout.applier .references agent_loadout.filesystem 'Uses guarded durable effects' {
+    #planned
+  }
+  agent_loadout.applier .writes agent_loadout.publications {
+    #planned
+  }
+  agent_loadout.applier .writes agent_loadout.current 'Publication family commit point only' {
+    #planned
+  }
+  agent_loadout.applier .writes agent_loadout.trash 'Prune moves; cleanup is separate' {
+    #planned
+  }
 
-  agent_loadout.publications .selects agent_loadout.generations 'Selects one immutable generation'
-  agent_loadout.publications .references agent_loadout.review_authority 'Retains exact approval witnesses'
+  agent_loadout.publications .selects agent_loadout.generations 'One immutable complete Generation'
+  agent_loadout.publications .references agent_loadout.review_authority 'Exact approval witnesses'
+  agent_loadout.publications .references agent_loadout.installation_binding 'Immutable Bound identity'
   agent_loadout.publications.views_link .resolves_to agent_loadout.generations.shared_view
-  agent_loadout.publications.views_link .resolves_to agent_loadout.generations.omp_view
-  agent_loadout.publications.views_link .resolves_to agent_loadout.generations.claude_view
+  agent_loadout.publications.views_link .resolves_to agent_loadout.generations.addition_views
+  agent_loadout.publications.views_link .resolves_to agent_loadout.generations.effective_views
   agent_loadout.generations.shared_view .resolves_to agent_loadout.generations.library
-  agent_loadout.generations.omp_view .resolves_to agent_loadout.generations.library
-  agent_loadout.generations.claude_view .resolves_to agent_loadout.generations.library
-  agent_loadout.plans .pins agent_loadout.generations 'Pins required generations while executable'
-  agent_loadout.journals .pins agent_loadout.generations 'Pins generations while unresolved'
-  agent_loadout.current .selects agent_loadout.publications 'Sole durable commit point'
-  agent_loadout.shared_root .resolves_to agent_loadout.current 'Resolves current/views/shared'
-  agent_loadout.claude_root .resolves_to agent_loadout.current 'Resolves current/views/claude'
-  agent_loadout.omp_setting .resolves_to agent_loadout.current 'Selects current OMP additions View'
+  agent_loadout.generations.addition_views .resolves_to agent_loadout.generations.library
+  agent_loadout.generations.effective_views .resolves_to agent_loadout.generations.library
+  agent_loadout.plans .pins agent_loadout.generations 'Positive executable keep prerequisites only'
+  agent_loadout.journals .pins agent_loadout.generations 'Restoration/reuse, not own prune operands'
+  agent_loadout.current .selects agent_loadout.publications 'Sole durable Publication head'
+  agent_loadout.discovery_roots .resolves_to agent_loadout.current 'Stable configured View selectors'
+  agent_loadout.omp_settings .resolves_to agent_loadout.current 'Additions-only selectors per profile'
 
-  harnesses.codex .discovers agent_loadout.shared_root
-  harnesses.gemini .discovers agent_loadout.shared_root
-  harnesses.omp .discovers agent_loadout.shared_root
-  harnesses.omp .discovers agent_loadout.omp_setting 'Adds OMP-specific Skills'
-  harnesses.claude .discovers agent_loadout.claude_root
+  harnesses.codex .discovers agent_loadout.discovery_roots 'At supported configured native contexts' {
+    #planned
+  }
+  harnesses.gemini .discovers agent_loadout.discovery_roots 'At supported configured native contexts' {
+    #planned
+  }
+  harnesses.omp .discovers agent_loadout.discovery_roots 'Always includes recorded native Shared' {
+    #planned
+  }
+  harnesses.omp .discovers agent_loadout.omp_settings 'Separate profile additions' {
+    #planned
+  }
+  harnesses.claude .discovers agent_loadout.discovery_roots 'Effective group at recorded native HOME' {
+    #planned
+  }
+  harnesses.other .discovers agent_loadout.discovery_roots 'Explicit link only; client setup external' {
+    #planned
+  }
 }

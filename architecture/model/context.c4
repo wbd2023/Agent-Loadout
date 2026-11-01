@@ -15,47 +15,80 @@ model {
     gemini = external 'Gemini'
     omp = external 'OMP'
     claude = external 'Claude Code'
+    other = external 'Explicit directory-based consumers'
   }
 
   agent_loadout = system 'Agent Loadout' {
-    cli = module 'CLI'
-    application = module 'Application coordinator'
+    cli = module 'CLI' {
+      #planned
+      description 'Planned console rendering and explicit confirmation; no rewrite CLI exists yet.'
+    }
+    application = module 'Application coordinator' {
+      #planned
+    }
     domain = module 'Domain model' {
-      #pure
+      #pure #partial
+      description 'Schema-1 policy and inspection values exist; target schema-2 and lifecycle values are planned.'
     }
     fields = module 'Typed fields and addresses' {
-      #pure
+      #pure #implemented
     }
     schema = module 'Configuration schema' {
-      #pure
+      #pure #partial
     }
     errors = module 'Structured refusals' {
-      #pure
+      #pure #partial
     }
     records = module 'Strict records' {
-      #pure
+      #pure #implemented
     }
-    configuration = module 'Configuration'
-    path_resolution = module 'Location and path resolution'
-    updates = module 'Update preparation'
-    reviews = module 'Review management'
-    source_acquisition = module 'Source acquisition'
-    filesystem = module 'Checked filesystem I/O'
+    configuration = module 'Configuration' {
+      #partial
+      description 'Pure schema-1 parsing/encoding exists. Target schema-2 replacement is planned; file I/O belongs to Application.'
+    }
+    path_resolution = module 'Location and path resolution' {
+      #planned
+    }
+    updates = module 'Update preparation' {
+      #planned
+    }
+    reviews = module 'Review management' {
+      #planned
+    }
+    source_acquisition = module 'Source acquisition' {
+      #partial
+      description 'Selected Directory inspection exists. Git acquisition, caching and materialization are planned.'
+    }
+    filesystem = module 'Checked filesystem I/O' {
+      #partial
+    }
     skill_metadata = module 'Skill metadata' {
-      #pure
+      #pure #implemented
     }
     integrity = module 'Tree integrity' {
-      #pure
+      #pure #implemented
     }
-    inspector = module 'Inspector'
+    inspector = module 'Inspector' {
+      #planned
+    }
     planner = module 'Planner' {
-      #pure
+      #pure #planned
     }
-    generation_management = module 'Generation management'
-    harness_integration = module 'Harness integration'
-    applier = module 'Plan applier'
+    generation_management = module 'Generation management' {
+      #planned
+    }
+    harness_integration = module 'Harness integration' {
+      #planned
+    }
+    applier = module 'Plan applier' {
+      #planned
+    }
   }
 
-  operator .calls agent_loadout.cli 'Operates and confirms changes'
-  agent_loadout.cli .calls agent_loadout.application 'Invokes use cases'
+  operator .calls agent_loadout.cli 'Operates and confirms changes' {
+    #planned
+  }
+  agent_loadout.cli .calls agent_loadout.application 'Invokes use cases' {
+    #planned
+  }
 }

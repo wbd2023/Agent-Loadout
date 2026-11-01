@@ -21,8 +21,10 @@ architecture diagrams and model relationships.
 
 - Pin LikeC4 and pnpm in the repository package manifest and commit the pnpm lockfile.
 - Commit one small project configuration and hand-authored `.c4` sources.
-- Model stable responsibilities, stores, actors, and relationships rather than functions.
-- Maintain several named views from the one model.
+- Model responsibility owners, significant domain types, structural contracts and selected runtime
+  collaborations. Omit scalar validators and exhaustive class/function inventories.
+- Nest implementation detail beneath its existing owner and derive navigable views from one model.
+- Distinguish implemented capabilities, partial modules and planned workflows locally in the model.
 - Validate and format the model through repository-owned pnpm commands.
 - Update the model in the same change that alters represented architecture.
 - Ignore generated diagrams, screenshots, and static-site output by default.

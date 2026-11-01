@@ -1,59 +1,416 @@
 views {
   dynamic view recovery_before_commit {
-    title 'Recovery before Publication commit'
-    description 'An uncommitted attempt reuses the locked exact Plan pipeline to restore the journaled before-state.'
-    operator -> agent_loadout.cli 'Requests Recovery Plan'
-    agent_loadout.cli -> agent_loadout.application 'Invokes Recovery planning'
-    agent_loadout.application -> agent_loadout.inspector 'Inspects journal and runtime'
-    agent_loadout.inspector -> agent_loadout.journals 'Reads exact progress'
-    agent_loadout.application -> agent_loadout.planner 'Plans exact restoration'
-    agent_loadout.application -> agent_loadout.plans 'Persists Recovery Plan'
-    operator -> agent_loadout.cli 'Confirms Recovery Plan'
-    agent_loadout.application -> agent_loadout.lock 'Acquires persistent inode'
-    agent_loadout.application -> agent_loadout.inspector 'Re-observes interrupted state'
-    agent_loadout.application -> agent_loadout.planner 'Reconstructs exact Recovery Plan'
-    agent_loadout.application -> agent_loadout.reviews 'Reauthorizes before-state'
-    agent_loadout.application -> agent_loadout.applier 'Applies restoration'
-    agent_loadout.applier -> agent_loadout.current 'Restores journaled selector state'
-    agent_loadout.applier -> agent_loadout.harness_integration 'Restores journaled Harness integration state'
-    agent_loadout.applier -> agent_loadout.journals 'Marks source attempt resolved'
+    #planned
+    title 'Exact precommit restoration'
+    description 'For recovery implementers and operators: how may an interrupted attempt restore exact before deployment or ORIGINAL Initialize absence? Application first reads/loads/pure-validates the exact active journal and normalizes its COMPLETE fixed record fingerprint under the SAME catalog guard; only exact sync/recheck success constructs a checkpoint, repeated on confirmed Apply. Inspector stays read-only. Restoration uses exact folded frontier and current before-subject authority; RestoreAbsent binds ORIGINAL target topology and before.prospective_integration, never generic emptiness. A child alone records terminal proof and pending unused-restart receipts together; no parent rewrite or caller ownership restoration.'
+    global style implementation_status
+    operator -> agent_loadout.application 'Request exact attempt Recovery'
+    agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); enter returned CM ONCE BEFORE Recovery evidence/Plan save; immediate/entry LoadoutError unchanged -> return' {
+      description 'Application explicitly selects the existing FINAL acquisition. Return immediate refusal without entry; an entry-yielded refusal excludes dependent work. Success borrows the SAME ReadyFinal guard without separate guard entry/close. The acquisition context owns release/close exactly once on normal return, exception or cancellation without swallowing body exceptions. ReadyFinal proves canonical Bound/root/held-inode identity, NOT all-record health. Refusal stops dependent writes and preserves interrupted journal-owned material; no observations/desired/Source/soak/clock prerequisite is added.'
+    }
+    agent_loadout.application -> agent_loadout.inspector.read_journal 'Read exact checked source journal record; missing/unreadable record yields NO checkpoint or no-effect inference'
+    agent_loadout.application -> agent_loadout.plans 'Load exact saved Plan + required ancestors; no guessed journal mode/target'
+    agent_loadout.application -> agent_loadout.applier.validate_journal 'PURE validate compiler/binding/frozen facts/frontier/ancestry against exact saved Plans; invalid evidence stops without checkpoint'
+    agent_loadout.application -> agent_loadout.inspector.attempt_lineage 'Require actual active leaf; checked visible child reserves parent until normalized, forbidding parent progress or competing child'
+    agent_loadout.application -> agent_loadout.filesystem.synchronize_exact_after 'Under SAME guard derive fixed journal parent/leaf from paths + validated attempt ID; sync COMPLETE checked regular-record fingerprint/token/digest' {
+      description 'Application alone performs this prefix. No parent Program resumption, content/frontier rewrite or recovery-child creation. Missing/unreadable/invalid/substituted/changed record yields no checkpoint, Plan or untouched-error claim.'
+    }
+    alt {
+      when 'Exact record synchronization/recheck fails: return' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'NO checkpoint; exact visible sync failure preserves JournalSynchronizationUnsettled + ReobserveAttempt(id), not fabricated PlanRecovery'
+      }
+      when 'Exact checked record DURABLY synchronized and rechecked' {
+        agent_loadout.application -> agent_loadout.applier.journal_checkpoint 'ONLY NOW construct JournalCheckpoint for exact validated active leaf; pure RecoverInputs may follow'
+      }
+    }
+    agent_loadout.application -> agent_loadout.inspector.inspect 'Folded frontier/current + RECORDED restoration topology: guard/paths/validated attempts + SAME invocation/runner; no current machine readiness'
+    alt {
+      when 'Third state/read-unavailable/foreign ownership/invalid lineage: return' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'RECOVERY_DRIFT; no guessed restoration'
+      }
+      when 'Current exact attempted AFTER: return to settlement route' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'Cannot restore visible/committed after; settle only' {
+          navigateTo recovery_after_commit
+        }
+      }
+      when 'Before content now revoked: return' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'Cannot restore revoked content; separate exact safe target required' {
+          navigateTo recovery_revoked_predecessor
+        }
+      }
+      when 'Required before approval missing without revocation: return' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'Missing exact trust witness; no arbitrary safe filtering/bypass'
+      }
+      when 'Exact before-current/installed absence with original target-scoped restoration evidence' {
+        agent_loadout.application -> agent_loadout.reviews.check_requirements 'Exact recorded before-wrapper IDs/subjects + current authority; absence empty'
+        alt {
+          when 'Leaf is original failed publication/initialize attempt' {
+            agent_loadout.application -> agent_loadout.planner.restore_before 'Retained deployment OR RestoreAbsent: ORIGINAL Initialize target topology + before.prospective_integration'
+          }
+          when 'Leaf is itself interrupted restore Recovery' {
+            agent_loadout.application -> agent_loadout.planner.continue_resolution 'Finish SAME already-confirmed restoration target'
+          }
+        }
+        agent_loadout.application -> agent_loadout.planner.plan 'Supply finalized immutable correlated RecoverInputs instance: exact checkpoint + already-bound recorded restoration/continuation target'
+        agent_loadout.application -> agent_loadout.plans 'Save RecoverBody with exact source checkpoint'
+        agent_loadout.application -> agent_loadout.planner.describe_changes 'describe_changes(body, SAME finalized RecoverInputs instance); supplied before descriptor/Recovery evidence, no Source/FS reload or second Plan'
+        agent_loadout.application -> agent_loadout.cli 'Render returned ChangeReport + exact saved restoration/continuation Plan ID only'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit planning acquisition CM; context closes SAME borrowed guard ONCE; no guard-scoped evidence/authority survives release'
+        operator -> agent_loadout.application 'Confirm exact restoration/continuation Plan'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); SAME Bound inode, enter CM ONCE BEFORE Apply saved-Plan load/Recovery replay/child journal; immediate/entry LoadoutError unchanged -> return'
+        agent_loadout.application -> agent_loadout.inspector.read_journal 'Confirmed Apply: read exact checked current source/ancestor records, NOT a pre-existing nondurable checkpoint'
+        agent_loadout.application -> agent_loadout.plans 'Reload exact confirmed Recover Plan + original/required ancestor Plans'
+        agent_loadout.application -> agent_loadout.applier.validate_journal 'PURE revalidate compiler/binding/facts/frontier/ancestry + actual active leaf; visible checked child reserves parent'
+        agent_loadout.application -> agent_loadout.filesystem.synchronize_exact_after 'Repeat SAME fixed journal parent/leaf + COMPLETE checked record fingerprint sync/recheck under THIS guard BEFORE checkpoint comparison or child'
+        alt {
+          when 'Missing/invalid/changed/unreadable record or exact sync unresolved: return' {
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'No checkpoint/handoff/child; exact visible sync failure keeps JournalSynchronizationUnsettled + ReobserveAttempt, never untouched refusal'
+          }
+          when 'Exact journal sync/recheck succeeds' {
+            agent_loadout.application -> agent_loadout.applier.journal_checkpoint 'ONLY NOW reconstruct actual current checkpoint; compare against confirmed RecoverBody source'
+          }
+        }
+        agent_loadout.application -> agent_loadout.inspector.inspect 'Checkpoint/frontier/ownership + SAME RECORDED target topology + SAME guard/paths/attempts/invocation/runner; no readiness rebinding'
+        agent_loadout.application -> agent_loadout.reviews.check_requirements 'Check saved before-subject IDs/current revocations'
+        agent_loadout.application -> agent_loadout.planner.reconstruct 'Require identical checkpoint/target/requirements'
+        alt {
+          when 'Progress, authority or exact resource drift: return' {
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'STALE_PLAN; no child/effect'
+          }
+          when 'Exact guard-scoped restoration handoff' {
+            agent_loadout.application -> agent_loadout.applier.apply 'Exact Recovery/retained before + SAME invocation/runner; no clock use'
+            agent_loadout.applier.apply -> agent_loadout.journals 'Sync CHILD resolution_of=stable AttemptRef; freeze source'
+            agent_loadout.applier.apply -> agent_loadout.harness_integration.change_owned_root 'Restore pre-transition roots/owned parents; RestoreAbsent uses ORIGINAL Initialize target scope' {
+              description 'Compiler-derived inverse effects use the exact write-ahead frontier. RestoreAbsent restores ORIGINAL Initialize target-topology roots/parents against its saved before.prospective_integration preimages, not an empty installed topology or newly chosen target. Selector is already exact before and is NOT replaced; independent Reviews/observations/Plans remain unchanged.'
+            }
+            agent_loadout.applier.apply -> agent_loadout.harness_integration.omp_config 'Scoped CAS/readback: ORIGINAL saved pre-transition arrays; RestoreAbsent uses ORIGINAL before.prospective_integration; finalize each process BEFORE outcome' {
+              description 'Use SAME captured invocation/runner and full locally collected get JSON. Check completion only after each native scope exits, before classifying effects. Initial get failure is NotPerformed(Unavailable); only pre-read mismatch or positive setter NotInvoked proves no write. Started/may-start failure with available before/after/other readback is ChangedUnconfirmed, never NotPerformed from seeing before; unavailable readback is OutcomeUnknown. Confirmed needs completed successful setter and exact semantic readback. Retain late finalization uncertainty in child journal/frontier.'
+              navigateTo process_execution
+            }
+            agent_loadout.applier.apply -> agent_loadout.applier.durable_operation 'Failed init only: detach exact unique runtime to confined cleanup' {
+              description 'Never recursively delete arbitrary runtime. Exact journal-owned complete tree/entry identity moves out of final discovery; derive pinned cleanup receipt only after durable move.'
+            }
+            agent_loadout.applier.apply -> agent_loadout.inspector.inspect 'Post-restoration evidence + SAME guard/paths/attempts/invocation/runner'
+            agent_loadout.inspector.inspect -> agent_loadout.inspector.verify_publication 'SAME guard/paths/ref if Managed before: immutable wrapper/full Generation, no historical Plan/journal'
+            agent_loadout.inspector.inspect -> agent_loadout.harness_integration.observe_integration 'Restored ORIGINAL target-scope roots/native arrays + SAME paths/invocation/runner' {
+              description 'For RestoreAbsent, installed Absent proves only runtime/store/selector absence. Separately observe the ORIGINAL Initialize target topology and compare every projected root/parent/native array with its ORIGINAL before.prospective_integration preimages; ContinueResolution preserves that SAME target.'
+            }
+            agent_loadout.applier.apply -> agent_loadout.reviews.check_requirements 'Restored exact recorded approval IDs/current revocations; absence empty'
+            alt {
+              when 'Restoration/sync/terminal persistence interrupted: return' {
+                agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'Initial CHILD-journal uncertainty -> InitialJournalUnsettled + ReobserveAttempt, NO child checkpoint; later interruption/unknown preserves actual established child evidence'
+              }
+              when 'All exact restoration effects durable and verified' {
+                agent_loadout.applier.apply -> agent_loadout.journals 'SAME durable CHILD terminal replacement: BeforeStateRestored + pending detached-runtime AND UNUSED_RESTART receipts from ORIGINAL frozen ancestor/child facts'
+                agent_loadout.applier.apply -> agent_loadout.applier.cleanup_progress 'ONLY after durable matching terminal+receipts: shared detached-runtime/unused-private-outer disposal; partial cleanup does not revoke restoration' {
+                  description 'Consumed candidate -> unused original outer only; reuse/unmoved -> outer plus exact original child. Include runtime/wrapper/native-parent resources, never installed/borrowed/Source objects. Receipt-only FinishTrashCleanup owns owner-write/deletion/parent-fsync resume. Caller Protected/Consumed teardown remains descriptor-only; validated terminal child resolves ancestors without rewriting them.'
+                  navigateTo recovery_prune
+                }
+                agent_loadout.inspector.attempt_lineage -> agent_loadout.applier.execution_result 'Derive ancestor resolution; NO parent write/ack'
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   dynamic view recovery_after_commit {
-    title 'Recovery after Publication commit'
-    description 'A durable current selection is committed; Recovery verifies integrity and settles without restoring its predecessor.'
-    operator -> agent_loadout.cli 'Requests committed-attempt settlement'
-    agent_loadout.cli -> agent_loadout.application 'Invokes committed-attempt settlement'
-    agent_loadout.application -> agent_loadout.lock 'Acquires persistent inode'
-    agent_loadout.application -> agent_loadout.inspector 'Inspects journal and current'
-    agent_loadout.inspector -> agent_loadout.current 'Verifies selected wrapper'
-    agent_loadout.inspector -> agent_loadout.publications 'Verifies committed descriptor'
-    agent_loadout.inspector -> agent_loadout.generations 'Verifies selected generation'
-    agent_loadout.inspector -> agent_loadout.harness_integration 'Verifies roots and OMP setting'
-    agent_loadout.application -> agent_loadout.reviews 'Reports current authorization without undo'
-    agent_loadout.application -> agent_loadout.applier 'Settles committed attempt'
-    agent_loadout.applier -> agent_loadout.journals 'Acknowledges committed outcome'
+    #planned
+    title 'Synchronize after and settle'
+    description 'For recovery implementers and operators: how does visible or durable after-current become settled without reversing history? ACTIVE source Plan/journal/compiler/facts must bind the exact selected wrapper; immutable wrapper/full Generation integrity itself needs no historical execution records or native dependencies. SAME captured invocation/runner reaches explicit measured after-resource observation and settlement. Current exact recorded approval IDs/revocations produce a separate safety report, never permission to undo selection. Exact checkpoint confirmation creates a stable-parent-linked child; its durable terminal outcome alone resolves ancestry.'
+    global style implementation_status
+    operator -> agent_loadout.application 'Request committed/visible-after settlement'
+    agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); enter returned CM ONCE BEFORE settlement evidence/Plan save; immediate/entry LoadoutError unchanged -> return' {
+      description 'Application explicitly selects the existing FINAL acquisition. Return immediate refusal without entry; an entry-yielded refusal excludes dependent work. Success borrows the SAME ReadyFinal identity guard without separate guard entry/close. The acquisition context owns close exactly once on normal return, exception or cancellation without swallowing body exceptions. Identity readiness is not global record/authority health. Refusal preserves journal-owned material; no observations/desired/Source/soak/clock prerequisite is added.'
+    }
+    agent_loadout.application -> agent_loadout.inspector.read_journal 'Read exact checked source/ancestor journal records; no checkpoint from visibility or parser checksum alone'
+    agent_loadout.application -> agent_loadout.plans 'Load exact required saved/ancestor Plans'
+    agent_loadout.application -> agent_loadout.applier.validate_journal 'PURE validate exact compiler/binding/facts/wrapper/frontier/ancestry + actual active leaf; checked visible child reserves parent'
+    agent_loadout.application -> agent_loadout.filesystem.synchronize_exact_after 'Under SAME guard derive fixed journal parent/leaf + COMPLETE checked regular-record fingerprint/token/digest; sync/recheck BEFORE any checkpoint'
+    alt {
+      when 'Missing/invalid/changed/unreadable journal or exact sync unconfirmed: return' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'NO checkpoint/Plan/child; exact visible sync failure preserves JournalSynchronizationUnsettled + ReobserveAttempt, not an untouched-effect claim'
+      }
+      when 'Exact journal sync/recheck succeeds' {
+        agent_loadout.application -> agent_loadout.applier.journal_checkpoint 'ONLY NOW construct exact validated active-leaf checkpoint; normalizer never resumes/rewrites parent or creates child'
+      }
+    }
+    agent_loadout.application -> agent_loadout.inspector.inspect 'Exact current/folded frontier + RECORDED after topology + SAME guard/paths/attempts/invocation/runner; no current machine readiness'
+    alt {
+      when 'Current before OR third/unreadable/incompatible state: return' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'Wrong settlement target or RECOVERY_DRIFT; no mutation'
+      }
+      when 'Validated lineage already terminal; no remaining obligations' {
+        agent_loadout.application -> agent_loadout.planner.no_op 'No Plan/attempt; cleanup handled by receipt route'
+      }
+      when 'Exact attempted after-current requires sync/verification/terminal settlement' {
+        agent_loadout.inspector.inspect -> agent_loadout.inspector.verify_publication 'SAME guard/paths/ref: immutable wrapper/full Generation/bound topology, no historical journal'
+        agent_loadout.inspector.inspect -> agent_loadout.harness_integration.observe_integration 'SAME paths/invocation/scoped runner: measured selected after-resources; finalize native reads BEFORE observation'
+        agent_loadout.application -> agent_loadout.reviews.check_requirements 'Assess exact recorded approval IDs/current sticky revocations' {
+          description 'Capture revoked/missing approval as unsafe current reporting; it does not stop exact after settlement or authorize rollback. No desired/Sources/soak/observation-file requirement or fallback to another matching ID.'
+        }
+        agent_loadout.application -> agent_loadout.planner.settle_committed 'Exact after target + remaining obligations'
+        agent_loadout.application -> agent_loadout.planner.plan 'Supply finalized immutable correlated RecoverInputs instance: exact active checkpoint + recorded after target/obligations'
+        agent_loadout.application -> agent_loadout.plans 'Save exact settlement RecoverBody'
+        agent_loadout.application -> agent_loadout.planner.describe_changes 'describe_changes(body, SAME finalized RecoverInputs instance); supplied settlement evidence, pure/no I/O/second planning pass'
+        agent_loadout.application -> agent_loadout.cli 'Render returned ChangeReport + exact saved settlement Plan ID only'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit planning acquisition CM; context closes SAME borrowed guard ONCE; no guard-scoped evidence/authority survives release'
+        operator -> agent_loadout.application 'Confirm exact settlement Plan'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); SAME Bound inode, enter CM ONCE BEFORE Apply saved-Plan load/settlement replay/child journal; immediate/entry LoadoutError unchanged -> return'
+        agent_loadout.application -> agent_loadout.inspector.read_journal 'Confirmed Apply: read exact checked source/ancestor journal records'
+        agent_loadout.application -> agent_loadout.plans 'Reload exact confirmed Recover Plan + original/required ancestor Plans'
+        agent_loadout.application -> agent_loadout.applier.validate_journal 'PURE revalidate compiler/binding/facts/wrapper/frontier/ancestry and active leaf; visible checked child reserves parent'
+        agent_loadout.application -> agent_loadout.filesystem.synchronize_exact_after 'Repeat fixed journal parent/leaf + COMPLETE checked regular-record fingerprint sync/recheck under THIS guard BEFORE checkpoint comparison/child'
+        alt {
+          when 'Missing/invalid/changed/unreadable journal or exact sync unresolved: return' {
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'No checkpoint/handoff; exact visible sync failure preserves JournalSynchronizationUnsettled + ReobserveAttempt, no parent progress'
+          }
+          when 'Exact journal sync/recheck succeeds' {
+            agent_loadout.application -> agent_loadout.applier.journal_checkpoint 'ONLY NOW reconstruct current checkpoint; compare exact saved source, never a nondurable checkpoint'
+          }
+        }
+        agent_loadout.application -> agent_loadout.inspector.inspect 'Fresh checkpoint/current/frontier + SAME RECORDED after topology + SAME invocation/runner; no machine readiness'
+        agent_loadout.application -> agent_loadout.planner.reconstruct 'Compare supplied exact checkpoint/current; no approval reselection'
+        alt {
+          when 'Checkpoint/resource drift: return' {
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'STALE_PLAN/RECOVERY_DRIFT; do not guess'
+          }
+          when 'Exact committed/visible-after target' {
+            agent_loadout.application -> agent_loadout.applier.apply 'Same guard/exact after settlement + SAME invocation/runner; no clock use'
+            agent_loadout.applier.apply -> agent_loadout.journals 'Durable CHILD stable-parent link; freeze source'
+            agent_loadout.applier.apply -> agent_loadout.filesystem.synchronize_exact_after 'Synchronize EXACT observed after selector/parents' {
+              description 'SynchronizeExactAfter preserves SAME selected wrapper. Do not create a wrapper, replace current, restore predecessor or patch the source journal.'
+            }
+            agent_loadout.applier.apply -> agent_loadout.inspector.inspect 'Post-sync exact after + SAME guard/paths/validated attempts/invocation/runner'
+            agent_loadout.inspector.inspect -> agent_loadout.inspector.verify_publication 'SAME guard/paths/ref: reverify immutable selected wrapper/full Generation ONLY'
+            agent_loadout.inspector.inspect -> agent_loadout.harness_integration.observe_integration 'SAME paths/invocation/scoped runner: measured after-resources; finalized get BEFORE success'
+            agent_loadout.applier.apply -> agent_loadout.reviews.check_requirements 'Exact recorded IDs/current revocations -> safety, never reversal'
+            alt {
+              when 'Sync/read/verification/terminal persistence fails: return' {
+                agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'Initial CHILD-journal uncertainty -> InitialJournalUnsettled/ReobserveAttempt without checkpoint; later visible-unconfirmed/committed-pending/unknown preserves actual evidence, NEVER reverse'
+              }
+              when 'Required after-effects durable and verified' {
+                agent_loadout.applier.apply -> agent_loadout.journals 'SAME durable CHILD terminal replacement: CommittedAttemptSettled(ref, safety) + pending UNUSED_RESTART receipts from ORIGINAL frozen ancestor/child facts'
+                agent_loadout.applier.apply -> agent_loadout.applier.cleanup_progress 'ONLY after durable terminal+receipts: shared unused-private-outer/original-unmoved-child cleanup; caller Protected/Consumed remains descriptor-only' {
+                  navigateTo recovery_prune
+                }
+                agent_loadout.inspector.attempt_lineage -> agent_loadout.applier.execution_result 'Terminal child + original facts resolve ancestors without parent rewrite; CleanupPending if tail remains, unsafe committed report stays exit1'
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   dynamic view recovery_revoked_predecessor {
-    title 'Safe Recovery with a revoked predecessor'
-    description 'A revoked before-state uses the locked exact Plan pipeline for a separately confirmed safe target.'
-    operator -> agent_loadout.cli 'Requests Recovery excluding revoked content'
-    agent_loadout.cli -> agent_loadout.application 'Invokes safe Recovery planning'
-    agent_loadout.application -> agent_loadout.inspector 'Reads interrupted state'
-    agent_loadout.application -> agent_loadout.planner 'Builds predecessor minus revoked Skills'
-    agent_loadout.application -> agent_loadout.plans 'Persists safe Recovery Plan'
-    operator -> agent_loadout.cli 'Confirms safe Plan ID'
-    agent_loadout.application -> agent_loadout.generation_management 'Stages safe generation outside lock'
-    agent_loadout.application -> agent_loadout.lock 'Acquires persistent inode'
-    agent_loadout.application -> agent_loadout.inspector 'Re-observes interrupted state'
-    agent_loadout.application -> agent_loadout.planner 'Reconstructs exact safe Plan'
-    agent_loadout.application -> agent_loadout.reviews 'Reauthorizes reduced Library'
-    agent_loadout.application -> agent_loadout.applier 'Hands off validated safe Plan'
-    agent_loadout.applier -> agent_loadout.journals 'Records Recovery attempt'
-    agent_loadout.applier -> agent_loadout.generation_management 'Installs safe generation'
-    agent_loadout.applier -> agent_loadout.publications 'Installs safe wrapper'
-    agent_loadout.applier -> agent_loadout.current 'Atomically commits safe Recovery'
-    agent_loadout.applier -> agent_loadout.journals 'Resolves source attempt'
+    #planned
+    title 'Separately confirmed safe Recovery'
+    description 'For operators and trust/lifecycle reviewers: what may Recovery publish when exact precommit before-content is revoked? Application normalizes the exact validated active journal under the catalog guard BEFORE any checkpoint, repeated on confirmed Apply. The semantic body fixes the real before/input generation and exact safe survivors with saved approval IDs/recorded topology. stage(descriptor, material, paths, binding: StateRootBinding) borrows immutable initial ReadyFinal binding data, not live guard/runner/Source ownership. Retained leases close after synchronous staging; no saved per-name route or Preparation bytes. Only this Recovery variant publishes a new wrapper with last committed current as predecessor; terminal authority+unused-restart receipts persist together before cleanup.'
+    global style implementation_status
+    operator -> agent_loadout.application 'Request explicit safe target for exact interrupted attempt'
+    agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); enter returned CM ONCE BEFORE safe Recovery evidence/Plan save; immediate/entry LoadoutError unchanged -> return' {
+      description 'Application explicitly selects the existing FINAL acquisition. Return immediate refusal without entry; an entry-yielded refusal excludes dependent work. Success borrows the SAME ReadyFinal identity guard without separate guard entry/close; the acquisition context owns close exactly once on normal return, exception or cancellation without swallowing body exceptions. ReadyFinal adds no all-record/observations/desired/Source/soak health gate. Refusal preserves interrupted journals and all journal-owned material; current exact survivor authority remains its own requirement.'
+    }
+    agent_loadout.application -> agent_loadout.inspector.read_journal 'Read exact checked source/ancestor journal records; no checkpoint from initial visibility'
+    agent_loadout.application -> agent_loadout.plans 'Load exact required saved/ancestor Plans'
+    agent_loadout.application -> agent_loadout.applier.validate_journal 'PURE validate compiler/binding/frozen facts/wrapper/frontier/ancestry + active leaf; checked visible child reserves parent'
+    agent_loadout.application -> agent_loadout.filesystem.synchronize_exact_after 'SAME guard: derive fixed journal parent/leaf + COMPLETE checked regular-record fingerprint; exact sync/recheck BEFORE checkpoint/RecoverInputs'
+    alt {
+      when 'Missing/invalid/changed/unreadable record or exact sync unresolved: return' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'No checkpoint/Plan/child; exact visible sync failure preserves JournalSynchronizationUnsettled + ReobserveAttempt, no untouched claim'
+      }
+      when 'Exact journal sync/recheck succeeds' {
+        agent_loadout.application -> agent_loadout.applier.journal_checkpoint 'ONLY NOW construct validated active-leaf checkpoint; no parent Program resumption/frontier rewrite/child creation'
+      }
+    }
+    agent_loadout.application -> agent_loadout.inspector.inspect 'Real precommit before Library + SAME guard/paths/attempts/invocation/runner'
+    alt {
+      when 'Current after, third/unreadable state or missing exact material: return' {
+        agent_loadout.application -> agent_loadout.errors.loadout_error 'Settle after OR refuse drift; never invent safe bytes'
+      }
+      when 'Interrupted initialization before=Absent: normalize and use restoration route' {
+        agent_loadout.application -> agent_loadout.planner.restore_before 'exclude_revoked -> ORIGINAL Initialize RestoreAbsent; NO new Publication' {
+          description 'There is NO before-generation to reduce. Never treat uncommitted target as before or fabricate an empty Generation. RestoreAbsent/ContinueResolution retain the ORIGINAL Initialize target topology and before.prospective_integration roots/parents/native-array preimages, never generic absence.'
+          navigateTo recovery_before_commit
+        }
+      }
+      when 'Exact precommit REAL before-generation with relevant revocations and nonnull current' {
+        agent_loadout.application -> agent_loadout.reviews.requirements_for 'Bind exact safe survivor subjects; empty target allowed'
+        agent_loadout.application -> agent_loadout.planner.publish_without_revoked 'Explicit finite removed TreeIdentities + reduced Library/Loadout'
+        agent_loadout.application -> agent_loadout.planner.plan 'Supply finalized immutable correlated RecoverInputs instance: checkpoint, last committed ref and RECORDED safe topology; no machine readiness'
+        agent_loadout.application -> agent_loadout.plans 'Save exact safe RecoverBody; no silent exclusions'
+        agent_loadout.application -> agent_loadout.planner.describe_changes 'describe_changes(body, SAME finalized RecoverInputs instance); retained before/survivor and Recovery target evidence supplied, no reload/second Plan'
+        agent_loadout.application -> agent_loadout.cli 'Render returned ChangeReport + exact saved safe Recovery Plan ID only'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit planning acquisition CM; context closes SAME borrowed guard ONCE before retained staging; no guard-scoped evidence/authority survives release'
+        operator -> agent_loadout.application 'Confirm exact NEW saved Plan ID + explicit quiescent flag'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); SAME Bound inode, enter CM ONCE BEFORE initial safe Recovery Apply saved-Plan/material loading; immediate/entry LoadoutError unchanged -> return'
+        agent_loadout.application -> agent_loadout.plans 'Load exact confirmed safe Recover semantic body-bound before/input generation + survivors; no saved per-name material route, Preparation or Source selection'
+        agent_loadout.application -> agent_loadout.inspector.read_journal 'Initial confirmed Apply: read exact checked active-leaf/ancestor journals'
+        agent_loadout.application -> agent_loadout.plans 'Load exact original/required ancestor Plans'
+        agent_loadout.application -> agent_loadout.applier.validate_journal 'PURE revalidate compiler/facts/binding/frontier/ancestry + active leaf; checked visible child reserves parent'
+        agent_loadout.application -> agent_loadout.filesystem.synchronize_exact_after 'Repeat fixed journal parent/leaf + COMPLETE checked record fingerprint sync/recheck under THIS guard BEFORE checkpoint/staging'
+        alt {
+          when 'Missing/invalid/changed/unreadable record or exact sync unresolved: return' {
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'No checkpoint/staging/child; exact visible sync failure preserves JournalSynchronizationUnsettled + ReobserveAttempt, never untouched-effect refusal'
+          }
+          when 'Exact journal sync/recheck succeeds' {
+            agent_loadout.application -> agent_loadout.applier.journal_checkpoint 'ONLY NOW construct current checkpoint for saved-source comparison; no parent Program resumption/frontier rewrite/child creation'
+          }
+        }
+        agent_loadout.application -> agent_loadout.generation_management.open_retained_material 'Own LIVE ONLY exact body-bound before/input survivors and original subjects; empty survivors need no fake lease, no Source fallback'
+        agent_loadout.application -> agent_loadout.path_resolution.state_root_binding 'Capture immutable READONLY binding view from this initial ReadyFinal for stage naming/placement; final install rechecks SAME Bound under guard'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Exit initial Apply acquisition CM; context closes SAME borrowed guard ONCE; checked retained-material lease stays LIVE for synchronous staging'
+        agent_loadout.application -> agent_loadout.generation_management.stage 'UNLOCKED stage(descriptor, name-keyed Retained survivor map, paths, binding: StateRootBinding); no live guard/invocation/runner or Source/process owner' {
+          navigateTo generation_stage_and_install
+        }
+        agent_loadout.generation_management.stage -> agent_loadout.filesystem.open_tree_destination 'Each survivor: scoped absent candidate/library/name slot provisional0700; explicit checked producer sealing'
+        agent_loadout.generation_management.stage -> agent_loadout.generation_management.retained_material 'copy_tree(name, destination, canonical factories) -> ORIGINAL SkillSubject + Result; SAME native walker, exact target subject, independent complete destination reread'
+        agent_loadout.application -> agent_loadout.generation_management.retained_material 'AFTER stage/copy/writer scopes unwind CLOSE Application-owned retained leases on EVERY exit; none enters GenerationStage/journal'
+        agent_loadout.application -> agent_loadout.filesystem.lifecycle_lock 'Call LifecycleLock.acquire(existing FINAL route); SAME Bound inode, enter CM ONCE BEFORE final safe Recovery replay/child journal; immediate/entry LoadoutError unchanged -> return' {
+          description 'Fresh required inputs use this SAME borrowed ReadyFinal guard; its acquisition context owns close exactly once on every exit and preserves exceptions/cancellation. Refusal excludes dependent work and cleans only proven-unclaimed private survivor stage bytes; retain interrupted source/ancestor journals and every consumed/journal-owned or installed resource.'
+        }
+        agent_loadout.application -> agent_loadout.inspector.read_journal 'Final confirmed Apply: read exact checked source/ancestor journal records'
+        agent_loadout.application -> agent_loadout.plans 'Reload exact confirmed Recover + original/required ancestor Plans'
+        agent_loadout.application -> agent_loadout.applier.validate_journal 'PURE revalidate compiler/binding/frozen facts/wrapper/frontier/ancestry + active leaf; checked visible child reserves parent'
+        agent_loadout.application -> agent_loadout.filesystem.synchronize_exact_after 'Repeat SAME fixed journal parent/leaf + COMPLETE checked record fingerprint sync/recheck under final guard BEFORE checkpoint/reconstruction/child'
+        alt {
+          when 'Missing/invalid/changed/unreadable record or exact sync unresolved: return' {
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'No checkpoint/handoff/child; exact visible sync failure preserves JournalSynchronizationUnsettled + ReobserveAttempt, no parent progress'
+          }
+          when 'Exact journal sync/recheck succeeds' {
+            agent_loadout.application -> agent_loadout.applier.journal_checkpoint 'ONLY NOW reconstruct actual current checkpoint; compare exact saved source before RevalidatedPlan'
+          }
+        }
+        agent_loadout.application -> agent_loadout.inspector.inspect 'Exact active leaf/current + SAME guard/paths/attempts/invocation/runner'
+        agent_loadout.application -> agent_loadout.harness_integration.observe_integration 'Fresh saved before/safe-target RECORDED union + SAME paths/invocation/runner; no current machine readiness'
+        agent_loadout.application -> agent_loadout.reviews.check_requirements 'Saved survivor IDs + all finite input revocations'
+        agent_loadout.application -> agent_loadout.planner.reconstruct 'Require identical safe body'
+        alt {
+          when 'New relevant revocation, progress, material or topology drift: return' {
+            agent_loadout.application -> agent_loadout.errors.loadout_error 'STALE_PLAN; no implicit new filtering'
+          }
+          when 'Exact confirmed safe handoff' {
+            agent_loadout.application -> agent_loadout.applier.apply 'Same guard/exact safe stage + SAME invocation/runner + UTC clock'
+            agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers 'Disable caller disposal for exact safe-stage restart refs BEFORE child-journal I/O; parent-owned resources never disposable'
+            agent_loadout.applier.apply -> agent_loadout.journals 'Persist CHILD resolution_of stable parent; proceed ONLY after durable claim' {
+              description 'ResourceLifetimeTransfers governs ONLY the new child-stage lifetime here; source/ancestor journal resources stay excluded from caller disposal. Follow the canonical stage/install branches.'
+              navigateTo generation_stage_and_install
+            }
+            agent_loadout.applier.apply -> agent_loadout.generation_management.install 'install(guard, exact.paths, stage): durable full verified safe generation'
+            agent_loadout.applier.apply -> agent_loadout.publications 'New wrapper; predecessor=NONNULL last committed current'
+            agent_loadout.applier.apply -> agent_loadout.harness_integration.change_owned_root 'Exact journaled safe owned-root topology under quiescence' {
+              navigateTo configured_topology_handoff
+            }
+            agent_loadout.applier.apply -> agent_loadout.harness_integration.omp_config 'Safe recorded-array CAS/readback with SAME scoped runner; finalize each process BEFORE effect-bearing outcome, never infer untouched from started failure'
+            alt {
+              when 'Any child precommit effect/sync fails: return' {
+                agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'Initial CHILD-journal uncertainty -> InitialJournalUnsettled/ReobserveAttempt without checkpoint; later child interruption/unknown keeps SAME safe target and actual evidence'
+              }
+              when 'Safe precommit program durable and verified' {
+                agent_loadout.applier.apply -> agent_loadout.current 'Current-LAST atomic safe selection'
+                agent_loadout.applier.apply -> agent_loadout.inspector.inspect 'Reobserve selector/frontier + SAME guard/paths/attempts/invocation/runner'
+                agent_loadout.inspector.inspect -> agent_loadout.inspector.verify_publication 'SAME guard/paths/ref: selected immutable wrapper/full Generation, no historical journal prerequisite'
+                agent_loadout.inspector.inspect -> agent_loadout.harness_integration.observe_integration 'Measured safe after/frontier resources + SAME paths/invocation/runner'
+                agent_loadout.applier.apply -> agent_loadout.reviews.check_requirements 'If selected AFTER: exact recorded IDs/current sticky revocations'
+                alt {
+                  when 'Visible/committed after not settled: return' {
+                    agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'Visible-unconfirmed / committed-pending; settle only'
+                  }
+                  when 'Before-current or unknown outcome: return' {
+                    agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'UncommittedInterrupted / OutcomeUnknown with actually established child checkpoint/evidence; never invent checkpoint for unresolved initial write'
+                  }
+                  when 'Exact safe after durable, verified and authorized' {
+                    agent_loadout.applier.apply -> agent_loadout.journals 'SAME durable CHILD terminal replacement: PublicationCommitted(safe ref) + pending UNUSED_RESTART receipts from ORIGINAL ancestor/child private outer/candidate facts'
+                    agent_loadout.applier.apply -> agent_loadout.applier.cleanup_progress 'ONLY after durable terminal+receipts: shared unused-restart disposal; never installed/borrowed/Source objects or restored caller disposal' {
+                      navigateTo recovery_prune
+                    }
+                    agent_loadout.inspector.attempt_lineage -> agent_loadout.applier.execution_result 'Terminal child + original frozen facts resolve source without parent rewrite; CleanupPending if tail remains'
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  dynamic view orphan_reclamation {
+    #planned
+    title 'Observe then confirm exact private orphans'
+    description 'For operators and cleanup implementers: how does positive stage liveness plus complete checked NoRef evidence permit one explicit finite private-stage reclamation without a lifecycle Plan or journal? Read-only orphans closes every resource before reporting. Confirmed reclamation repeats the COMPLETE fresh catalog/inventory observation, matches BOTH authored IDs and checks ALL selected entries before first deletion, keeping Inspector-owned independent stage leases through removal and parent sync. Only recognized bound outer roles from paths/supported SAVED native topology participate; no current/native/Review/config/Source/retention health or payload-hash dependency, startup GC, force/path/wildcard/age policy or seventh Plan intent.'
+    global style implementation_status
+
+    operator -> agent_loadout.cli 'Request fieldless read command: orphans'
+    agent_loadout.cli -> agent_loadout.application.orphans 'Dispatch ReadCommand.orphans -> orphans(paths); no invocation/runner/clock/Source inputs'
+    agent_loadout.application.orphans -> agent_loadout.filesystem.lifecycle_lock 'DIRECT existing FINAL acquire; handle immediate/entry LoadoutError unchanged, enter CM ONCE and borrow SAME ReadyFinal identity guard' {
+      description 'Unbound/unfinished bootstrap refuses without creating anything. The acquisition context owns close once on EVERY normal/refused/exceptional/cancelled exit; never enter/close borrowed guard separately or add global-health readiness.'
+    }
+    agent_loadout.application.orphans -> agent_loadout.plans 'Strictly enumerate/load COMPLETE required saved Plans, including supported native-HOME topologies and required ancestors; never mutable current configuration'
+    agent_loadout.application.orphans -> agent_loadout.inspector.read_journal 'Read COMPLETE required checked journal/claim records with tokens/fingerprints; omitted/unreadable/invalid/changed evidence is NOT an empty claim set'
+    agent_loadout.application.orphans -> agent_loadout.applier.validate_journal 'PURE validate each exact Plan/compiler/frozen facts/Program/ancestry association; discover active leaves/terminal receipt claims without journal synchronization or mutation'
+    agent_loadout.application.orphans -> agent_loadout.inspector.open_orphan_snapshot 'ENTER open_orphan_snapshot(SAME guard, paths, complete saved_plans, validated_attempts); Inspector owns discovery/catalog handles and stage leases'
+    agent_loadout.inspector.open_orphan_snapshot -> agent_loadout.filesystem.owned_stage 'Recognized StageID OUTERS only: open_for_reclaim(parent, id, expected root) independently opens operational directory + EXCLUSIVE_NONBLOCK lifetime flock; recheck exact binding' {
+      description 'A creator-OFD dup is not a liveness test. Busy preserves the root, never waits; Gone/rebinding DURING scan refuses that unstable observation. Last OFD-alias close/process death releases exclusion; NEVER explicit LOCK_UN. Nested candidate is not enumerated; either outer OR child claim protects the outer. Exclude object/cache namespaces, shared NonceStage, installed stores/roots, borrowed ancestors and unknown names.'
+    }
+    alt {
+      when 'Required coverage/claims indeterminate OR Gone/changed during scan' {
+        agent_loadout.inspector.open_orphan_snapshot -> agent_loadout.application.orphans 'LoadoutError, NO confirmable snapshot ID or deletion; no PID/age/absent-journal inference or implicit retry'
+      }
+      when 'Complete stable inventory + complete checked claim evidence' {
+        agent_loadout.inspector.open_orphan_snapshot -> agent_loadout.inspector.orphan_snapshot 'Ephemeral versioned canonical snapshot: Reclaimable | Busy | Referenced(active leaf) | ReceiptOwned; complete evidence/identities, not content authorization' {
+          description 'Reclaimable requires independent exclusive lease + exact original binding + complete positive NoRef. Both active and terminal references preserve the outer; pending receipts allow ONLY normal receipt Recovery, never orphans. ID covers recognized inventory, binding, parent/root identities, classifications and complete checked evidence, not time/PID/current health/Review/Source/content hashes. A later COMPLETE STABLE empty inventory is valid but proves no historical remover or durability.'
+          navigateTo recovery_prune
+        }
+        agent_loadout.inspector.open_orphan_snapshot -> agent_loadout.application.orphans 'Borrow immutable report while scope lives; NO descriptor/lease in public snapshot'
+      }
+    }
+    agent_loadout.application.orphans -> agent_loadout.inspector.open_orphan_snapshot 'EXIT on EVERY outcome: close ALL Inspector-owned catalog/discovery/stage resources after borrowers unwind; no deletion'
+    agent_loadout.application.orphans -> agent_loadout.filesystem.lifecycle_lock 'EXIT acquisition CM; context closes SAME borrowed guard ONCE'
+    agent_loadout.application.orphans -> agent_loadout.cli 'ONLY AFTER ALL resources close return OrphanSnapshot or LoadoutError; render exact observed IDs/classifications'
+
+    operator -> agent_loadout.cli 'SEPARATE explicit reclamation: author exact finite StageIDs + snapshot ID + matching confirmation ID'
+    agent_loadout.cli -> agent_loadout.application.reclaim_orphans 'Dispatch ReclaimOrphansRequest(stage_ids, snapshot_id, confirm_id) + paths; pure StageID grammar parsing grants no ownership'
+    agent_loadout.application.reclaim_orphans -> agent_loadout.filesystem.lifecycle_lock 'DIRECT existing FINAL acquire; enter CM ONCE, SAME ReadyFinal identity/catalog guard; no bootstrap/startup sweep'
+    agent_loadout.application.reclaim_orphans -> agent_loadout.plans 'Fresh COMPLETE strict saved Plan/ancestor inventory and supported SAVED native-HOME topologies, not cached read-command evidence'
+    agent_loadout.application.reclaim_orphans -> agent_loadout.inspector.read_journal 'Fresh COMPLETE checked claim catalog/record fingerprints; missing coverage/invalid/unreadable/changed required evidence refuses'
+    agent_loadout.application.reclaim_orphans -> agent_loadout.applier.validate_journal 'PURE exact compiler/Plan/facts/Program/ancestry + active/terminal receipt association for ALL required claims; no authority journal write'
+    agent_loadout.application.reclaim_orphans -> agent_loadout.inspector.open_orphan_snapshot 'ENTER SAME complete fresh observation; Inspector OWNS independently opened leases, Application borrows SAME snapshot + selected stages without reopening'
+    alt {
+      when 'Fresh observation is indeterminate/unstable' {
+        agent_loadout.application.reclaim_orphans -> agent_loadout.applier.reclaim_result 'Refused(Indeterminate/SnapshotChanged): NO deletion or confirmable snapshot; no automatic rescan/retry'
+      }
+      when 'Complete fresh snapshot exists' {
+        agent_loadout.application.reclaim_orphans -> agent_loadout.application.reclaim_orphans 'BEFORE ANY deletion require BOTH authored IDs == fresh snapshot ID, nonempty unique selected IDs in exact namespace, ALL selected entries Reclaimable; new inventory may stale, NEVER expand selection'
+        alt {
+          when 'Either ID differs OR any selection missing/changed/duplicate/Busy/Referenced/ReceiptOwned' {
+            agent_loadout.application.reclaim_orphans -> agent_loadout.applier.reclaim_result 'Refused: WHOLE selection untouched; referenced/receipt-owned roots require normal Recovery, never forced orphan disposal'
+          }
+          when 'Every authored confirmation/selection condition holds' {
+            agent_loadout.application.reclaim_orphans -> agent_loadout.applier.reclaim_orphans 'reclaim_orphans(SAME guard, fresh snapshot, selected leased stages); borrow ONLY, Inspector remains lifetime owner'
+            agent_loadout.applier.reclaim_orphans -> agent_loadout.applier.reclaim_orphans 'Recheck ALL exact selected original root/parent/destination bindings and Reclaimable association BEFORE FIRST mutation; pre-effect refusal deletes NONE'
+            agent_loadout.applier.reclaim_orphans -> agent_loadout.filesystem.dispose_tree 'In canonical StageID order: SAME checked no-follow cleanup primitive on original pinned parent/root/leaf; exclusive leases remain LIVE through root delete + containing-parent fsync' {
+              description 'Applier owns the disposal decision from complete NoRef + exact binding + independently acquired lifetime exclusion; no fake CallerOwned transition or new journal/receipt. Only positively disposable pinned directories may gain owner-write. Never installed/borrowed/Source/cache/shared-NonceStage/unknown-name objects.'
+            }
+            alt {
+              when 'Cleanup fails at first or later selected root' {
+                agent_loadout.applier.reclaim_orphans -> agent_loadout.applier.reclaim_result 'CleanupIncomplete(original selection, completed prefix, failed ref, ACTUAL root Absent/fingerprint/Unavailable, failure); STOP, preserve earlier deletions, untouched suffix, exit1' {
+                  description 'Root deletion followed by parent-fsync failure reports actual_root=Absent, NOT Reclaimed or no effect. Next fieldless orphans may observe a COMPLETE STABLE inventory omitting that root, with no current payload work, but makes no historical removal/durability claim. Old requests refuse changed/missing selection; remaining present roots require NEW snapshot confirmation. No continuation token, new journal, implicit retry or absent-stage sync command.'
+                }
+              }
+              when 'Every selected exact root removed AND containing parent synchronized/rechecked' {
+                agent_loadout.applier.reclaim_orphans -> agent_loadout.applier.reclaim_result 'Reclaimed(ONLY exact removed original refs), exit0; no Publication/Plan/journal/installed authority effect'
+              }
+            }
+            agent_loadout.applier.reclaim_orphans -> agent_loadout.application.reclaim_orphans 'Return exact ReclaimResult after disposal borrowers unwind; do NOT close/reopen/return selected leases'
+          }
+        }
+      }
+    }
+    agent_loadout.application.reclaim_orphans -> agent_loadout.inspector.open_orphan_snapshot 'EXIT on EVERY return/refusal/exception/cancellation: Inspector closes ALL owned handles/leases AFTER root deletion + parent-sync work unwinds; NEVER LOCK_UN'
+    agent_loadout.application.reclaim_orphans -> agent_loadout.filesystem.lifecycle_lock 'EXIT acquisition CM; context closes SAME borrowed guard ONCE, preserve original exception and partial truth'
+    agent_loadout.application.reclaim_orphans -> agent_loadout.cli 'Return closed Refused/Reclaimed/CleanupIncomplete; exit0 ONLY Reclaimed, refusal/partial cleanup exit1; no live resource escapes'
   }
 }

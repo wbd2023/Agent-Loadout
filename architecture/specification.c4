@@ -3,6 +3,9 @@ specification {
   element system
   element external
   element module
+  element type
+  element contract
+  element operation
   element store
   element path
   element setting
@@ -17,6 +20,11 @@ specification {
   relationship located_at
   relationship resolves_to
   relationship pins
+  relationship contains
+  relationship variant_of
+  relationship conforms_to
+  relationship creates
+  relationship supplies
 
   tag human_owned
   tag current_authority
@@ -27,9 +35,32 @@ specification {
   tag pure
   tag human_gate
   tag commit_point
-  tag migration_only
   tag portable
   tag machine_local
   tag standard_path
   tag integration_contract
+  tag implemented
+  tag planned
+  tag partial
+  tag internal
+}
+
+global {
+  predicateGroup coarse_projection {
+    exclude
+      * -> * where (
+        source.kind is type or source.kind is contract or source.kind is operation or target.kind is type or target.kind is contract or target.kind is operation
+      ) and kind is not reads and kind is not writes
+  }
+  styleGroup implementation_status {
+    style element.tag == #implemented {
+      color green
+    }
+    style element.tag == #partial {
+      color amber
+    }
+    style element.tag == #planned {
+      color muted
+    }
+  }
 }

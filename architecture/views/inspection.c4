@@ -1,0 +1,204 @@
+views {
+  view program_inspection_contracts of agent_loadout.source_acquisition {
+    title 'Implemented inspection contracts'
+    description 'Who owns the selected inspection boundary, bound observation, supplied factories, byte processing, and generic results? Calls dispatch supplied callables; supplies edges describe Source-owned injection; conforms_to means structural method compatibility, never nominal inheritance or imports. _Observation is private and not yet selected-policy acceptance; SkillInspection is accepted inspection, not Review approval or retained bytes. GitProvenance is implemented data only, not a Git reader.'
+    global style implementation_status
+
+    include
+      agent_loadout.source_acquisition.inspect_skill with {
+        navigateTo directory_selected_inspection
+      }
+    include agent_loadout.source_acquisition.tree
+    include agent_loadout.source_acquisition.directory_tree
+    include agent_loadout.source_acquisition.observation
+    include agent_loadout.source_acquisition.observe_tree
+    include agent_loadout.source_acquisition.file_consumer_factory
+    include agent_loadout.source_acquisition.observed_file_consumer
+    include agent_loadout.filesystem.open_directory_root
+    include
+      agent_loadout.filesystem.inspect_tree with {
+        navigateTo checked_consumer_lifecycle
+      }
+    include agent_loadout.filesystem.file_consumer
+    include agent_loadout.filesystem.directory_consumer
+    include agent_loadout.skill_metadata.skill_metadata_consumer
+    include agent_loadout.integrity.file_hash_consumer
+    include agent_loadout.integrity.directory_hash_consumer
+    include agent_loadout.domain.skill_inspection
+    include agent_loadout.domain.source_provenance
+    include agent_loadout.domain.directory_provenance
+    include agent_loadout.domain.git_provenance
+    include sources.directories
+
+    autoLayout LeftRight
+  }
+
+  dynamic view directory_selected_inspection {
+    title 'Implemented selected Directory inspection'
+    description 'Provider -> selected entry -> machine root binding precedes acquisition. The checked read and root reopen/rebinding checks precede frontmatter parsing, then selected-name acceptance precedes hash acceptance. UTF-8 updates and EOF validation occur during the walk, not in deferred parse_name(); they may refuse before a later unsafe sibling. Each refusal branch terminates; only the nested successful path produces SkillInspection. Evidence: sources.py:inspect_skill, _selected_tree, _DirectoryTree, _observe_tree; tests/test_directory_source.py.'
+    global style implementation_status
+
+    agent_loadout.source_acquisition.inspect_skill -> agent_loadout.source_acquisition.inspect_skill 'Resolve Provider -> entry -> machine root' {
+      description 'Check desired.providers[provider] is DirectoryPolicy; then require its selected entry; only then require locations.directory_roots[provider]. Each guard immediately returns its own INVALID_POLICY refusal. Do not look up a machine root for an unselected entry or acquire Git contents.'
+    }
+    alt {
+      when 'First selection guard refuses: return' {
+        agent_loadout.source_acquisition.inspect_skill -> agent_loadout.errors.loadout_error 'Return first policy refusal'
+      }
+      when 'Directory Provider, entry and machine root exist' {
+        agent_loadout.source_acquisition.inspect_skill -> agent_loadout.source_acquisition.directory_tree 'Bind selection and call observe()' {
+          description '_selected_tree returns the private bound _DirectoryTree plus the selected expected hash. observe() is called through the structural _Tree annotation; _DirectoryTree does not inherit from _Tree.'
+        }
+        agent_loadout.source_acquisition.directory_tree -> agent_loadout.source_acquisition.observe_tree 'Supply self._read + DirectoryProvenance'
+        agent_loadout.source_acquisition.observe_tree -> agent_loadout.skill_metadata.skill_metadata_consumer 'Construct one fresh metadata observer'
+        agent_loadout.source_acquisition.observe_tree -> agent_loadout.source_acquisition.directory_tree 'Call read(metadata)'
+        agent_loadout.source_acquisition.directory_tree -> agent_loadout.filesystem.open_directory_root 'Pin configured root; capture fstat'
+        alt {
+          when 'Initial root open refuses: return' {
+            agent_loadout.source_acquisition.directory_tree -> agent_loadout.errors.loadout_error 'Return attributed root refusal' {
+              description '_read maps actual unsupported-runtime, unsafe-root and OSError failures to LoadoutError. No selected-tree traversal or name parsing follows.'
+            }
+          }
+          when 'Configured root is pinned' {
+            agent_loadout.source_acquisition.directory_tree -> agent_loadout.filesystem.inspect_tree 'Checked walk via _inspect_skill_tree' {
+              description 'Supply the local file callback and DirectoryHashConsumer class. Result=bytes. File hash consumers receive every regular file; only immediate regular root SKILL.md also feeds the metadata observer. UTF-8 decoding and successful-EOF validation happen now. Traversal borrows root_fd and closes its owned duplicate before returning.'
+              navigateTo checked_consumer_lifecycle
+            }
+            alt {
+              when 'Read, traversal, processing or stability refuses: return' {
+                agent_loadout.source_acquisition.directory_tree -> agent_loadout.errors.loadout_error 'Return attributed Skill refusal' {
+                  description '_inspect_skill_tree maps the actual UnsafeTreeError, RecursionError, ChangedTreeError, UnicodeDecodeError and OSError cases. Failed read/update does not invoke finish. Checked scopes unwind; no checked digest or observation escapes and no root-reopen/name/hash success follows.'
+                }
+              }
+              when 'Every child and checked tree scope succeeds' {
+                agent_loadout.source_acquisition.directory_tree -> agent_loadout.filesystem.open_directory_root 'Reopen configured root; verify binding' {
+                  description 'Open the configured path again without following components, capture current fstat, close the reopened descriptor and compare os.path.samestat(initial_state, current_state). The original root context also closes before returning digest bytes.'
+                }
+                alt {
+                  when 'Root reopen fails or identity differs: return' {
+                    agent_loadout.source_acquisition.directory_tree -> agent_loadout.errors.loadout_error 'Return root-binding refusal' {
+                      description 'A replaced root is SOURCE_MISMATCH; actual reopen errors retain their root attribution. Pending frontmatter or selected-hash mismatches cannot replace this refusal.'
+                    }
+                  }
+                  when 'Same root binding; root handles closed' {
+                    agent_loadout.source_acquisition.directory_tree -> agent_loadout.source_acquisition.observe_tree 'Return checked digest bytes'
+                    agent_loadout.source_acquisition.observe_tree -> agent_loadout.skill_metadata.skill_metadata_consumer 'parse_name() from completed prefix' {
+                      description 'Interpret literal frontmatter only now. Missing regular root SKILL.md or invalid frontmatter raises the actual ValueError handled by _observe_tree; UTF-8 validation was not deferred to this step.'
+                    }
+                    alt {
+                      when 'Missing or invalid frontmatter: return' {
+                        agent_loadout.source_acquisition.observe_tree -> agent_loadout.errors.loadout_error 'Return SOURCE_MISMATCH'
+                      }
+                      when 'Declared name was parsed' {
+                        agent_loadout.source_acquisition.observe_tree -> agent_loadout.source_acquisition.observation 'Construct private observed facts' {
+                          description 'Report resolved SourceProvenance, declared_name, TREE_HASH_VERSION and digest.hex(). This is not selected acceptance, approval, or retained content.'
+                        }
+                        agent_loadout.source_acquisition.observe_tree -> agent_loadout.source_acquisition.inspect_skill 'Return _Observation via bound observe()'
+                        agent_loadout.source_acquisition.inspect_skill -> agent_loadout.source_acquisition.inspect_skill 'Accept name before expected hash' {
+                          description 'First compare observed.declared_name with the selected name. Only if it matches compare observed.tree_sha256 with the selected entry hash.'
+                        }
+                        alt {
+                          when 'Declared name differs: return' {
+                            agent_loadout.source_acquisition.inspect_skill -> agent_loadout.errors.loadout_error 'Return name SOURCE_MISMATCH'
+                          }
+                          when 'Name matches; selected hash differs: return' {
+                            agent_loadout.source_acquisition.inspect_skill -> agent_loadout.errors.loadout_error 'Return hash SOURCE_MISMATCH'
+                          }
+                          when 'Name and selected hash both match' {
+                            agent_loadout.source_acquisition.inspect_skill -> agent_loadout.domain.skill_inspection 'Construct accepted SkillInspection' {
+                              description 'The public success value contains Provider/name, provenance and checked tree identity. It still grants no Review approval, retains no payload bytes and does not freeze the Directory Source.'
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  dynamic view checked_consumer_lifecycle {
+    title 'Implemented checked consumer lifecycle'
+    description 'Representative per-entry traces inside the same complete native-order traversal, not alternatives that select which files to visit. Sources supplies processing; filesystem invokes fresh factories only after classification and checked modes. Result is generic; this Source route uses digest bytes, with metadata observers returning None. Successful traces include every other child before directory finish. Failure is a terminal alternative, never followed by successful completion. Consumers receive no descriptors or escaping iterators and cannot skip descendants. Evidence: filesystem.py:_inspect_directory, _inspect_entry, _open_checked_entry; sources.py:_ObservedFileConsumer; metadata.py and integrity.py.'
+    global style implementation_status
+
+    agent_loadout.source_acquisition.observe_tree -> agent_loadout.skill_metadata.skill_metadata_consumer 'Create one fresh observer for this tree' {
+      description 'The callback captures this one observer. Only an immediate regular root SKILL.md receives it; missing markdown is diagnosed by later parse_name(), after checked traversal and root binding.'
+    }
+    agent_loadout.source_acquisition.directory_tree -> agent_loadout.filesystem.inspect_tree 'Supply file callback + directory class' {
+      description 'Via _inspect_skill_tree: file_consumer_factory is a local callable; directory_consumer_factory is the DirectoryHashConsumer class itself. This is injection, not filesystem imports of Sources or integrity. inspect_tree borrows root_fd and owns its duplicate.'
+      navigateTo directory_selected_inspection
+    }
+    agent_loadout.filesystem.inspect_tree -> agent_loadout.integrity.directory_hash_consumer 'Invoke supplied class with checked mode' {
+      description 'Inside each checked directory scope, DirectoryHashConsumer(mode) constructs fresh state. Enumerate every child in native directory order, including descendants whose eventual values the consumer might ignore.'
+    }
+    agent_loadout.filesystem.inspect_tree -> agent_loadout.source_acquisition.file_consumer_factory 'Invoke callback for a checked regular file' {
+      description 'Pin and classify the entry, open its readable checked scope and validate permission mode before calling factory(name, mode, is_root_entry). Nested directories recurse using the supplied directory class instead.'
+    }
+    agent_loadout.source_acquisition.file_consumer_factory -> agent_loadout.integrity.file_hash_consumer 'Construct a fresh hash primary'
+    alt {
+      when 'Regular root SKILL.md; all processing and checked scopes succeed' {
+        agent_loadout.source_acquisition.file_consumer_factory -> agent_loadout.source_acquisition.observed_file_consumer 'Wrap primary + captured metadata observer' {
+          description 'Return FileConsumer[bytes]; primary finish produces bytes, observer finish produces None. A directory named SKILL.md is traversed as a directory, never wrapped as markdown.'
+        }
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.source_acquisition.observed_file_consumer 'For each original chunk: update(chunk)' {
+          description 'Repeat the following primary-then-observer calls for each chunk before reading the next chunk. Read the complete file, including bytes beyond retained metadata text.'
+        }
+        agent_loadout.source_acquisition.observed_file_consumer -> agent_loadout.integrity.file_hash_consumer '1. primary.update(chunk)'
+        agent_loadout.source_acquisition.observed_file_consumer -> agent_loadout.skill_metadata.skill_metadata_consumer '2. observer.update(chunk)' {
+          description 'Decode UTF-8 synchronously now and retain bounded text. Invalid bytes can abort this update during traversal; processing is not all deferred.'
+        }
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.source_acquisition.observed_file_consumer 'Successful EOF only: finish()'
+        agent_loadout.source_acquisition.observed_file_consumer -> agent_loadout.skill_metadata.skill_metadata_consumer '1. observers.finish() -> None' {
+          description 'Validate UTF-8 EOF before the primary finishes. An incomplete code point can refuse here before any later sibling is inspected. Such failure takes the terminal failure trace, not the next successful step.'
+        }
+        agent_loadout.source_acquisition.observed_file_consumer -> agent_loadout.integrity.file_hash_consumer '2. primary.finish() -> bytes' {
+          description 'Only after every observer finishes successfully. Frame the file node and return only this primary result; it remains provisional inside the checked scope.'
+        }
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.filesystem.inspect_tree 'Verify child stability; close child handles' {
+          description 'Complete _open_checked_entry final stability verification and close its readable descriptor, then close _inspect_entry\'s entry pin. Only now may this child result reach its parent.'
+        }
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.integrity.directory_hash_consumer 'add(name, completed child bytes)'
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.integrity.directory_hash_consumer 'After every child: finish() -> bytes' {
+          description 'Every regular file and nested directory has completed and been added. Traversal did not sort or skip them; DirectoryHashConsumer sorts collected names here for canonical framing.'
+        }
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.filesystem.inspect_tree 'Verify directory stability; close owned handles' {
+          description 'A nested directory result reaches its parent only after its own checked scope and entry pin close. The selected root result escapes inspect_tree only after the owned duplicate/path handles close; the caller\'s root descriptor remains borrowed.'
+        }
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.source_acquisition.directory_tree 'Return checked tree digest bytes' {
+          description 'Source still must reopen and verify the configured root before parse_name(), then accept selected name and hash.'
+          navigateTo directory_selected_inspection
+        }
+      }
+      when 'Other regular file; all children and checked scopes succeed' {
+        agent_loadout.source_acquisition.file_consumer_factory -> agent_loadout.filesystem.inspect_tree 'Return the hash primary directly' {
+          description 'Includes nested SKILL.md and every other regular file. No metadata observer or composite is attached.'
+        }
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.integrity.file_hash_consumer 'Each original chunk: update(chunk)'
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.integrity.file_hash_consumer 'Successful EOF only: finish() -> bytes'
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.filesystem.inspect_tree 'Verify child stability; close child handles'
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.integrity.directory_hash_consumer 'add(name, completed child bytes)'
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.integrity.directory_hash_consumer 'After every child: finish() -> bytes' {
+          description 'The parent has visited all children in native order, not just this representative file. The hash consumer now sorts collected child names; ignoring a value could not have hidden an unsafe descendant.'
+        }
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.filesystem.inspect_tree 'Verify directory stability; close owned handles'
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.source_acquisition.directory_tree 'Return checked tree digest bytes' {
+          navigateTo directory_selected_inspection
+        }
+      }
+      when 'Read, update, finish or checked stability fails: abort' {
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.filesystem.inspect_tree 'Stop; never manufacture EOF completion' {
+          description 'A failed read/update calls no file finish, including no metadata EOF validation. If an observer finish fails at actual EOF, do not call primary.finish(). If a stability check fails after finish, discard the provisional result. The failed entry is not added and its parent does not finish; already completed earlier siblings need not be undone.'
+        }
+        agent_loadout.filesystem.inspect_tree -> agent_loadout.source_acquisition.directory_tree 'Unwind handles; propagate actual failure' {
+          description 'Checked contexts and owned entry/path descriptors close while unwinding. No tree result escapes. Source attributes the actual failure as LoadoutError; no frontmatter parsing or accepted inspection follows this terminal branch.'
+        }
+      }
+    }
+  }
+}

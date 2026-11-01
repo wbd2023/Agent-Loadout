@@ -4,6 +4,12 @@ This ledger records findings from the collaborative whole-repository audit. A fi
 until its desired resolution is agreed, implemented, and verified. Recording a finding does not by
 itself approve the proposed fix.
 
+The 2026-11-01 model-first target expands these decisions to important types, interfaces and failure
+contracts before further runtime code. Desired/locations2, named addition sets and configured native
+bindings supersede the earlier fixed-Harness target; implemented schema1 remains as-built evidence.
+Accepted design is not runtime resolution: historical checks below keep their original scope, and
+configured contexts/layout4 require new implementation and actual-client/filesystem proof.
+
 ## Identifiers
 
 `AL` means Agent Loadout. Identifier forms distinguish the kind of record:
@@ -92,10 +98,11 @@ Recording a question does not select an answer.
 ### AL-D005: Assisted update preparation
 
 - **Status:** accepted
-- **Decision:** Agent Loadout must guide preparation of third-party Skill updates from an explicitly
-  requested immutable revision. It must show the complete content and mode changes, identify
-  affected Skills, renames, and collisions, and bind the resulting human Review to exact content.
-  Review never publishes; planning and Publication remain separate explicit operations.
+- **Decision:** All ordinary Skill approvals, including self-authored Directory content, use exact
+  retained preparation and explicit Review confirmation. Git requests name a full immutable
+  revision. Show complete affected content/mode/provenance, rename and collision material.
+  Directory kind proves neither ownership nor trust; there is no `owned_review` shortcut.
+  Review never publishes, edits human policy or creates a Plan.
 - **Consequence:** Agent Loadout owns a safe preparation workflow but does not automatically choose,
   approve, schedule, or publish upstream changes.
 
@@ -105,23 +112,24 @@ Recording a question does not select an answer.
 - **Decision:** Third-party revisions must satisfy a configurable minimum wait measured from
   when the exact revision is first observed by Agent Loadout. Git-authored timestamps do not
   satisfy the wait, and soaking never replaces human Review.
-- **Consequence:** First-observed state must persist across retries. A revision may be inspected
-  immediately but cannot complete Review preparation until its configured wait has elapsed.
+- **Consequence:** First-observed state persists across retries. Content and complete pending
+  preparation may be inspected/retained immediately, but new Git approval waits for current policy.
+  Directory Review has no Git soak; completed exact approvals never re-soak.
 
 ### AL-D009: Loadout scope
 
 - **Status:** accepted
-- **Decision:** One Loadout describes the complete cross-Harness selection policy, including shared
-  and Harness-specific exposure of Skills from the Library.
+- **Decision:** One portable Loadout contains shared Skills and named addition sets. Machine-local
+  binding instances select Shared/Additions/Effective Views; group IDs are not profile IDs.
 - **Consequence:** Publication plans and applies the Library and the one Loadout together;
   individual Harness selections are parts of that Loadout, not independent Loadouts.
 
 ### AL-D010: Archived trust and revocation
 
 - **Status:** accepted
-- **Decision:** Archival and trust are independent. An archived Skill remains approved; rejected or
-  revoked content is outside the trusted Library. Current Review authority is not rolled back with a
-  Publication, and sticky revocations bind exact tree-hash versions and hashes.
+- **Decision:** Archival and trust are independent. An archived Skill remains approved. Sticky
+  versioned-tree revocation immediately blocks new publication/restoration, while existing live
+  bytes may remain until explicit removal. Current authority is never rolled back with runtime.
 - **Consequence:** Publication and Rollback must validate their target Library against current
   Reviews. Revoking exposed content requires an explicit confirmed removal Plan. Normal Recovery is
   exact, but a revoked predecessor requires a separately shown, confirmed, and journaled safe
@@ -129,15 +137,14 @@ Recording a question does not select an answer.
 - **Validation note:** This direction is accepted provisionally and must be reassessed against the
   concrete target architecture and implementation complexity before resolution.
 
-### AL-D011: Importing current Review labels
+### AL-D011: Fresh Review instead of baseline import
 
-- **Status:** accepted
-- **Decision:** One explicit migration confirmation approves the exact v0.4.0 Skill hashes as the
-  starting Review baseline. Imported records identify baseline commit `b8cc66b`, original source
-  commit `08f9bd0`, tree-hash version, exact hash, and baseline-import method; they do not
-  claim that a historical file-by-file Review occurred.
-- **Consequence:** The import is a one-time migration path. Every future changed hash and every new
-  third-party Skill must use the normal assisted Review workflow.
+- **Status:** accepted; supersedes the former one-shot baseline-import decision
+- **Decision:** No automated legacy conversion or imported approvals for this single-user tool.
+  A backed-up, quiescent manual changeover uses normal preparation, Review and initialization.
+  Old configuration and installed content are references, not new trust authority.
+- **Consequence:** Every approval cites retained preparation material. Git observation and soak are
+  honest under normal policy; no historical dates, import receipts or changeover exemptions exist.
 
 ### AL-D012: Persisted member naming
 
@@ -182,6 +189,11 @@ Recording a question does not select an answer.
   Each execution receives a unique attempt and journal; the journal alone stores the derived
   operation program and write-ahead progress. A Publication identifies the successful attempt, and
   retrying a safely restored Plan creates a new attempt.
+  Initial journal visible/unknown persistence preserves its original outcome and frozen restart
+  references without inventing a `JournalCheckpoint`. Recover planning and Apply both validate
+  exact journal/Plan/ancestors/active leaf and synchronize its complete fixed-address fingerprint
+  before constructing the current checkpoint. A checked visible child reserves its parent even
+  while child durability is unsettled; `ReobserveAttempt` uses existing `plan recover`.
 
 ### AL-D016: Immutable Generation contract
 
@@ -193,41 +205,99 @@ Recording a question does not select an answer.
   separately. Publication descriptors preserve the exact approval IDs that authorized their target.
   Generations are staged and verified privately, installed by no-replace rename, never modified in
   place, and pruned only through an atomic move to managed trash followed by resumable cleanup.
+  Generation material is derived from saved intent, never persisted as per-name routes:
+  Source for ALL newly staged Desired/Initialize entries, exact retained survivors for reduced
+  revoked-removal/safe Recovery, whole retained predecessor for Rollback without staging.
+  `PreparedTreeRef` remains Updates/Review-only; `RetainedTreeRef` and prepared generation inputs
+  are removed. The real borrowed `RetainedMaterial.copy_tree` uses the shared native walker,
+  returns its original descriptor-owned subject and completed processing result, and is closed
+  by Application after enclosing build/stage on every exit. Explicit destination roots/writers
+  validate complete production, seal, then finish consumers; independent reread remains required.
+  Stage has a fourth immutable `StateRootBinding` argument for bound naming; only the direct
+  candidate is installed/consumed, and same-ID reuse consumes neither child nor outer.
 
 ### AL-D017: Publication commit point
 
 - **Status:** accepted
-- **Decision:** Each successful attempt creates one immutable Publication wrapper containing its
-  descriptor and a link to the selected Generation Views. One atomic `current` selector chooses that
-  wrapper and is both the live runtime selector and the Publication-history head; there is no
-  separate head pointer.
-- **Consequence:** Durable `current` replacement is the sole commit point. A crash before it is
-  uncommitted and restores the exact before-state; a crash after it is committed and Recovery only
-  verifies and settles bookkeeping. Normal Publication does not mutate stable discovery roots or the
-  owned OMP setting.
+- **Decision:** A successful Publication-family selection creates one immutable wrapper and exact
+  Generation link. Atomic `current` is the sole live selection and Publication-history head.
+  Restore/settlement/prune outcomes do not manufacture Publications.
+- **Consequence:** Distinguish visible selector change, durable commit and journal settlement.
+  Visible-after/sync failure never authorizes blind reversal. Unchanged topology is selector-only;
+  configured root/profile changes are exact-confirmed quiescent handoffs, not multi-root atomicity.
+  Prune moves have their own per-item authority and forward Recovery; cleanup is non-authoritative.
+  Committed wrapper integrity does not require historical Plans or journals; active execution and
+  Recovery retain strict Plan/compiler/journal/wrapper agreement. Current authorization checks exact
+  recorded approval IDs separately. Normal operations use the installation's held lock directly;
+  there is no migration-namespace admission or archival handoff protocol.
+  Matching terminal outcomes and cleanup receipts share one record replacement before deletion.
+  Existing receipts extend to original unused restart staging: moved candidates leave outer only,
+  reuse/unmoved candidates leave outer plus candidate. Exact original IDs/parents/binding, not
+  installed/borrowed/cache bytes, authorize existing receipt Recovery. Already-absent receipt roots
+  synchronize exact absence at their original pinned parent without a fabricated stage/root fd.
 
 ### AL-D018: Architecture-first rewrite
 
 - **Status:** accepted
-- **Decision:** The rewrite branch contains no Python implementation until the permanent domain,
-  configuration, ownership, persistence, runtime, and failure/recovery models are complete and
-  reviewed in LikeC4 and prose.
-- **Consequence:** The discarded foundation remains recoverable from Git history but is not retained
-  as scaffolding. The `current` worktree remains the runnable v0.4 reference. Implementation begins
-  as a clean cutover from the accepted architecture rather than incrementally preserving old module
-  or schema shapes.
+- **Decision:** Complete the permanent domain, configuration, ownership, persistence, runtime and
+  failure/recovery contracts at important type/interface depth in LikeC4 and prose BEFORE further
+  runtime implementation. The existing schema1/Directory-inspection subset is honest as-built
+  evidence, not a claim that lifecycle or schema2 is implemented.
+- **Consequence:** One canonical model, explicit current/planned status, every accepted use case
+  covered and independently reviewed. The discarded foundation remains history, not scaffolding;
+  `current` remains runnable v0.4. Later code cuts over cleanly without preserving obsolete shapes.
 
 ### AL-D019: Portable policy and machine-local Directory roots
 
 - **Status:** accepted
-- **Decision:** `desired.json` contains portable Provider, Source-kind, Library, and Loadout policy.
-  A separate machine-local `locations.json` maps every configured Directory Provider to one
-  normalized absolute root. Git origins remain in desired policy.
-- **Consequence:** Code never derives Source paths from personal Provider names. Directory Reviews
-  and Generation provenance retain the exact resolved root; moving roots requires provenance
-  approval. XDG placement, generated runtime geometry, shared and Claude discovery roots, the OMP
-  setting, and `catalog.lock` remain standard or versioned integration contracts rather than generic
-  user-configurable paths.
+- **Decision:** Desired schema2 owns portable Sources/Library plus shared/named addition sets.
+  Locations schema2 owns exact Directory Provider roots and concrete view-link, Claude-home and
+  compound OMP-profile bindings. Named groups stay portable independently of local instance IDs.
+- **Consequence:** No personal Provider-derived Source paths, arbitrary adapter scripts or generic
+  installation-path language. Native OMP shared-plus-extras and settings-only CAS remain mandatory.
+  TWO independent elections are required: the HOME-derived Pending anchor chooses one state root
+  before candidate authority, and nonce-stage -> final-state NOREPLACE chooses one claim-owned root/
+  lock per storage namespace. The native two-HOME/shared-XDG counterexample defeats in-place empty
+  bootstrap even without an attacker. The finite paths pre-lock claim uses shared private record
+  mechanics, checked parent creation/sync and the winner's nonce; Pending is reread before lock
+  creation and under flock to reject delayed contenders. Bound pins the staged lock before final
+  installation; missing/corrupt Bound data is damage, never fresh authority.
+  Tool state/runtime/cache/lock stay standard/versioned. Root/source provenance changes need exact
+  Review; topology-only changes need Plan/Publication but not new content approval.
+  [ADR0002](adr/0002-separate-portable-policy-and-machine-locations.md) owns the election rationale.
+  The probes establish specific native behavior, not lifecycle implementation or power-loss proof.
+  Required scenarios are in the [proof list](rewrite-plan.md#required-behavioral-proof);
+  no new runtime resolution is claimed here.
+
+### AL-D020: Built-in orphan reclamation
+
+- **Status:** accepted; explicitly selected by the user, not implemented
+- **Decision:** Provide `orphans` and exact-confirmed `reclaim-orphans` for recognized uninstalled
+  private stages. Canonical bound StageIDs have only generation/preparation/publication/
+  initial-runtime/native-parent roles; role-derived parents are never operator cleanup paths.
+  Directory flock proves positive liveness exclusion with operational root fds and close-only
+  aliases, not NoRef or catalog authority. The allocator rechecks binding before writes and
+  refuses a lost mkdir-to-flock race rather than recreating/adopting an unlocked directory.
+- **Consequence:** Under an existing Bound FINAL catalog context, strict complete checked journal/
+  saved-Plan/ancestor/compiler evidence plus Inspector-owned independent root leases yields a
+  versioned immutable snapshot. Every explicitly selected unique ID must be Reclaimable and both
+  request IDs must equal the SAME freshly reconstructed snapshot before the FIRST deletion.
+  Referenced outer OR candidate protects the outer; Referenced and ReceiptOwned use existing
+  Recovery, and Busy requires positive conflict. Indeterminate scans have no confirmable ID.
+  No current/Review/native/config/Source/clock/retention health gate or implicit bootstrap is added.
+  The one `_dispose_tree` primitive serves ordinary caller, durable receipt and orphan owners;
+  results preserve Refused/no-deletion, exact Reclaimed references or CleanupIncomplete's completed
+  prefix and actual partial/absent root. Stop on first failure without implicit retry.
+- **Exclusions:** Installed/borrowed/unknown roots, record siblings, shared bootstrap NonceStage and
+  Git-object/cache stages; no force/all/path/age/expiry/PID selector, daemon/startup sweep,
+  seventh Planner intent, orphan ledger or new resume command.
+- **Uncertainty:** Gone DURING a scan refuses instability. A later complete stable inventory,
+  including empty, is normal current observation. Root-removed/parent-sync-failed remains an
+  unsuccessful historical uncertainty; later absence does not claim synchronized removal.
+  Old missing/substituted selection refuses; reappearance requires full new proof/confirmation.
+  Orphans have no persisted exact-parent absent-sync authority; terminal receipts already do.
+- **Owners:** [Built-in contract](rewrite-plan.md#built-in-orphan-reclamation), required behavioral
+  proof in the same plan, and `program_orphan_reclamation` / `orphan_reclamation` model views.
 
 ## Findings
 
@@ -392,7 +462,7 @@ Recording a question does not select an answer.
   hard-coded Source root.
 - **Risk:** Attribution, retrieval mechanism, revision selection, and cache placement cannot vary
   independently or be reasoned about using their domain meanings.
-- **Decision:** Desired schema version 1 supports exactly one Source per Provider and keys `sources`
+- **Decision:** Target desired schema 2 keeps exactly one Source per Provider and keys `sources`
   directly by Provider ID, with no separate Provider object, Source ID, or duplicated Provider
   field. Library selections name Provider; Reviews and generations retain complete resolved
   provenance. Multiple scoped Sources remain a documented future schema migration if a concrete
@@ -496,19 +566,19 @@ Recording a question does not select an answer.
   build each Harness view against one explicit generation, so publishing a new generation cannot
   retarget an old view.
 
-### AL-020: Rewrite lock path abandons the migration lock inode
+### AL-020: Publisher lock identity during changeover
 
-- **Status:** resolved
-- **Area:** concurrency and migration safety
+- **Status:** resolved; automated-cutover requirement superseded by manual changeover
+- **Area:** concurrency and installation identity
 - **Former location:** deleted partial foundation `src/agent_loadout/paths.py`, `LoadoutPaths.lock`
-- **Observation:** The discarded foundation named `lifecycle.lock`, while the accepted migration
-  contract requires old and new publishers to coordinate through the existing persistent
+- **Observation:** The discarded foundation used `lifecycle.lock`, conflicting with the former
+  automated plan's requirement to coordinate old and replacement publishers through the existing
   `~/.local/state/agent-loadout/catalog.lock` inode.
-- **Risk:** If old and replacement CLIs use different lock paths, both can publish concurrently
-  during or after migration.
-- **Resolution:** The partial Python implementation was deleted. The target model and rewrite plan
-  preserve `catalog.lock` as a fixed lifecycle invariant for the one-shot migration and permanent
-  replacement. Future implementation must use the existing path and inode.
+- **Risk:** Concurrent old and replacement publishers could mutate overlapping integration through
+  different locks. That coexistence is not supported.
+- **Resolution:** The partial implementation was deleted. The new installation retains a fixed
+  persistent `catalog.lock` identity, but need not adopt the old inode. Manual changeover stops the
+  old publisher and sets aside conflicting old state before ordinary fresh bootstrap.
 
 ## Baseline checks
 
