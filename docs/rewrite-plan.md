@@ -288,12 +288,19 @@ Directory selections, and `GitPolicy` owns Git selections. The Provider key rema
 identity; neither group is a second Provider object. This does not change the human-owned
 `desired.json` layout: its `sources` map stays Provider-keyed and its `library` map stays
 Skill-keyed. `config.parse_desired` strictly checks the authored record using private typed
-Directory/Git construction drafts. Each validated entry is inserted while its Source kind is
-narrowed, preserving selection compatibility in the type checker. Global Library and Loadout
-validation retain their authored traversal and refusal order. Only after success are complete
-immutable policies constructed directly, once, over read-only entry mappings. Mutable drafts
-never escape the parse, and neither the flat JSON maps nor draft state are retained as a second
-authority.
+Directory/Git construction drafts. Common Library fields become one private immutable value before
+Source-specific selection validation. Each concrete draft owns selection validation, correctly typed
+entry insertion and final policy construction through `add_entry()` and `finish()`. Global Library
+and Loadout validation retain their authored traversal and refusal order. Only after success does
+the coordinator finish drafts into complete policies over read-only mappings. Mutable drafts never
+escape the parse, and neither the flat JSON maps nor draft state become a second authority.
+
+The common loader uses one draft protocol rather than matching draft kinds. One Source constructor
+dispatch owns metadata interpretation, and one exhaustive Provider-policy encoding dispatch owns
+matching Source/selection projection. The common entry-record helper returns a typed record; only
+the narrowed Git branch adds revision. Shared field validation, global relationships, Library-state
+rules and canonical JSON encoding remain independent of Source kind. There is no heterogeneous codec
+registry, optional revision parameter, callback selection parser or runtime acquisition dependency.
 
 The external v1 field vocabulary lives in `schema.py`, independently of the Provider-grouped
 domain model. Its immutable field objects are shared by fixed-record reads and writes,
@@ -397,6 +404,16 @@ Claude           = shared union Claude additions
 ```
 
 These are concrete supported Harnesses, not a generic adapter configuration language.
+
+##### Deferred configurable Harness homes
+
+- [ ] Explore passing a configured collection of Harness homes and per-Harness extras, including
+  OMP and Claude, into integration instead of hardcoding the supported destinations and additions.
+  Define the configuration shape and ownership after checking each Harness's discovery and setting
+  requirements. Preserve path-ownership checks and exact Plan, apply and Recovery semantics.
+
+This is requested future work, not a change to the current version-1 format or fixed integration
+contract. Revisit the concrete Harness/topology decisions explicitly before implementing it.
 
 #### Desired identity
 

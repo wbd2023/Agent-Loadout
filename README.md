@@ -51,17 +51,23 @@ still has separate Provider-keyed `sources` and Skill-keyed `library` maps.
 `config.parse_desired(data)` is the fallible seam for UTF-8 desired JSON. It rejects malformed
 records, validates names, Source kinds and Git origins, checks Library and Loadout relationships,
 and returns either a copied immutable `DesiredPolicy` or a structured `LoadoutError` value.
-Source metadata and matching entry dictionaries accumulate in two private typed drafts, one per
-Source kind. Each draft receives a fresh entry dictionary explicitly at construction. Entries are
-inserted where their selection kind is known. After global Library and Loadout validation, direct
-constructors produce the complete immutable Provider policies once.
-Drafts never escape parsing; failed parses discard them. No broad entry attachment or `replace`
-operation is used to bypass constructor field checking.
+Source metadata and matching entry dictionaries accumulate in private typed drafts, one per
+configured Provider. Common Library fields are validated into a private immutable value before a
+draft checks its selection and inserts the matching typed entry. Each draft receives a fresh entry
+dictionary at construction.
 
-Closed-union construction, encoding and Loadout eligibility use explicit `match` cases with a
-final `typing.assert_never`. Extending a handled union without covering its new variant is a
-type-check error. Untrusted JSON values still receive structured refusals, not these internal
-exhaustiveness assertions; ordinary error guards and single-kind filters remain simple checks.
+Drafts implement `add_entry()` and `finish()`; the loader does not branch on draft kind. After
+global Library and Loadout validation, `finish()` constructs the complete immutable Provider policy
+over its read-only entry mapping. Drafts never escape parsing; failed parses discard them.
+
+One Source-definition constructor chooses the draft implementation. One exhaustive Provider-policy
+encoding dispatch projects both Source metadata and its matching entries; the Git branch alone adds
+revision fields. Common entry projection, global relationships and canonical JSON mechanics stay
+shared. Encoding and Library-state decisions use `match` with `typing.assert_never`, so missing
+handled variants are type-check errors. Draft conformance and concrete entry dictionaries preserve
+construction typing without a configuration-level union of completed entries. Untrusted JSON
+receives structured refusals, not internal exhaustiveness assertions. There is no codec registry,
+selection callback, broad entry attachment, or `replace` operation bypassing constructor typing.
 
 `model.DirectoryLocations` holds machine-local Directory roots separately from portable desired
 policy. `config.parse_locations(data, desired)` accepts a locations JSON document or `None` for an

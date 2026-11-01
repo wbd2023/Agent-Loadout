@@ -7,7 +7,7 @@ from datetime import timedelta
 from itertools import chain
 from pathlib import PurePosixPath
 from types import MappingProxyType
-from typing import assert_never, cast
+from typing import Protocol, assert_never, cast
 from urllib.parse import urlsplit
 
 from . import model, schema
@@ -90,20 +90,36 @@ _LOWERCASE_HEX_REQUIRED = "expected {width}-character lowercase hex"
 _ABSOLUTE_PATH_REQUIRED = "expected normalised absolute POSIX path"
 _RELATIVE_PATH_REQUIRED = "expected normalised relative POSIX path"
 
-type _Entry = model.LibraryEntry[DirectorySelection] | model.LibraryEntry[GitSelection]
+
+@dataclass(frozen=True, slots=True)
+class _LibraryFields:
+    """Validated common fields awaiting a Source-specific selection."""
+
+    path: str
+    tree_sha256: str
+    state: LibraryState
+    former_names: tuple[str, ...]
+
+    def entry[Selection: model.SkillSelection](
+        self, selection: Selection
+    ) -> model.LibraryEntry[Selection]:
+        return model.LibraryEntry(selection, self.tree_sha256, self.state, self.former_names)
 
 
-@dataclass(slots=True)
-class _DirectoryDraft:
-    entries: dict[str, model.LibraryEntry[DirectorySelection]]
+class _ProviderDraft(Protocol):
+    """Own typed entries during parsing and finish only after global validation."""
 
+    __slots__ = ()
 
-@dataclass(slots=True)
-class _GitDraft:
-    repository: str
-    skill_roots: tuple[str, ...]
-    minimum_soak: timedelta
-    entries: dict[str, model.LibraryEntry[GitSelection]]
+    def add_entry(
+        self,
+        name: str,
+        fields: _LibraryFields,
+        record: Record[LibraryEntry],
+        address: Address[LibraryEntry],
+    ) -> LoadoutError | None: ...
+
+    def finish(self) -> ProviderPolicy: ...
 
 
 def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
@@ -134,22 +150,7 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     if isinstance(loadout, LoadoutError):
         return loadout
 
-    providers: dict[str, ProviderPolicy] = {}
-    for provider, draft in drafts.items():
-        match draft:
-            case _DirectoryDraft():
-                providers[provider] = DirectoryPolicy(entries=MappingProxyType(draft.entries))
-
-            case _GitDraft():
-                providers[provider] = GitPolicy(
-                    repository=draft.repository,
-                    skill_roots=draft.skill_roots,
-                    minimum_soak=draft.minimum_soak,
-                    entries=MappingProxyType(draft.entries),
-                )
-
-            case _:
-                assert_never(draft)
+    providers = {provider: draft.finish() for provider, draft in drafts.items()}
 
     return DesiredPolicy(MappingProxyType(providers), loadout)
 
@@ -160,27 +161,7 @@ def encode_desired(policy: DesiredPolicy) -> bytes:
     library: dict[str, object] = {}
 
     for provider, source in policy.providers.items():
-        source_record = Record[Source]()
-        match source:
-            case DirectoryPolicy():
-                source_record[Source.kind] = schema.DIRECTORY_KIND
-
-            case GitPolicy(minimum_soak=soak):
-                seconds = soak.days * _SECONDS_PER_DAY + soak.seconds
-                if seconds < 0 or soak.microseconds:
-                    raise ValueError(_WHOLE_SECOND_SOAK_REQUIRED)
-
-                source_record[Source.kind] = schema.GIT_KIND
-                source_record[Source.repository] = source.repository
-                source_record[Source.skill_roots] = source.skill_roots
-                source_record[Source.minimum_soak_seconds] = seconds
-
-            case _:
-                assert_never(source)
-
-        sources[provider] = source_record.value
-        for name, entry in source.entries.items():
-            library[name] = _library_entry_record(provider, entry)
+        _add_provider_records(provider, source, sources, library)
 
     additions = Record[Additions]()
     additions[Additions.omp] = policy.loadout.omp_additions
@@ -276,66 +257,138 @@ def locations_id(locations: DirectoryLocations) -> str:
     return record_id(_LOCATIONS_ID_DOMAIN, encode_locations(locations))
 
 
-def _parse_sources(value: object) -> dict[str, _DirectoryDraft | _GitDraft] | LoadoutError:
-    """Validate all Source metadata into privately owned construction drafts."""
+def _parse_sources(value: object) -> dict[str, _ProviderDraft] | LoadoutError:
+    """Validate Provider identities and construct private Source-specific drafts."""
     records = _check_object(value, schema.SOURCES)
     if isinstance(records, LoadoutError):
         return records
 
-    drafts: dict[str, _DirectoryDraft | _GitDraft] = {}
+    drafts: dict[str, _ProviderDraft] = {}
     for provider, value in records.items():
         address = schema.SOURCES[provider]
         name = _check_name(provider, address)
         if isinstance(name, LoadoutError):
             return name
 
-        candidate_value = _check_object(value, address)
-        if isinstance(candidate_value, LoadoutError):
-            return candidate_value
+        draft = _parse_source(value, address)
+        if isinstance(draft, LoadoutError):
+            return draft
 
-        candidate = Record[Source](candidate_value)
-        if not candidate.has(Source.kind):
-            return _record_error(address[Source.kind], _MISSING_SOURCE_KIND)
+        drafts[name] = draft
 
-        kind = candidate[Source.kind]
-        if not isinstance(kind, str):
-            return _record_error(address[Source.kind], _SOURCE_KIND_STRING_REQUIRED)
+    return drafts
 
-        if kind == schema.DIRECTORY_KIND:
-            source = _check_fields(candidate.value, address, spec=schema.DIRECTORY_SOURCE_SPEC)
-            if isinstance(source, LoadoutError):
-                return source
 
-            drafts[name] = _DirectoryDraft(entries={})
-            continue
+def _parse_source(value: object, address: Address[Source]) -> _ProviderDraft | LoadoutError:
+    """Choose a Source draft after validating its kind and metadata."""
+    candidate_value = _check_object(value, address)
+    if isinstance(candidate_value, LoadoutError):
+        return candidate_value
 
-        if kind != schema.GIT_KIND:
-            return _unsupported_error(address[Source.kind], _UNKNOWN_SOURCE_KIND)
+    candidate = Record[Source](candidate_value)
+    if not candidate.has(Source.kind):
+        return _record_error(address[Source.kind], _MISSING_SOURCE_KIND)
 
-        source = _check_fields(candidate.value, address, spec=schema.GIT_SOURCE_SPEC)
+    kind = candidate[Source.kind]
+    if not isinstance(kind, str):
+        return _record_error(address[Source.kind], _SOURCE_KIND_STRING_REQUIRED)
+
+    if kind == schema.DIRECTORY_KIND:
+        source = _check_fields(candidate.value, address, spec=schema.DIRECTORY_SOURCE_SPEC)
         if isinstance(source, LoadoutError):
             return source
 
-        repository = _parse_git_repository(source[Source.repository], address[Source.repository])
-        if isinstance(repository, LoadoutError):
-            return repository
+        return _DirectoryDraft(entries={})
 
-        roots = _parse_skill_roots(source[Source.skill_roots], address[Source.skill_roots])
-        if isinstance(roots, LoadoutError):
-            return roots
+    if kind != schema.GIT_KIND:
+        return _unsupported_error(address[Source.kind], _UNKNOWN_SOURCE_KIND)
 
-        seconds = source[Source.minimum_soak_seconds]
-        if type(seconds) is not int or seconds < 0:
-            return _record_error(address[Source.minimum_soak_seconds], _NONNEGATIVE_SOAK_REQUIRED)
+    source = _check_fields(candidate.value, address, spec=schema.GIT_SOURCE_SPEC)
+    if isinstance(source, LoadoutError):
+        return source
 
-        try:
-            soak = timedelta(seconds=seconds)
-        except OverflowError:
-            return _record_error(address[Source.minimum_soak_seconds], _SOAK_OUT_OF_RANGE)
+    repository = _parse_git_repository(source[Source.repository], address[Source.repository])
+    if isinstance(repository, LoadoutError):
+        return repository
 
-        drafts[name] = _GitDraft(repository, roots, soak, entries={})
+    roots = _parse_skill_roots(source[Source.skill_roots], address[Source.skill_roots])
+    if isinstance(roots, LoadoutError):
+        return roots
 
-    return drafts
+    seconds = source[Source.minimum_soak_seconds]
+    if type(seconds) is not int or seconds < 0:
+        return _record_error(address[Source.minimum_soak_seconds], _NONNEGATIVE_SOAK_REQUIRED)
+
+    try:
+        soak = timedelta(seconds=seconds)
+    except OverflowError:
+        return _record_error(address[Source.minimum_soak_seconds], _SOAK_OUT_OF_RANGE)
+
+    return _GitDraft(repository, roots, soak, entries={})
+
+
+@dataclass(slots=True)
+class _DirectoryDraft:
+    entries: dict[str, model.LibraryEntry[DirectorySelection]]
+
+    def add_entry(
+        self,
+        name: str,
+        fields: _LibraryFields,
+        record: Record[LibraryEntry],
+        address: Address[LibraryEntry],
+    ) -> LoadoutError | None:
+        if record.has(LibraryEntry.revision):
+            return _record_error(address[LibraryEntry.revision], _DIRECTORY_REVISION_FORBIDDEN)
+
+        self.entries[name] = fields.entry(DirectorySelection(fields.path))
+        return None
+
+    def finish(self) -> DirectoryPolicy:
+        return DirectoryPolicy(entries=MappingProxyType(self.entries))
+
+
+@dataclass(slots=True)
+class _GitDraft:
+    repository: str
+    skill_roots: tuple[str, ...]
+    minimum_soak: timedelta
+    entries: dict[str, model.LibraryEntry[GitSelection]]
+
+    def add_entry(
+        self,
+        name: str,
+        fields: _LibraryFields,
+        record: Record[LibraryEntry],
+        address: Address[LibraryEntry],
+    ) -> LoadoutError | None:
+        if not record.has(LibraryEntry.revision):
+            return _record_error(address[LibraryEntry.revision], _MISSING_GIT_REVISION)
+
+        revision = _check_hex(
+            record[LibraryEntry.revision],
+            address[LibraryEntry.revision],
+            width=_GIT_REVISION_HEX_DIGITS,
+        )
+        if isinstance(revision, LoadoutError):
+            return revision
+
+        if not any(
+            root == "." or fields.path == root or fields.path.startswith(root + "/")
+            for root in self.skill_roots
+        ):
+            return _policy_error(address[LibraryEntry.path], _OUTSIDE_SKILL_ROOTS)
+
+        self.entries[name] = fields.entry(GitSelection(revision, fields.path))
+        return None
+
+    def finish(self) -> GitPolicy:
+        return GitPolicy(
+            repository=self.repository,
+            skill_roots=self.skill_roots,
+            minimum_soak=self.minimum_soak,
+            entries=MappingProxyType(self.entries),
+        )
 
 
 def _parse_git_repository(value: object, address: Address[ValueNode]) -> str | LoadoutError:
@@ -416,7 +469,7 @@ def _parse_skill_roots(
 
 
 def _populate_library(
-    value: object, drafts: Mapping[str, _DirectoryDraft | _GitDraft]
+    value: object, drafts: Mapping[str, _ProviderDraft]
 ) -> dict[str, LibraryState] | LoadoutError:
     """Populate Provider drafts and return Library states after global name checks."""
     records = _check_object(value, schema.LIBRARY)
@@ -432,11 +485,11 @@ def _populate_library(
         if isinstance(checked_name, LoadoutError):
             return checked_name
 
-        entry = _add_library_entry(value, address, checked_name, drafts)
-        if isinstance(entry, LoadoutError):
-            return entry
+        fields = _add_library_entry(value, address, checked_name, drafts)
+        if isinstance(fields, LoadoutError):
+            return fields
 
-        for old_name in entry.former_names:
+        for old_name in fields.former_names:
             if old_name in former:
                 return _policy_error(
                     address[LibraryEntry.former_names], _FORMER_NAME_OWNER_CONFLICT
@@ -444,7 +497,7 @@ def _populate_library(
 
             former[old_name] = address
 
-        states[name] = entry.state
+        states[name] = fields.state
 
     for old_name, owner in former.items():
         if old_name in states:
@@ -457,9 +510,9 @@ def _add_library_entry(
     value: object,
     address: Address[LibraryEntry],
     name: str,
-    drafts: Mapping[str, _DirectoryDraft | _GitDraft],
-) -> _Entry | LoadoutError:
-    """Validate one Library row and insert its typed entry into the owning draft."""
+    drafts: Mapping[str, _ProviderDraft],
+) -> _LibraryFields | LoadoutError:
+    """Validate shared fields, then let the owning draft validate and insert its selection."""
     record = _check_fields(value, address, spec=schema.LIBRARY_ENTRY_SPEC)
     if isinstance(record, LoadoutError):
         return record
@@ -472,9 +525,24 @@ def _add_library_entry(
     if draft is None:
         return _policy_error(address[LibraryEntry.provider], _UNKNOWN_PROVIDER)
 
-    skill_path = _check_relative_path(record[LibraryEntry.path], address[LibraryEntry.path])
-    if isinstance(skill_path, LoadoutError):
-        return skill_path
+    fields = _parse_library_fields(record, address)
+    if isinstance(fields, LoadoutError):
+        return fields
+
+    error = draft.add_entry(name, fields, record, address)
+    if isinstance(error, LoadoutError):
+        return error
+
+    return fields
+
+
+def _parse_library_fields(
+    record: Record[LibraryEntry], address: Address[LibraryEntry]
+) -> _LibraryFields | LoadoutError:
+    """Validate common entry fields before Source-specific selection checks."""
+    path = _check_relative_path(record[LibraryEntry.path], address[LibraryEntry.path])
+    if isinstance(path, LoadoutError):
+        return path
 
     tree_sha256 = _check_hex(
         record[LibraryEntry.tree_sha256],
@@ -494,45 +562,7 @@ def _add_library_entry(
     if isinstance(former_names, LoadoutError):
         return former_names
 
-    match draft:
-        case _DirectoryDraft():
-            if record.has(LibraryEntry.revision):
-                return _record_error(address[LibraryEntry.revision], _DIRECTORY_REVISION_FORBIDDEN)
-
-            directory_entry = model.LibraryEntry(
-                DirectorySelection(skill_path), tree_sha256, state, former_names
-            )
-            draft.entries[name] = directory_entry
-
-            return directory_entry
-
-        case _GitDraft():
-            if not record.has(LibraryEntry.revision):
-                return _record_error(address[LibraryEntry.revision], _MISSING_GIT_REVISION)
-
-            revision = _check_hex(
-                record[LibraryEntry.revision],
-                address[LibraryEntry.revision],
-                width=_GIT_REVISION_HEX_DIGITS,
-            )
-            if isinstance(revision, LoadoutError):
-                return revision
-
-            if not any(
-                root == "." or skill_path == root or skill_path.startswith(root + "/")
-                for root in draft.skill_roots
-            ):
-                return _policy_error(address[LibraryEntry.path], _OUTSIDE_SKILL_ROOTS)
-
-            git_entry = model.LibraryEntry(
-                GitSelection(revision, skill_path), tree_sha256, state, former_names
-            )
-            draft.entries[name] = git_entry
-
-            return git_entry
-
-        case _:
-            assert_never(draft)
+    return _LibraryFields(path, tree_sha256, state, former_names)
 
 
 def _parse_library_state(
@@ -637,20 +667,48 @@ def _parse_names(
     return tuple(names)
 
 
-def _library_entry_record(provider: str, entry: _Entry) -> dict[str, object]:
-    selection = entry.selection
+def _add_provider_records(
+    provider: str,
+    source: ProviderPolicy,
+    sources: dict[str, object],
+    library: dict[str, object],
+) -> None:
+    """Project one Provider policy and its matching selections into the flat wire maps."""
+    source_record = Record[Source]()
+    match source:
+        case DirectoryPolicy():
+            source_record[Source.kind] = schema.DIRECTORY_KIND
+            for name, entry in source.entries.items():
+                library[name] = _library_entry_record(provider, entry).value
+
+        case GitPolicy(minimum_soak=soak):
+            seconds = soak.days * _SECONDS_PER_DAY + soak.seconds
+            if seconds < 0 or soak.microseconds:
+                raise ValueError(_WHOLE_SECOND_SOAK_REQUIRED)
+
+            source_record[Source.kind] = schema.GIT_KIND
+            source_record[Source.repository] = source.repository
+            source_record[Source.skill_roots] = source.skill_roots
+            source_record[Source.minimum_soak_seconds] = seconds
+            for name, entry in source.entries.items():
+                record = _library_entry_record(provider, entry)
+                record[LibraryEntry.revision] = entry.selection.revision
+                library[name] = record.value
+
+        case _:
+            assert_never(source)
+
+    sources[provider] = source_record.value
+
+
+def _library_entry_record[Selection: model.SkillSelection](
+    provider: str, entry: model.LibraryEntry[Selection]
+) -> Record[LibraryEntry]:
+    """Project common fields; the narrowed Provider encoder adds selection-specific fields."""
     record = Record[LibraryEntry]()
     record[LibraryEntry.provider] = provider
-    record[LibraryEntry.path] = selection.path
+    record[LibraryEntry.path] = entry.selection.path
     record[LibraryEntry.tree_sha256] = entry.tree_sha256
-
-    match selection:
-        case DirectorySelection():
-            pass
-        case GitSelection(revision=revision):
-            record[LibraryEntry.revision] = revision
-        case _:
-            assert_never(selection)
 
     state = entry.state
     match state:
@@ -664,7 +722,7 @@ def _library_entry_record(provider: str, entry: _Entry) -> dict[str, object]:
 
     if entry.former_names:
         record[LibraryEntry.former_names] = entry.former_names
-    return record.value
+    return record
 
 
 def _check_fields[Owner: RecordNode](
