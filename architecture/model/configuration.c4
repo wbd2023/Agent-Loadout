@@ -5,6 +5,7 @@ model {
       description 'parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError. Strict JSON and document/version checks precede one _parse_source kind dispatch that constructs one private typed draft per Provider. Library records are visited in authored order: resolve Provider, validate common fields, let the draft validate and insert its matching selection, then check former-name ownership. After complete Library current/former-name checks and Loadout validation, call every draft.finish() and return a complete DesiredPolicy with read-only provider and entry mappings. A refusal returns a LoadoutError value, never a partial policy or draft. No configuration-file I/O is performed.'
       metadata {
         implementation 'src/agent_loadout/config.py:parse_desired'
+        git_origins 'Classify bracketed authorities as IP literals before DNS validation. Supported literals must validate as IPv6 and remain bracketed after compression; unsupported literals refuse at sources.<provider>.repository and never become a DNS origin. DNS lowercasing, IPv6 compression, default-port removal and trailing-slash normalisation preserve supported origin identity. Evidence: tests/test_desired.py:test_non_ipv6_literal_cannot_become_a_dns_origin.'
       }
     }
 
@@ -71,24 +72,6 @@ model {
       description 'Frozen Address[Node] builds a diagnostic location, never looks up input values, and is not iterable. Shape-typed indexing accepts an owned Field, map str key, or sequence int index; unknown-field/raw navigation preserves unknown JSON shapes. render() folds the stored context and segments into a safely escaped str path. Shape typing is not evidence that input exists or is valid.'
       metadata {
         implementation 'src/agent_loadout/fields.py:Address'
-      }
-    }
-  }
-
-  extend agent_loadout.errors {
-    loadout_error = type 'LoadoutError' {
-      #implemented
-      description 'Frozen non-exceptional refusal value: code: ErrorCode, path: str, message: str. LoadoutError.at(code, address: Address[Node], message) renders the shaped diagnostic address at construction; the public path remains str, not an Address or an input lookup.'
-      metadata {
-        implementation 'src/agent_loadout/errors.py:LoadoutError'
-      }
-    }
-
-    error_code = type 'ErrorCode' {
-      #implemented
-      description 'StrEnum of structured refusal categories for invalid policy, invalid or unsupported records, unsupported runtime, Source mismatch, unsafe trees, and I/O failure. These categorize returned LoadoutError values rather than creating an exception hierarchy.'
-      metadata {
-        implementation 'src/agent_loadout/errors.py:ErrorCode'
       }
     }
   }
@@ -192,12 +175,5 @@ model {
   }
   agent_loadout.fields.address .references agent_loadout.fields.field 'shape navigation, not value lookup' {
     #implemented
-  }
-  agent_loadout.errors.loadout_error .contains agent_loadout.errors.error_code 'code' {
-    #implemented
-  }
-  agent_loadout.errors.loadout_error .calls agent_loadout.fields.address 'at() renders str path' {
-    #implemented
-    description 'The address is rendered when constructing the refusal value; it is not retained as a lookup or public path object.'
   }
 }

@@ -1,7 +1,14 @@
 views {
   view application_dependencies of agent_loadout {
-    title 'Program modules and implementation status'
-    description 'The complete target program with honest implementation status: green implemented, amber partial, muted planned. Navigate every module into its typed contracts, effects, lifetimes and refusal cases. Target configuration2 and lifecycle replace the current schema1 baseline only in the later code cutover; model validation is not runtime or OS proof.'
+    title 'Program collaborations and implementation status'
+    description '
+      Target module collaborations and logical/type associations, projected natively from detailed
+      relationships and retained module-only architecture facts. Calls include injected callbacks;
+      references are not a runtime import graph. Green implemented, amber partial, muted planned.
+      Navigate each module into its typed contracts, effects, lifetimes and refusal cases.
+      Target configuration2 and lifecycle replace the current schema1 baseline only in the later
+      code cutover; model validation is not runtime or OS proof.
+    '
     global style implementation_status
     include
       agent_loadout.cli with {
@@ -35,9 +42,22 @@ views {
       agent_loadout.configuration with {
         navigateTo program_target_policy
       }
+    include agent_loadout.path_syntax
     include
       agent_loadout.path_resolution with {
         navigateTo program_bootstrap_binding
+      }
+    include
+      agent_loadout.process with {
+        navigateTo program_process_contracts
+      }
+    include
+      agent_loadout.installation with {
+        navigateTo program_bootstrap_binding
+      }
+    include
+      agent_loadout.orphans with {
+        navigateTo program_orphan_reclamation
       }
     include
       agent_loadout.updates with {
@@ -88,10 +108,18 @@ views {
 
   view state_authority_and_retention of agent_loadout {
     title 'Planned state authority and retention'
-    description 'Target authority and retention design, not implemented persistence: human policy, machine bindings, current authority, workflow state, history and generated output.'
+    description '
+      Target authority, store access and retention design, not implemented persistence: human
+      policy, machine bindings, current authority, workflow state, history and generated output.
+      Native owner-projected collaborations and logical references accompany the module-only
+      authority/retention facts; this is not a runtime import graph.
+    '
     global style implementation_status
     include operator
     include agent_loadout.application
+    include agent_loadout.installation
+    include agent_loadout.orphans
+    include agent_loadout.filesystem
     include agent_loadout.configuration
     include agent_loadout.updates
     include agent_loadout.reviews
@@ -120,7 +148,14 @@ views {
 
   view configuration_and_locations {
     title 'Configuration formats and planned machine bindings'
-    description 'Target schema2 separates portable groups from concrete machine bindings and one canonical installation/state-root anchor. Current schema1 parsers are implemented; target2 parsing, loading and integration remain planned. Only concrete consumer destinations are configured, not arbitrary tool state/runtime/lock geometry.'
+    description '
+      Target configuration, placement and native-binding relationships, including owner-projected
+      calls and logical/type references rather than runtime imports. Schema2 separates portable
+      groups from concrete machine bindings and one canonical installation/state-root anchor.
+      Current schema1 parsers are implemented; target2 parsing, loading and integration remain
+      planned. Only concrete consumer destinations are configured, not arbitrary tool
+      state/runtime/lock geometry.
+    '
     global style implementation_status
     include operator
     include environment
@@ -128,6 +163,7 @@ views {
     include sources.git
     include agent_loadout.configuration
     include agent_loadout.path_resolution
+    include agent_loadout.installation
     include agent_loadout.source_acquisition
     include agent_loadout.desired
     include agent_loadout.locations

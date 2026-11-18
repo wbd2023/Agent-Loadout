@@ -1,0 +1,507 @@
+model {
+  extend agent_loadout.errors {
+    loadout_error = type 'LoadoutError' {
+      #implemented
+      description 'Implemented frozen three-field non-exceptional refusal value: code: ErrorCode, path: str, message: str. LoadoutError.at(code, address: Address[Node], message) renders the shaped diagnostic address at construction; the public path remains str, not an Address or an input lookup. The planned five-field target is separate.'
+      metadata {
+        implementation 'src/agent_loadout/errors.py:LoadoutError'
+      }
+    }
+
+    error_code = type 'ErrorCode' {
+      #implemented
+      description 'Implemented seven-member StrEnum of structured refusal categories for invalid policy, invalid or unsupported records, unsupported runtime, Source mismatch, unsafe trees, and I/O failure. These categorise returned three-field LoadoutError values rather than creating an exception hierarchy; the planned target vocabulary is separate.'
+      metadata {
+        implementation 'src/agent_loadout/errors.py:ErrorCode'
+      }
+    }
+  }
+
+  extend agent_loadout.errors {
+    finalization_failure = type 'FinalizationFailure[T]' {
+      #planned #pure #immutable
+      description 'ONE conditional immutable expected-finalisation value, not an exception, record, orchestrator or generic Outcome. primary:T preserves the exact known immutable report/effect/refusal; failures is NONEMPTY actual additional LoadoutError values in attempt order. Required post-classification installed-verification failures and owned descriptor closes may accompany a known InstalledPreparation internally, then its complete public report. Source completion/disposal/history retain their independent report facets. No new cleanup permission, false no-effect, always-wrapped success or public/private live capability.'
+      metadata {
+        design 'One result seam carrier and pure flattening helper, never resource ownership'
+        intended_module 'errors.py'
+        symbol 'FinalizationFailure[T]'
+        fields 'primary: T; failures: NONEMPTY tuple[LoadoutError, ...]'
+        methods 'PURE CLASSHELPER attach(pending: T | FinalizationFailure[T], failures: tuple[LoadoutError, ...]) -> T | FinalizationFailure[T]'
+        attach 'Empty additional failures returns pending UNCHANGED. Ordinary pending plus failures wraps once. Already wrapped pending retains EXACT original primary and appends later failures in actual order; never nested FF. Direct recursive wrapper construction is programmer misuse. Helper does no I/O, cleanup, execution, callback, policy selection or context management.'
+        entry 'Entry cleanup finishes before yielding the refusal. Keep the original cause or its BootstrapRefusal projection. Wrap only for actual additional teardown errors. No failed entry supplies a usable guard or implies no effect.'
+        propagation '
+          attach mechanics stay pure/conditional and append/flatten exactly once; no result cell,
+          universal mapper, context manager or deduplication. _catalog_phase alone enters/exits
+          selected catalogue/bootstrap acquisitions and appends their terminal errors. Concrete
+          owners retain semantic projection. Prepare preserves pending first-observation state
+          directly in FF or in its narrowly permitted NotCreated primary with late S/C; SAME
+          nonempty stopping tuple survives. Bootstrap effects in Prepare/Plan are initial-only,
+          never ambient invocation logs. Public primaries remain the closed report/error/effect
+          union; no installed facts/history tuple/live data or artificial unbound/schema scope.
+        '
+        private_boundary '
+          Private immutable snapshots/InstalledPreparation/original install outcomes may occur
+          inside Application helper FF only until their concrete owner projects them.
+          InstalledPreparation and Updates.install_preparation own install-fact validity and
+          verification ordering; Application.PreparationReport/prepare own public projection.
+          No private installed fact, raw history tuple or live lease crosses the public boundary.
+          Effect-free snapshots retain the existing first-close-error projection; known
+          bootstrap/observation effects are not guessed from a captured binding.
+        '
+        exceptions '
+          Original programmer exception/cancellation remains unchanged after required teardown;
+          no FF return over it, raised LoadoutError, broad consumer catch or ExceptionGroup
+          replacement. Source/native completion remains with its existing owner and required
+          phase. Plan/Apply Source gates stay under the final guard BEFORE planning/attempt;
+          Preparation later diagnostics never erase its classified installation effect.
+        '
+      }
+    }
+    target_loadout_error = type 'LoadoutError (target)' {
+      #planned #pure
+      description 'Planned immutable five-field refusal projection constructed through finite semantic families. Owners supply established facts and messages; constructors enforce code/detail/hint correlation and render Address once. No supported five-independent-field constructor, retained second reason algebra, registry or I/O. Expected refusals stay values, arbitrary exceptions/cancellation stay original. Current Python three-field errors remain honest as-built evidence.'
+      metadata {
+        design 'Meaningful closed actionable refusal data, not generic context dict'
+        intended_module 'errors.py'
+        symbol 'LoadoutError'
+        fields 'code: ErrorCode; path: str; message: str; details: RefusalDetails; recovery: RecoveryHint'
+        methods '
+          at(code: PlainCode, address: Address, message: str) -> LoadoutError;
+          refuse(address: Address, message: str, details: AutomaticDetails);
+          refuse(address: Address, message: str, details: RevokedTrees, *,
+          recovery: NoRecovery | PlanRecovery = NoRecovery);
+          record(code: RecordCode, address: Address, message: str, *,
+          record_kind: schema.RecordKind, problem: Missing | Malformed | Unsupported | IdMismatch,
+          expected_version_or_id: str | None, observed_version_or_id: str | None);
+          binding(code: BindingCode, address: Address, message: str, details: NormalBindingProblem,
+          *, resume: NoRecovery | ResumeBootstrap = NoRecovery);
+          binding(address: Address, message: str, details: InstallBindingProblem,
+          *, resume: NoRecovery | ResumeBootstrap = NoRecovery);
+          bootstrap_refusal(milestone: BootstrapMilestone, failure: LoadoutError) -> LoadoutError;
+          persistence(address: Address, message: str, *, record_kind: schema.RecordKind,
+          before_id: str | Absent, requested_after_id: str, requested_fact_ids: tuple[str, ...],
+          outcome: NotPerformed | VisibleChangeDurabilityUnconfirmed | OutcomeUnknown);
+          native_drift(address: Address, message: str, *, context: FixNativeContext);
+          journal_unsettled(address: Address, message: str, details: JournalSynchronizationUnsettled);
+          checked_child(address: Address, message: str, *, reservation: CheckedChildReservation)
+            -> LoadoutError;
+          initial_journal_refusal(attempt: AttemptRef, *, original_outcome: NotPerformed,
+          restart_refs: tuple[RestartResourceRef, ...], revalidation: InitialBindingRevalidation);
+          in_attempt(failure: LoadoutError, *, checkpoint: JournalCheckpoint, frontier: Frontier,
+          effect: AttemptFailureEffect, recovery: NoRecovery | ReobserveAttempt |
+          PlanRecovery = NoRecovery). Every family returns LoadoutError.
+        '
+        input_types '
+          AutomaticDetails is DirectDetails EXCEPT RevokedTrees, not a universal recovery overload.
+          NormalBindingProblem excludes InstallUnsettled; InstallBindingProblem requires it.
+          AttemptFailureEffect is the existing finite AttemptFailure.effect sum.
+          These name finite input subsets/refinements, not a registry or second stored data tree.
+        '
+        representation '
+          Fields are projected and sealed ONCE by the chosen family; no ordinary raw five-field
+          construction or second stored Reason tree. Address is independently owner-selected and
+          rendered once. Messages remain owner-authored presentation, never semantic input to
+          code/hint/effect selection. Physical locations are separate evidence, never derived from
+          a diagnostic path. A private materialiser/validated stored-error decoder may preserve
+          this projection only after the SAME closed relation is checked, not a public bypass.
+        '
+        plain '
+          PlainCode is exactly INVALID_POLICY | INVALID_RECORD | UNSUPPORTED_RECORD |
+          UNSUPPORTED_RUNTIME | NOT_INITIALIZED | UNMANAGED_STATE | SOURCE_MISMATCH |
+          SOURCE_RELOCATED | UNSAFE_TREE | NATIVE_DRIFT | CORRUPT_GENERATION |
+          JOURNAL_MISMATCH | RECOVERY_DRIFT. at always supplies NoDetails/NoRecovery.
+          This is not permission to discard available structured evidence.
+        '
+        direct '
+          DirectDetails overloads derive code: IoFailure -> IO_FAILURE; BusyLock -> BUSY_LOCK;
+          InputDrift -> STALE_PLAN with Replan(the SAME checked plan_id), nonempty changes;
+          MissingApproval -> UNAPPROVED; RevokedTrees -> REVOKED; SoakPending -> SOAK_PENDING;
+          ClockRollback -> CLOCK_ROLLBACK; ObservationDamage -> OBSERVATION_DAMAGE with
+          RepairObservations(the SAME supported damage fingerprint);
+          TopologyConflict -> TOPOLOGY_CONFLICT; NativeProcessFailure -> NATIVE_PROCESS_FAILURE.
+          Other direct families derive NoRecovery. ONLY RevokedTrees accepts optional
+          NoRecovery | PlanRecovery(mode=PublishWithoutRevoked); the existing Recovery owner
+          establishes its genuine checkpoint and supported nonnull-before-generation route.
+          ObservationDamage excludes unsupported formats; Review drift never invents a Plan ID.
+        '
+        records '
+          RecordCode relation: INVALID_RECORD with Missing/Malformed/IdMismatch for any supported
+          RecordKind; UNSUPPORTED_RECORD with Unsupported; MISSING_AUTHORITY with Missing Reviews
+          ONLY; CORRUPT_GENERATION with Missing/Malformed/IdMismatch Generation ONLY;
+          JOURNAL_MISMATCH with Missing/IdMismatch AttemptJournal ONLY. All derive NoRecovery.
+          Semantic owners choose within this relation; shape alone does not determine the code.
+          Generic malformed Reviews are not missing authority.
+        '
+        bindings '
+          Normal BindingCode relation: BINDING_CONFLICT + Conflict; BOOTSTRAP_DAMAGE +
+          Missing/InodeMismatch/PartialStage with a checked claim; NOT_INITIALIZED + Missing +
+          NoClaim + positive fresh absence; UNMANAGED_STATE + Missing/Conflict/PartialStage +
+          NoClaim with existing unmanaged evidence. Normal overload excludes InstallUnsettled.
+          The no-code overload accepts ONLY InstallUnsettled(original visible/unknown outcome)
+          with non-NoClaim binding, deriving uncertainty code from its fixed kind. No fictitious
+          RecordKind for directory installation. Resume is allowed only for positive supported
+          Pending Missing/PartialStage or exact supported Bound stage/final continuation:
+          hint/detail binding_id and phase must agree. No resume for NoClaim, conflict, inode
+          mismatch or damaged/missing Bound merely because an ID is known.
+        '
+        bootstrap_refusal '
+          Live bootstrap entry only. Installation supplies one BootstrapMilestone from
+          its exact durable operation. Keep the SAME failure as cause and inherit its
+          code, path, message and independently justified recovery hint. Do not derive
+          a hint or a current phase from historical evidence. Do not nest this projection
+          again, reclassify an actual later uncertainty or admit a stored decoder arm.
+        '
+        persistence '
+          From actual outcome.kind derive RecordPersistence effect/cause/outer code together:
+          not_performed -> ExactBefore, SAME outcome.failure, cause.code;
+          visible_change_durability_unconfirmed -> VisibleExactAfter, SAME cause,
+          DURABILITY_UNCONFIRMED; outcome_unknown -> Unknown, SAME cause, OUTCOME_UNKNOWN.
+          Owners validate record IDs/association against actual mechanical evidence. No separate
+          effect/failure/code input or retained raw-outcome copy in this normalised detail.
+          ExactBefore concerns only the attempted persistence operation, not earlier effects.
+          For a supported exact sync of an existing record, equal before/requested IDs do not
+          claim a write. The effect describes confirmation of that record, not new contents.
+        '
+        contextual '
+          in_attempt inherits the SAME cause code/path/message; AttemptFailure.failure keeps
+          that cause, and attempt is DERIVED from checkpoint.attempt, never supplied again.
+          ReobserveAttempt must name that attempt; PlanRecovery must hold the SAME complete
+          checkpoint/checksum and owner-selected supported mode. Reject parent-context/child-hint
+          pairings, already AttemptFailure-decorated causes, FF causes and invented checkpoints.
+          Do not decorate existing ExecutionResult/FailureObservation merely for rendering.
+          journal_unsettled keeps ORIGINAL visible/unknown outcome and derives its uncertainty
+          code plus ReobserveAttempt(exact checked stable attempt); no checkpoint/mode argument.
+          native_drift with actual FixNativeContext supplies NATIVE_DRIFT/NoDetails/context;
+          NativeProcessFailure alone does not imply repair. Unknown native context uses plain at.
+        '
+        checked_child '
+          Live pre-attempt refusal only: JOURNAL_MISMATCH, rendered requested-attempt diagnostic
+          address, NoDetails and ReobserveAttempt(reservation.progress_owner.journal.attempt.attempt_id).
+          Require the sealed CheckedChildReservation arm: exact checked current progress owner,
+          same binding and actual strict descendant of the requested attempt, including a terminal
+          with pending receipts. Validate available association with pure data and type-only
+          references; no independent IDs, hint, checkpoint, mode or outcome inputs.
+          This code/detail/hint pairing is not admitted by the AttemptJournal error decoder
+          and cannot be stored as an operation cause or decorated as AttemptFailure.
+        '
+        initial_journal_refusal '
+          initial_journal_refusal inherits original_outcome.failure code/path/message; supplies
+          NoRecovery and retains that ORIGINAL cause/outcome without a duplicate RecordPersistence.
+          No dependent authority/checkpoint/journal is inferred. Return type remains LoadoutError
+          while SAME live disposition stays Protected; error/details never grant caller disposal.
+        '
+        invariants '
+          Direct relations are NOT a global code-for-details bijection: contextual persistence
+          and attempt families preserve original causes and effect evidence. Only narrowly
+          relevant recovery inputs are accepted, never a universal RecoveryHint escape hatch.
+          Semantic owners establish real identities/lineage; pure constructors check available
+          identity/mode agreement without I/O or granting authority. Wrong family/overload/payload
+          combinations are visible programmer misuse, not coerced defaults or operational errors.
+          This type owns the complete family relation. Rationale and proof obligations:
+          docs/rewrite-plan.md#semantic-refusal-construction.
+        '
+      }
+    }
+    target_error_code = type 'ErrorCode (target)' {
+      #planned #pure
+      description 'Finite StrEnum groups: invalid_policy/invalid_record/unsupported_record/unsupported_runtime; binding_conflict/bootstrap_damage/not_initialized/busy_lock/unmanaged_state/missing_authority; source_mismatch/source_relocated/unsafe_tree; unapproved/revoked/soak_pending/clock_rollback/observation_damage; stale_plan/topology_conflict/native_drift/corrupt_generation/journal_mismatch/recovery_drift; io_failure/native_process_failure/durability_unconfirmed/outcome_unknown. Each code pairs with meaningful closed Details/RecoveryHint where available. No exception hierarchy or force bypass; public variants grow only deliberately.'
+      metadata {
+        design 'Target refusal vocabulary; current seven-member implementation unchanged'
+        intended_module 'errors.py'
+        symbol 'ErrorCode'
+        wire '
+          These are enum member concepts; existing seven wire values remain exactly
+          invalid-policy, invalid-record, unsupported-record, unsupported-runtime,
+          source-mismatch, unsafe-tree and io-failure. Target additional values use the same
+          explicit lower-case hyphenated convention. Constructors and CLI use declared enum
+          values, never reclassify from message text or rewrite a caller-provided code string.
+        '
+      }
+    }
+    refusal_details = type 'RefusalDetails' {
+      #planned #pure
+      description 'Closed sum NoDetails | RecordProblem | RecordPersistence | IoFailure | BusyLock | BindingProblem | BootstrapRefusal | InputDrift | MissingApproval | RevokedTrees | SoakPending | ClockRollback | ObservationDamage | TopologyConflict | NativeProcessFailure | AttemptFailure | JournalSynchronizationUnsettled | InitialJournalRefusal. Each alternative has its own exact correlated payload. Diagnostics do not replace authority or supply executable recovery text.'
+      metadata {
+        design 'Closed data variants; no Any/dict context bags'
+        intended_module 'errors.py'
+        symbol 'RefusalDetails'
+      }
+    }
+    no_details = type 'NoDetails' {
+      #planned #pure
+      description 'Fieldless diagnostic payload. A semantic family may require narrow checked construction evidence without retaining it as public details.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'NoDetails'
+      }
+    }
+    record_problem = type 'RecordProblem' {
+      #planned #pure
+      description 'Exact record/version/identity problem. Use the one schema.RecordKind, never a CLI/Application enum or a fictitious record kind for directory installation.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'RecordProblem'
+        fields '
+          record_kind: schema.RecordKind; problem: Missing | Malformed | Unsupported | IdMismatch;
+          expected_version_or_id: str | None; observed_version_or_id: str | None
+        '
+      }
+    }
+    record_persistence = type 'RecordPersistence' {
+      #planned #pure
+      description 'Normalised evidence from an unsuccessful record write or supported exact record sync, retaining the SAME original refusal. This describes only that operation, never a new write inferred from sync, an AttemptRef, or a substitute for lifecycle effect variants. Use the one schema.RecordKind.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'RecordPersistence'
+        fields '
+          record_kind: schema.RecordKind; before_id: str | Absent; requested_after_id: str;
+          requested_fact_ids: tuple[str, ...]; effect: ExactBefore | VisibleExactAfter | Unknown;
+          failure: SAME original LoadoutError
+        '
+      }
+    }
+    io_failure = type 'IoFailure' {
+      #planned #pure
+      description 'Actual finite physical I/O failure. The physical resource is separate from the diagnostic address; host paths are diagnostics, not mutation operands.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'IoFailure'
+        fields '
+          operation: Read | Write | Sync | Rename | Link | Lock | Close;
+          resource: str; errno: int
+        '
+      }
+    }
+    busy_lock = type 'BusyLock' {
+      #planned #pure
+      description 'Exact binding and physical lock identity that could not be acquired. The host lock path is diagnostic evidence, not a mutation operand.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'BusyLock'
+        fields 'binding_id: str; lock_identity: tuple[int, int]; lock_path: str'
+      }
+    }
+    binding_problem = type 'BindingProblem' {
+      #planned #pure
+      description 'Established installation claim/phase/location evidence. InstallUnsettled retains the ORIGINAL visible/unknown directory-installation outcome, not normalised RecordPersistence or an invented RecordKind. Host paths are diagnostics, not mutation operands.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'BindingProblem'
+        fields '
+          binding_id: str | NoClaim; phase: BootstrapPhase; expected_state_root: str;
+          observed_paths: tuple[str, ...]; problem: Missing | Conflict | InodeMismatch |
+          PartialStage | InstallUnsettled(original VisibleChangeDurabilityUnconfirmed | OutcomeUnknown)
+        '
+      }
+    }
+    bootstrap_refusal = type 'BootstrapRefusal' {
+      #planned #pure
+      description 'The latest durable bootstrap milestone by this invocation plus the actual later refusal. Historical evidence, not current phase, complete verification or an admitted installation.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'BootstrapRefusal'
+        fields 'milestone: BootstrapMilestone; failure: LoadoutError'
+      }
+    }
+    input_drift = type 'InputDrift' {
+      #planned #pure
+      description 'A checked saved Plan identity with nonempty changes from the finite relevant-input categories. No invented Plan ID or universal optional staleness bag.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'InputDrift'
+        fields '
+          plan_id: str; nonempty changed: tuple[Library | UsedSource | UsedDirectoryRoot |
+          Topology | ApprovalWitness | InstalledBefore | RecoveryCheckpoint | Retention, ...]
+        '
+      }
+    }
+    missing_approval = type 'MissingApproval' {
+      #planned #pure
+      description 'Exact missing Review subjects and required witness IDs, separate from installed integrity. Missing approval cannot fall back to a new witness.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'MissingApproval'
+        fields 'subjects: tuple[SkillSubject, ...]; required_ids: tuple[str, ...]'
+      }
+    }
+    revoked_trees = type 'RevokedTrees' {
+      #planned #pure
+      description 'Exact versioned tree revocation crosses names, Providers and origins; it is distinct from missing approval and installed integrity.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'RevokedTrees'
+        fields 'trees: tuple[TreeIdentity, ...]; affected_names: tuple[str, ...]'
+      }
+    }
+    soak_pending = type 'SoakPending' {
+      #planned #pure
+      description 'Pending observation-age evidence uses elapsed/remaining durations. UTC samples are local trusted facts, never Git timestamps. No representable eligible_at date, clamping or narrowed accepted wait is required.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'SoakPending'
+        fields '
+          repository: str; revision: str; first_observed_at: datetime; checked_at: datetime;
+          current_wait: timedelta; remaining: timedelta
+        '
+      }
+    }
+    clock_rollback = type 'ClockRollback' {
+      #planned #pure
+      description 'Current UTC sample against the established floor. Both are local trusted facts, never Git timestamps; this is time refusal data, not installed integrity.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'ClockRollback'
+        fields 'now: datetime; floor: datetime'
+      }
+    }
+    observation_damage = type 'ObservationDamage' {
+      #planned #pure
+      description 'Exact supported missing/corrupt observation damage and affected repository/revision pairs, separate from installed integrity. Unsupported formats are not repairable damage.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'ObservationDamage'
+        fields '
+          damage_fingerprint: str; affected_revisions: tuple[tuple[str, str], ...]
+        '
+      }
+    }
+    topology_conflict = type 'TopologyConflict' {
+      #planned #pure
+      description 'Concrete binding/resource conflict with a finite reason, not native-process or attempt-progress evidence. Any host paths are diagnostics, not mutation operands.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'TopologyConflict'
+        fields '
+          binding_ids; resources; reason: Alias | Nested | ConflictingSelector |
+          ConflictingNativeScope | ForeignEntry | ProtectedOverlap
+        '
+      }
+    }
+    native_process_failure = type 'NativeProcessFailure' {
+      #planned #pure
+      description 'Actual native invocation/terminal evidence and known effect. NotInvoked requires positive proof; possibly started work remains ReobserveRequired. Preserve the real native outcome, never invent an exit status or treat failure as proof of no effect.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'NativeProcessFailure'
+        fields '
+          tool: Git | Omp; finite operation: str; exit_code: int | NotStarted | ExitUnavailable;
+          safe_stdout: str; safe_stderr: str; stderr_truncated: bool;
+          effect: NotInvoked | ReobserveRequired
+        '
+      }
+    }
+    attempt_failure = type 'AttemptFailure' {
+      #planned #pure
+      description 'The SAME original cause with a genuine durable checkpoint, frontier and known effect. Derive attempt from checkpoint.attempt; never supply a duplicate attempt argument, invent a checkpoint or substitute a parent acknowledgement for the exact active leaf.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'AttemptFailure'
+        fields '
+          failure: SAME original LoadoutError; checkpoint: JournalCheckpoint; frontier: Frontier;
+          effect: NotPerformed | VisibleAfterUnconfirmed | CommittedPendingSettlement |
+          PartialPrune | CleanupPending | Unknown
+        '
+      }
+    }
+    journal_synchronization_unsettled = type 'JournalSynchronizationUnsettled' {
+      #planned #pure
+      description 'Exact-record journal normalisation retains the ORIGINAL visible/unknown outcome, original cause and known effects. No newly established checkpoint or parent acknowledgement exists. Initial-journal uncertainty stays InitialJournalUnsettled, never optional-checkpoint AttemptFailure.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'JournalSynchronizationUnsettled'
+        fields '
+          attempt: AttemptRef; checked_record: EntryFingerprint;
+          outcome: ORIGINAL VisibleChangeDurabilityUnconfirmed | OutcomeUnknown
+        '
+      }
+    }
+    initial_journal_refusal = type 'InitialJournalRefusal' {
+      #planned #pure
+      description 'Positive initial NotPerformed write evidence whose required original-binding revalidation failed. Not persisted progress, uncertainty, FailureObservation or an orphan reclaim token.'
+      metadata {
+        intended_module 'errors.py'
+        symbol 'InitialJournalRefusal'
+        fields '
+          attempt: AttemptRef; original_outcome: SAME NotPerformed;
+          restart_refs: tuple[RestartResourceRef, ...], SAME frozen AttemptFacts.restart_refs;
+          revalidation: Mismatch(ref_index: int,
+          component: Outer | Candidate | OriginalParent | DestinationBinding,
+          observed: EntryFingerprint) | Unavailable(ref_index: int,
+          component: Outer | Candidate | OriginalParent | DestinationBinding,
+          failure: SAME LoadoutError)
+        '
+        revalidation '
+          First failed required original-binding check only; actual index/component must identify
+          a member/component of that frozen tuple. Never fabricate mismatch for unavailable I/O.
+          Positive validation of ALL original bindings alone restores CallerOwned. Additional
+          owned closes use FF; exceptions/cancellation stay original.
+        '
+      }
+    }
+    recovery_hint = type 'RecoveryHint' {
+      #planned #pure
+      description 'Closed sum NoRecovery | Replan(plan_id: str) | ReobserveAttempt(attempt_id: str) | PlanRecovery(checkpoint: JournalCheckpoint, mode: RestoreBefore | SettleCommitted | PublishWithoutRevoked | FinishPrune | FinishTrashCleanup | ContinueResolution) | ResumeBootstrap(binding_id: str, phase: BootstrapPhase) | FixNativeContext(home: str, agent_directory: str) | RepairObservations(damage_fingerprint: str). ReobserveAttempt guides a new authored plan recover request when no checkpoint/mode is established. It grants no retry, disposal, target or execution authority. PlanRecovery requires the actual checkpoint and mode for its own attempt. Neither hint silently retargets. Damaged Bound has no recreate hint; exact stage resumes only its install.'
+      metadata {
+        design 'Actionable finite recovery context, never arbitrary script text'
+        intended_module 'errors.py'
+        symbol 'RecoveryHint'
+        construction '
+          Constructors derive Replan only from checked saved-Plan InputDrift and RepairObservations
+          only from exact supported missing/corrupt damage, not unsupported format.
+          checked_child uses the sealed actual current descendant; journal_unsettled uses
+          the actual unsuccessful sync operand. Neither derives a checkpoint or mode.
+          PlanRecovery needs a genuine synchronised checkpoint and owner-established target;
+          attempt decoration requires complete checkpoint equality, including checksum.
+          ResumeBootstrap needs exact positive supported claim/phase/location checks; fixing a
+          native context requires its actual HOME/agent directory. No arbitrary interchangeable
+          hints, guessed mode/IDs, automatic retries or mutation permission.
+        '
+      }
+    }
+  }
+
+  agent_loadout.errors.loadout_error .contains agent_loadout.errors.error_code 'code' {
+    #implemented
+  }
+  agent_loadout.errors.loadout_error .calls agent_loadout.fields.address 'at() renders str path' {
+    #implemented
+    description 'The address is rendered when constructing the refusal value; it is not retained as a lookup or public path object.'
+  }
+
+  agent_loadout.errors.target_loadout_error .variant_of agent_loadout.cli.dispatch_result 'separate refusal arm' { #planned }
+  agent_loadout.errors.finalization_failure .variant_of agent_loadout.cli.dispatch_result 'ONE closed typed primary union, never ordinary success or LoadoutError cast' { #planned }
+  agent_loadout.errors.target_loadout_error .contains agent_loadout.errors.target_error_code { #planned }
+  agent_loadout.errors.target_loadout_error .contains agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.target_loadout_error .contains agent_loadout.errors.recovery_hint { #planned }
+  agent_loadout.errors.target_loadout_error .calls agent_loadout.fields.address 'diagnostic path only' { #planned }
+  agent_loadout.errors.target_loadout_error .references agent_loadout.inspector.requested_attempt 'checked_child consumes only the sealed strict-descendant reservation arm; type only' { #planned }
+  agent_loadout.errors.no_details .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.record_problem .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.record_persistence .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.io_failure .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.busy_lock .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.binding_problem .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.bootstrap_refusal .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.bootstrap_refusal .references agent_loadout.installation.bootstrap_milestone 'Exact historical milestone, not separately supplied phase' { #planned }
+  agent_loadout.errors.input_drift .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.missing_approval .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.revoked_trees .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.soak_pending .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.clock_rollback .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.observation_damage .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.topology_conflict .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.native_process_failure .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.attempt_failure .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.journal_synchronization_unsettled .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.initial_journal_refusal .variant_of agent_loadout.errors.refusal_details { #planned }
+  agent_loadout.errors.record_problem .references agent_loadout.schema.record_kind 'one shared record-kind vocabulary' { #planned }
+  agent_loadout.errors.record_persistence .references agent_loadout.schema.record_kind 'one shared record-kind vocabulary' { #planned }
+  agent_loadout.errors.missing_approval .references agent_loadout.domain.skill_subject 'exact required Review subjects' { #planned }
+  agent_loadout.errors.revoked_trees .references agent_loadout.domain.tree_identity 'versioned exact revoked content' { #planned }
+  agent_loadout.errors.attempt_failure .references agent_loadout.applier.journal_checkpoint 'exact active frontier staleness; attempt derived from this checkpoint' { #planned }
+  agent_loadout.errors.journal_synchronization_unsettled .references agent_loadout.applier.attempt_ref 'stable checked active leaf; no checkpoint established' { #planned }
+  agent_loadout.errors.initial_journal_refusal .references agent_loadout.applier.attempt_ref 'stable initial attempt, not durable journal ownership' { #planned }
+  agent_loadout.errors.initial_journal_refusal .references agent_loadout.applier.restart_resource_ref 'SAME frozen original bindings, not disposal capability' { #planned }
+  agent_loadout.errors.recovery_hint .references agent_loadout.applier.journal_checkpoint 'PlanRecovery exact checkpoint' { #planned }
+  agent_loadout.errors.finalization_failure .contains agent_loadout.errors.target_loadout_error 'NONEMPTY ordered additional failures; original error primary stays exact' { #planned }
+}

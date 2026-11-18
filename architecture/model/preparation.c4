@@ -12,7 +12,7 @@ model {
     }
     skill_subject = type 'SkillSubject' {
       #planned #immutable
-      description 'The single exact Review subject: clean name, Provider string key, measured resolved Source provenance and versioned tree identity. Equal bytes do not erase a path, revision, root, origin, Provider or name change.'
+      description 'The single exact Review subject shape: clean name, Provider string key, resolved Source provenance and versioned tree identity. Selection supplies an expected subject; measured evidence must establish it before use as accepted content. Equal bytes do not erase path, revision, root, origin, Provider or name changes.'
       metadata {
         intended_module 'src/agent_loadout/model.py'
         symbol 'SkillSubject'
@@ -41,21 +41,23 @@ model {
       metadata {
         intended_module 'src/agent_loadout/filesystem.py'
         fields 'Borrowed live OwnedStage and confined slot; owned pinned parent/root directory descriptors and entry identity; child-directory expected mode bound by child_directory or initially unbound root mode; creating/sealed/aborted/closed state.'
-        interface 'child_directory(raw: bytes, mode: int) -> ContextManager[PrivateTreeDestination]; child_file(raw: bytes, mode: int) -> ContextManager[PrivateFileDestination]; seal(mode: int) -> None. Child contexts create exclusive no-follow entries; validate nonempty components excluding NUL, slash, dot and dotdot and ordinary checked modes, never replace an entry.'
-        sealing 'Create directories provisionally0700 while the private ancestry stays0700. Native copy supplies the root mode from its CHECKED source directory; Git supplies logical0755. A child-directory seal mode MUST equal the mode bound at its creation. After complete validated production and sealed/closed children, seal rechecks exact entry set/binding, applies exact mode, synchronizes child-before-parent and rechecks binding. No consumer.finish precedes producer validation and destination seal.'
+        interface 'child_directory(raw: bytes, mode: int) -> ContextManager[PrivateTreeDestination]; seal(mode: int) -> None. Child-directory contexts create exclusive no-follow entries; validate nonempty components excluding NUL, slash, dot and dotdot and ordinary checked modes, never replace an entry. File production crosses ONLY write_stream(destination, raw, mode, chunks, consumer), not a borrowed child-file writer.'
+        file_creation 'child_file(raw, mode) is a filesystem-PRIVATE creation/context detail used ONLY inside write_stream, not part of this shared interface. A file child counts as completed only after validated production, explicit seal, successful consumer.finish and required file-writer closure; a caught failure or sealed-but-unsuccessfully-closed child cannot satisfy parent sealing.'
+        sealing 'Create directories provisionally0700 while the private ancestry stays0700. Native copy supplies the root mode from its CHECKED source directory; Git supplies logical0755. A child-directory seal mode MUST equal the mode bound at its creation. After complete validated production and completed sealed-and-closed children, seal rechecks exact entry set/binding, applies exact mode, synchronises child-before-parent and rechecks binding. No directory consumer.finish precedes required source validation and explicit directory seal.'
         lifetime 'Each writer context owns and closes every descriptor it opens on EVERY exit, without deleting bytes or closing the borrowed stage/parent capability. Parent scope outlives children; no fd or lazy iterator escapes. Successful enclosing results wait for required source/writer scope closure. Unsealed normal exit, double seal and use after close are programmer misuse; exception/cancellation propagates unchanged after closure, with partial material left for semantic-owner cleanup.'
         refusals 'Consumed/closed stage, unexpected existing child, escape, unsafe mode, creation/seal mode mismatch, short-write/I/O/sync failure or rebinding aborts. No live runtime or authority file is a legal destination; scope exit never silently finishes a producer or consumer.'
       }
     }
     private_file_destination = type 'PrivateFileDestination' {
       #planned #internal
-      description 'One exclusive no-follow regular output file opened by PrivateTreeDestination. Its writer context, not hashing/metadata consumers or Git callers, owns the fd; filesystem owns write-all, exact chmod, fsync and binding checks.'
+      description 'Canonical filesystem-PRIVATE implementation of one exclusive no-follow regular output file. write_stream alone owns its creation, write-all, exact chmod, fsync, binding checks and descriptor closure; Sources and processing consumers never borrow this mutable lease.'
       metadata {
         intended_module 'src/agent_loadout/filesystem.py'
-        fields 'Borrowed destination parent capability; one validated raw leaf component; owned output fd and entry identity; expected ordinary mode; open/sealed/aborted/closed state.'
-        interface 'seal() -> None, legal only AFTER the producer owner validates complete production. The child_file creation mode is the bound checked ordinary final mode; filesystem seal checks exact output binding, fchmod to that mode, file fsync and post-sync binding, not Source protocol framing. No implicit seal, double seal or successful unsealed normal exit.'
-        lifetime 'write_stream borrows this destination synchronously. The enclosing child_file context closes its owned output fd on EVERY return/refusal/exception/cancellation exit without deleting bytes. A failed producer/read/update/seal skips consumer.finish; arbitrary exceptions are preserved. Returned processing results remain provisional until required producer/writer scopes close. No fd or escaping iterator reaches a consumer.'
-        effects 'Write only the newly created private file. Preserve reviewed ordinary mode, reject special mode bits; never hardlink retained lifetimes or normalize Directory payload permissions. Closure does not authorize deletion or complete a consumer.'
+        visibility 'No public export or Source re-export, parameter, result or independently enterable writer context. This model node records the ONE private implementation, not a second writer interface or compatibility route.'
+        fields 'Borrowed live destination parent; validated raw leaf component and bound ordinary final mode; owned output fd and entry identity; private explicit-seal fact. File ownership and failed-production control flow stay inside the single write_stream call; no caller-maintained file lifecycle or resumable failed writer.'
+        sealing 'Private seal() -> None is invoked explicitly by write_stream ONLY AFTER successful validated producer exhaustion. Recheck exact output binding, fchmod to the bound mode, fsync the file and recheck binding; filesystem does not interpret Source framing. No implicit seal on context exit, double seal or successful unsealed normal exit.'
+        lifetime 'The operation-local child_file scope closes ALL owned file-writer descriptors on EVERY return/refusal/exception/cancellation exit BEFORE write_stream returns. Relinquish each descriptor ownership marker BEFORE its fallible close, attempt every owned close once and never retry a possibly released Linux fd. Failed production cannot be resumed or treated as child completion; no fd or file-writer lease reaches a consumer or Source.'
+        effects 'Write only the newly created private file. Preserve reviewed ordinary mode, reject special mode bits; never hardlink retained lifetimes or normalise Directory payload permissions. Closure does not authorise deletion or complete a consumer.'
       }
     }
     copy_tree = operation 'copy_tree' {
@@ -64,20 +66,25 @@ model {
       metadata {
         intended_module 'src/agent_loadout/filesystem.py'
         signature '[Result](root_fd: int, relative_path: str, destination: PrivateTreeDestination, *, file_consumer_factory: Callable[[str, int, bool], FileConsumer[Result]], directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]]) -> Result'
-        ordering 'Borrow root_fd and destination; own the source-root duplicate and all operation-opened checked traversal/child-writer scopes. Pin/check each source entry and mode before factory invocation. Complete each destination write-all BEFORE processing those same original bytes. Require full EOF/producer validation and source stability, then seal the file destination, then file consumer.finish. For directories require every completed child, checked source stability and destination.seal(checked_source_mode) BEFORE directory consumer.finish; root mode comes from the checked source too. Required owned source/child-writer scope closure precedes result propagation.'
+        ordering 'Borrow root_fd and the root tree destination; own the source-root duplicate, checked source/traversal scopes and child-directory writer contexts. Pin/check each source entry and mode before factory invocation. For EVERY file call write_stream(parent_destination, raw, checked_mode, validated_native_chunks, file_consumer). That call owns child-file creation, complete writes before same-byte processing, validated exhaustion, explicit file seal, consumer.finish and file-writer closure; the walker never borrows or seals a file writer.'
+        native_producer 'PLANNED private checked-entry refactor: retain the ORIGINAL initial_state captured by _open_checked_entry and make its _check_unchanged(initial_state, os.fstat(readable_fd)) available as one scope-local validation callable to the SAME native walker. Build a plain private generator that yields from _read_chunks(readable_fd), invokes that callable after raw EOF, then returns. Successful exhaustion therefore includes stability validation, not merely native EOF. Reuse the SAME callable on normal checked-scope exit; no later replacement baseline, second walker, second payload pass, public reader type or caller validated flag. Current _read_chunks only reaches EOF and current _open_checked_entry validates later at context exit; passing the raw iterator unchanged does NOT meet this planned contract.'
+        source_completion 'The checked read scope stays owned by the native walker while write_stream borrows its private generator synchronously. A failed read/stability check raises instead of successful exhaustion; write_stream requests no further chunk and skips seal/finish. Its returned Result already follows output-file closure but remains LOCAL and provisional until the checked source scope and entry pin validate/close successfully; only THEN may parent.add receive it. Failure unwinds without resuming/draining the generator or accepting its result.'
+        directories 'After every completed child and checked directory-source stability, explicitly call destination.seal(checked_source_mode), THEN directory consumer.finish; the root mode also comes from the checked source. Use the canonical captured-baseline check before directory seal as well as at normal checked-scope exit. Required source/child-directory scope closure precedes add or propagation. Root destination closure remains with its enclosing owner, never an automatic seal.'
         effects 'Writes only a caller-owned private stage, preserves complete bytes/names/modes and empty directories, never edits Sources or authoritative files. All descendant safety is checked even when processing ignores results. The borrowed root destination is sealed but its enclosing context and stage remain caller-owned; that owner closes the writer scope and independently rereads the complete destination before semantic success.'
-        failures 'UnsafeTreeError, ChangedTreeError, UnsupportedRuntimeError and OSError propagate to Sources, Updates or Generations for attribution; never raise a LoadoutError value. Programmer/consumer exceptions and cancellation propagate unchanged. Unwind every operation-owned source/child-writer scope without relying on finish, deleting bytes or closing a borrowed destination/stage/retained lease.'
+        failures 'UnsafeTreeError, ChangedTreeError, UnsupportedRuntimeError and OSError propagate to Sources, Updates or Generations for attribution; never raise a LoadoutError value. Programmer/consumer exceptions and cancellation propagate unchanged. write_stream first unwinds its file writer; the native walker unwinds every operation-owned source/child-directory scope without relying on finish, deleting bytes or closing a borrowed root destination/stage/retained lease.'
       }
     }
     write_stream = operation 'write_stream' {
       #planned #internal
-      description 'The common destination file route used by the native walker and streamed Git blobs. A Git object tree is not a native descriptor tree: Sources walks exact objects, but filesystem still owns all destination mechanics.'
+      description 'The ONE owning destination-file operation for the native walker and streamed Git blobs. Borrow a live parent tree destination and producer/consumer synchronously; filesystem alone creates, seals and closes the private file writer. A Git object tree remains a Source-owned raw-object walk, not another native walker.'
       metadata {
         intended_module 'src/agent_loadout/filesystem.py'
-        signature '[Result](destination: PrivateFileDestination, chunks: Iterable[bytes], consumer: FileConsumer[Result]) -> Result'
-        lifetime 'Borrow the destination and synchronously exhaust the source-owned Iterable[bytes] within its live native-read or Git object/session scope; no iterator escapes and no LoadoutError is a payload chunk. Write every chunk completely, including short-write/EINTR handling, THEN deliver original bytes to consumer.update. Successful producer exhaustion requires full checked native EOF/stability or Git length/trailer/recomputed object identity. Only THEN call destination.seal(), THEN consumer.finish. Producer/read/update/seal failure skips finish.'
-        completion 'The enclosing child_file context owns output-fd closure on EVERY exit; the caller retains a provisional result until required producer/writer scopes close. Never close a borrowed enclosing stage or session. A digest of input chunks and successful seal alone are NOT destination verification; semantic owner must independently reread the complete destination tree after checked scope closure.'
-        failures 'Unsafe destination/mode, producer truncation/object failure, read/write/update/finish/sync failure aborts private production without deleting bytes. Propagate declared filesystem exceptions or the precise Source-private stream-failure carrier unchanged to their semantic owner; never broadly catch arbitrary consumer exceptions or raise the LoadoutError value itself. Preserve original exception/cancellation across closure; never report a partial tree as captured material.'
+        signature '[Result](destination: PrivateTreeDestination, raw: bytes, mode: int, chunks: Iterable[bytes], consumer: FileConsumer[Result]) -> Result'
+        creation 'Require a live creating parent under its pinned private stage; validate the nonempty raw leaf component excluding NUL, slash, dot and dotdot and the ordinary final mode at THIS seam before creation or producer reads. Through filesystem-private child_file exclusively create one absent no-follow regular child and bind its final mode/identity. Never accept an arbitrary path, replace an entry or expose the owned PrivateFileDestination.'
+        ordering 'Within the operation-owned file scope, synchronously exhaust chunks inside its live producer-owning scope. Write EACH chunk completely, including short-write/EINTR handling, BEFORE consumer.update receives those original bytes. Successful exhaustion MUST include full native EOF AND canonical source-stability validation, or Git exact length/trailer/recomputed OID validation; no LoadoutError is a payload chunk. Only AFTER that exhaustion explicitly seal the file, THEN call consumer.finish, retain its Result locally, close ALL owned file-writer descriptors, and only THEN return Result. No context-exit auto-seal or finish.'
+        lifetime 'The operation owns exclusive child creation, file-writer lifetime and failed-production unwinding; it borrows and never closes the parent tree destination, enclosing stage, producer-owning read/session scope or consumer. Every exit closes ALL descriptors opened for this file writer without deleting bytes. Relinquish ownership before each fallible close and never retry a possibly released descriptor. A required output-close failure prevents a successful return even when seal and consumer.finish succeeded; the parent must not accept an incompletely closed child.'
+        completion 'Return establishes file-writer closure, NOT closure of borrowed producer/read scopes, complete-tree destination verification or terminal Source-session success. The producer owner retains Result provisionally until its required read/traversal scopes validate and close, before add or enclosing success. The semantic owner independently rereads the complete destination tree after required checked/writer scope closure. Existing Application Source completion gates remain outside this seam and unchanged.'
+        failures 'Creation/read/write/update/producer-validation/seal failure skips consumer.finish; after any failed production step request NO further chunk and never drain/resume the producer to invent successful exhaustion. Finish/close failure also prevents accepted file completion. Unwind all owned file descriptors without deleting bytes, closing borrowed capabilities or inventing a partial result. Propagate declared filesystem exceptions or the precise Source-private stream-failure carrier unchanged to their semantic owner; error values are never raised or yielded. Preserve the ORIGINAL arbitrary consumer/programmer exception or cancellation across secondary closure; no broad exception-to-Source-refusal conversion or new result wrapper.'
       }
     }
     scan_directory = operation 'scan_directory' {
@@ -100,7 +107,7 @@ model {
       metadata {
         intended_module 'src/agent_loadout/sources.py'
         alias 'CaptureSpec = DirectoryCaptureSpec | GitCaptureSpec'
-        ownership 'Application resolves checked configuration and authored explicit paths. Preparation persists this context ONLY as proposed_inventory.scope; selected inspection and selected materialization never fabricate a CaptureSpec.'
+        ownership 'Application forms real Prepare scopes from checked configuration and authored explicit paths; Hashes forms real bounded queries including configured selected paths. Preparation persists capture context ONLY as proposed_inventory.scope. Neither selected inspection nor materialisation constructs a CaptureSpec.'
       }
     }
     directory_capture_spec = type 'DirectoryCaptureSpec' {
@@ -108,16 +115,16 @@ model {
       description 'Application-resolved Directory capture specification, never a CLI-authored request, second configuration document or expected-content acceptance policy.'
       metadata {
         intended_module 'src/agent_loadout/sources.py'
-        fields 'provider: str; root: normalized absolute str resolved by Application from current validated machine bindings; explicit_paths: tuple[normalized portable relative POSIX str, ...] checked from authored paths. Automatic discovery begins at this exact root; explicit paths are inspected in addition, including nested selections. Raw requests supply neither root nor filesystem evidence.'
+        fields 'provider: str; root: normalised absolute str resolved by Application from current validated machine bindings; explicit_paths: tuple[normalised portable relative POSIX str, ...]. Automatic discovery begins at this root; explicit paths, including nested selections, are inspected in addition. Prepare takes authored checked paths; Hashes includes configured selected paths. Raw requests supply neither root nor filesystem evidence.'
         identity 'Actual DirectoryProvenance records resolved root and exact relative selection path. No Git revision, minimum soak, ownership flag, fallback root or fabricated expected hash.'
       }
     }
     git_capture_spec = type 'GitCaptureSpec' {
       #planned #immutable
-      description 'Application-resolved capture specification for one exact proposed Git commit and explicitly bounded discovery. Existing Library entries may have different old commits; this request never invents one Provider-wide before revision.'
+      description 'Application-resolved inventory scope for one exact Git commit and explicitly bounded discovery. Prepare uses its authored OID; Hashes queries each real selected OID as needed. Mixed old Library OIDs never collapse into a Provider-wide revision.'
       metadata {
         intended_module 'src/agent_loadout/sources.py'
-        fields 'provider: str; repository: normalized configured HTTPS origin resolved by Application; revision: lowercase full 40-hex commit OID checked from the authored request; skill_roots: nonempty ordered tuple of unique nonoverlapping portable relative roots from validated policy; explicit_paths: tuple[str, ...] checked within those roots. Dot is valid only as the sole root. Raw requests supply no origin, configured bounds or session.'
+        fields 'provider: str; repository: normalised configured HTTPS origin; revision: lowercase full 40-hex commit OID from the authored Prepare request or exact Hashes query; skill_roots: nonempty ordered tuple of unique nonoverlapping portable relative roots from validated policy; explicit_paths: tuple[str, ...] checked within those roots. Dot is valid only as the sole root. Raw requests supply no origin, configured bounds or session.'
         refusals 'No branches, tags, abbreviated IDs, implicit peeling, moving refs, SHA256 object-format repository, outside-root selection, credentials in URL, redirect-origin substitution or Source-controlled command. Cache location is never provenance.'
       }
     }
@@ -127,7 +134,7 @@ model {
       metadata {
         intended_module 'src/agent_loadout/sources.py'
         fields 'repository: checked normalized HTTPS origin; revision: checked lowercase full 40-hex SHA1 commit OID. No Provider, skill_roots, explicit paths, material, observation time or session.'
-        derivation 'Project the REAL GitCaptureSpec or selected Git provenance to this request. GitDefinition.revision is derived from its retained real scope, never a second persisted value. Request construction grants no origin-supply proof.'
+        derivation 'GitDefinition.revision derives from the real retained capture scope; ResolvedSkillSelection.git_revision derives from the expected GitProvenance. Neither stores another request or grants origin-supply proof.'
       }
     }
     source_definition = type 'SourceDefinition' {
@@ -154,7 +161,7 @@ model {
       metadata {
         intended_module 'src/agent_loadout/sources.py'
         fields 'Exact real scope: GitCaptureSpec; readonly revision: GitRevisionSpec DERIVED from scope.repository and scope.revision, not separately persisted acquisition state.'
-        interface 'bind(session: GitObjectSession) -> BoundInventorySource | LoadoutError. Require LIVE session, exact normalized repository/full OID, pinned object-stage binding and valid AcquiredCommit including already-CLOSED successful exact-origin fetch proof. Binding does not fetch, walk content, query live completion or invent first-observation age.'
+        interface 'bind(session: GitObjectSession) -> BoundInventorySource | LoadoutError. Use the same private LIVE origin/OID/pinned-stage/AcquiredCommit proof check as selected readers and material binders. Binding does not fetch, walk content, query live completion or invent first-observation age.'
         scope 'The bound reader retains this complete real Provider/bounds/explicit-path scope. Different definitions and Provider queries may borrow the SAME operation-local session when origin/OID match; matching bytes, another origin or another OID do not suffice.'
       }
     }
@@ -250,7 +257,7 @@ model {
       metadata {
         intended_module 'src/agent_loadout/sources.py'
         signature '(provenance: DirectoryProvenance) -> DirectoryMaterial | LoadoutError; (provenance: GitProvenance, session: GitObjectSession) -> GitMaterial | LoadoutError.'
-        checks 'Validate the real selected provenance/path. Directory retains that provenance without opening handles. Git requires LIVE matching normalized origin/full OID, pinned object-stage binding and AcquiredCommit including already-CLOSED successful exact-origin fetch proof, then retains ONLY session and checked selected path. No invented skill_roots/CaptureSpec, inventory discovery, payload read, acquisition, completion query or authority/age decision.'
+        checks 'Bind the real selected provenance/path. Application correlates expected provenance from the checked selection to the exact saved target subject before binding. Directory retains that provenance without opening handles. Git uses the same Source-private LIVE origin/OID/pinned-stage/AcquiredCommit proof check as the selected reader and GitDefinition.bind, then retains ONLY the borrowed session and checked path. No inventory, payload read, acquisition, completion query or authority/age decision.'
       }
     }
     materialized_skill = type 'MaterializedSkill' {
@@ -277,14 +284,25 @@ model {
       metadata {
         intended_module 'src/agent_loadout/sources.py'
         fields 'Exact normalized origin/full commit; pinned caller-owned private bare-object stage context and AcquiredCommit; SAME explicitly supplied invocation: InvocationEnvironment and runner: ProcessRunner; owned runner-scope registrations and borrowed ScopedProcess leases; live/closed session and terminal Source failure. Disposable concurrent acquisitions use distinct non-authoritative stages. No intrinsic inventory source or CaptureSpec: selected-only sessions have no inventory scope. No Source-owned Popen, child, pipe, fd or wait/reap handle.'
-        interface 'Source-private object reads by validated raw OID through borrowed ScopedProcess.read_stdout/write_stdin/close_stdin. Walk raw NUL tree entries by exact byte components, never revision:path expressions, pathspecs or display-quoted names; stream blobs into filesystem.write_stream. completion() -> None | LoadoutError is legal ONLY AFTER the outer acquire_git context has closed; it reports Source-session finalization, never executes another tool. After close no object I/O, bound Git reader, handle or iterator remains usable.'
+        interface 'Source-private object reads by validated raw OID through borrowed ScopedProcess.read_stdout/write_stdin/close_stdin. Walk raw NUL tree entries by exact byte components, never revision:path expressions, pathspecs or display-quoted names; stream each blob with filesystem.write_stream(parent_destination, raw, mapped_mode, validated_blob_chunks, consumer). completion() -> None | LoadoutError is legal ONLY AFTER the outer acquire_git context has closed; it reports Source-session finalisation, never executes another tool. After close no object I/O, bound Git reader, handle or iterator remains usable.'
         batch_protocol 'One cat-file --batch request outstanding: submit exactly the validated lowercase full 40-hex OID plus LF using write-all stdin; parse a bounded header and require requested OID, expected type and valid nonnegative advertised byte length. Read EXACTLY that body length in bounded chunks, recompute Git identity over type + space + decimal length + NUL + body, and consume the exact LF trailer BEFORE the next request. Object boundaries are not process stdout EOF; read_stdout(n>0) returns empty bytes only at actual pipe EOF and transport failure never becomes a truncated successful object.'
-        stream_validation 'The private blob producer yields ONLY bytes and reaches successful exhaustion ONLY AFTER exact length, trailer and recomputed OID validation. A returned I/O LoadoutError crosses Iterable[bytes]/write_stream only in a precise Source-private stream-failure exception caught at the Source semantic owner. Preserve arbitrary consumer/programmer exceptions unchanged; never yield error chunks or catch all exceptions as Source refusal.'
+        stream_validation 'The private blob producer yields ONLY bytes and reaches successful exhaustion ONLY AFTER exact length, trailer and recomputed OID validation. An invalid/truncated/interrupted object permits neither another chunk nor the next batch request; never turn a stream refusal into ordinary exhaustion. A returned I/O LoadoutError crosses Iterable[bytes]/write_stream only in a precise Source-private stream-failure exception caught at the Source semantic owner. Preserve arbitrary consumer/programmer exceptions unchanged; never yield error chunks or catch all exceptions as Source refusal.'
+        file_production 'Borrow only the parent PrivateTreeDestination across the filesystem seam: no Source child_file context, file-writer lease, file seal or file close. write_stream returns ONLY after its internal writer closes; Source still owns and closes the blob-producer scope before parent.add/enclosing read success. Keep child_directory contexts for descendants and explicit seal(logical0755) for every directory including root after complete validated children and sealed-and-closed child writers. File success alone proves neither the complete destination nor terminal acquisition success.'
         process_ownership 'The supplied runner alone spawns and owns children/transport helpers, ALL pipes, concurrent full stderr draining, bounded diagnostic prefix with explicit stderr_truncated, wait/reap/cancel and closure. Session owns only acquisition registrations and object protocol buffers. Each child uses the same ProcessRunner returning ContextManager[ScopedProcess | LoadoutError]; no ToolResult, run/capture/communicate substitute or whole-stdout buffering. Diagnostic bounds never truncate stdout or Review material.'
         modes 'Directories map to logical 0755; Git 100644/100755 files map to 0644/0755. Validate framing, complete identity, raw component grammar, duplicate names and path resolution in EVERY traversed ancestor object. Refuse symlink120000, gitlink160000, unsupported payload modes/types and parent/file conflicts within the actual selected payload or declared inventory coverage, not valid unselected sibling entries merely parsed to locate a selection. Selecting root dot includes the entire tree. Decode names UTF8/surrogateescape for canonical tree2 ordering.'
-        lifetime 'Preparation deliberately keeps ONE acquisition live across unlocked acquisition, guarded durable first observation, unlocked build and guarded durable installation; scoped readers borrow the SAME session. Apply instead has ONE Application-owned acquisition set across Source-first unlocked Desired/Initialize staging AND final guarded selected replay; independently verified whole-generation reuse in a permitted non-Initialize branch still requires that replay. No preparation-byte staging branch exists. Application closes/checks under that SAME final live identity guard BEFORE pure reconstruction/RevalidatedPlan/attempt; late failure is PRE-ATTEMPT refusal and permits cleanup only of caller-owned unclaimed stage. Operation-local reuse keys ONLY exact normalized origin/OID, not Provider/bounds/path; mixed OIDs stay distinct. No globals, per-Skill fetch, second replay acquisition or fetch/retry under guard. Outer exit uses runner-owned normal drain/reap/close or exceptional abort/reap without replacing consumer exceptions.'
-        object_stage_lifetime 'Application alone owns disposal of the supplied unique object stage. Session/readers borrow its checked lease; Source closes every producer, traversal/destination handle and runner scope on every exit but never deletes that stage. Only AFTER acquisition/process scopes exit may Application explicitly cleanup_owned_stage for positively disposable object bytes, BEFORE closing their required checked parent/root lease. Lease close is descriptor-only, including cleanup refusal, exception and cancellation; object stages acquire no journal protection or saved-material authority.'
-        terminal_evidence 'After outer acquisition exit, inspect every registered process completion: require ProcessExit.exit_code==0 and no earlier transport/finalization refusal before session.completion() returns None. Driver finalization errors remain returned terminal evidence, never raised LoadoutError values or masked by exit0. No completion query while live or public success inside acquisition. Apply completion precedes any attempt/journal/stage transfer; Preparation completion instead follows classified durable/uncertain install. Application preserves exact Created/uncertain identity/effects, records process completion ONLY in session_failure and explicit disposal refusals separately in cleanup_failures, and never cleans consumed/possibly moved material.'
+        lifetime 'Application acquires once per exact normalised origin/full OID, not Provider, and owns closure. For selected work it resolves every required key before acquisition, then checks fresh relevant per-key selection and matching sessions before offline replay. Apply keeps the same sessions across unlocked staging or permitted whole-generation reuse and final guarded replay. Preparation keeps the acquisition live through guarded observation, build and classified install. No network under guard. Outer exit uses runner-owned drain/reap/close or exceptional abort/reap without replacing consumer exceptions.'
+        object_stage_lifetime 'Application alone owns disposal of the supplied unique object stage. Session/readers borrow its checked lease; Source unwinds every owned producer, traversal/child-directory context and registered runner scope on every exit, while write_stream owns file-writer closure. Source never deletes that stage. Only AFTER acquisition/process scopes exit may Application explicitly cleanup_owned_stage for positively disposable object bytes, BEFORE closing their required checked parent/root lease. Lease close is descriptor-only, including cleanup refusal, exception and cancellation; object stages acquire no journal protection or saved-material authority.'
+        terminal_evidence '
+          After outer acquisition exit require every registered ProcessExit.exit_code == 0 and
+          no transport/finalisation refusal before completion() returns None. Never query while
+          live or mask terminal failure with exit0. Sources retains the SAME immutable LoadoutError
+          object for the SAME completion event, including an event already returned as primary.
+          Apply completion precedes attempt/journal/stage transfer. Preparation completion follows
+          classified install or refusal, even after helper failure. Application.prepare and
+          PreparationReport own subsequent public projection; late Source failure erases neither
+          known install/uncertainty nor durable observation facts. Never clean consumed/possibly
+          moved material or replace an original exception/cancellation.
+        '
         security 'Every Git child, including later object reads, uses the SAME bound ProcessRunner and InvocationEnvironment.execution_environment with finite safe Git overrides; never recapture environment/cwd, recompute PATH, consult globals or silently choose another runner. Finite internal argv with no shell/checkout/scripts. Clear inherited Git overrides/config/includes, URL rewrites, helpers/askpass/hooks, replacements, alternates, promisor/lazy/external objects, filters/textconv/external diff/pager and submodule recursion. Noninteractive exact HTTPS only, TLS verification, no credential URL or automatic origin-changing redirects.'
       }
     }
@@ -305,7 +323,7 @@ model {
         intended_module 'src/agent_loadout/sources.py'
         signature '(revision: GitRevisionSpec, invocation: InvocationEnvironment, runner: ProcessRunner, object_stage: OwnedStage) -> ContextManager[GitObjectSession | LoadoutError]'
         object_storage 'Borrow only a separate OwnedStage.create_disposable allocation in the checked cache hierarchy, outside every reclaimable stage ancestor; never a bound preparation/generation outer or its candidate. Its objects-v1 namespace is not eligible for generic orphan reclamation. A Git/transport helper may outlive its controller, so available directory flock alone cannot prove its writers dead; no new helper-FD inheritance contract or fake StateRootBinding for unbound commands.'
-        effects 'Context creation performs NO spawn. On entry, use the explicitly supplied runner and SAME captured invocation for finite noninteractive HTTPS acquisition and disposable private bare-object/cache work; bind both into the usable session or yield an attributed refusal after owned runner scopes are finalized. No Source worktree read/write, checkout, authority mutation or runtime effect; no hidden dependency construction or PATH recapture.'
+        effects 'Application supplies a revision-only request already derived from bare checked selection or a real GitDefinition. Context creation performs NO spawn. On unlocked entry use the explicitly supplied runner and SAME invocation for exact HTTPS acquisition in the disposable private bare-object stage; expose a usable session or an attributed refusal after required owning cleanup. No Source worktree I/O, checkout, authority mutation, runtime effect, hidden dependencies or PATH recapture.'
         origin_proof 'Enter the exact-origin fetch runner scope, incrementally consume/discard its stdout, EXIT it and require successful terminal ProcessExit BEFORE exposing any AcquiredCommit/origin-supply proof. Then require SHA1 object format, requested commit type, complete bytes and recomputed commit/tree identity. Starting fetch, local possession or a plausible header never proves supply. Later batch object reads use the SAME scoped executor and may remain live through observation/build/install.'
         completion 'Caller retains a pending result, leaves this acquisition context, then checks session.completion() -> None | LoadoutError before public success; never query while live or return success from inside with. Runner entry may yield LoadoutError without a usable lease, including execution-may-have-started failure; attribute honestly rather than infer NotInvoked. Consumer exceptions propagate unchanged after runner-owned abort/reap/closure.'
         object_stage 'Borrow the caller-owned checked object-stage lease without disposal ownership. After all acquisition/runner scopes and operation-owned producers/handles close, Application explicitly disposes only positively unused object-stage material before the required base lease closes; close/context exit/finalizer itself never deletes. Preserve the original arbitrary exception/cancellation if secondary cleanup refuses.'
@@ -321,22 +339,30 @@ model {
         adapters 'Private Directory and Git readers structurally conform to these exact methods without nominal inheritance or a registry. DirectoryDefinition exposes its immediately usable reader; GitDefinition.bind checks matching LIVE origin/OID/acquired proof before creating a reader retaining the REAL capture scope. Raw Git object reads and their validation remain Source-private; Updates consumes only this Protocol.'
         inspection 'Read-only proposed-content discovery and measurement, with no selected-policy expected hashes, invented desired entries or retained payload. Checked Source reads only: no material, Review, observation, config, Plan or runtime write. Inventory identity is measured, never a fake expected all-zero hash.'
         coverage 'Complete declared scope PLUS explicit paths, including explicit nested selections. Automatic discovery stops below immediate regular root SKILL.md, but every included payload descendant is inspected completely. Same-path deduplication retains all roles; equal names remain alternatives, never implicit winners/imports. Report exclusions and unsafe/unselectable diagnostics honestly; refuse incomplete required coverage.'
-        capture 'Outside guard open each generated absent slot through filesystem.open_tree_destination(stage, slot). Native discovery uses checked filesystem.scan_directory then the ONE native copy_tree walker; Git uses Source-owned raw object discovery/walk and the SAME child writers/write_stream, sealing every complete checked Git directory with logical0755. Close capture-owned writer scopes, then independently reread every destination entry/byte/length/mode/root name and require the complete measured provenance/name/tree/manifests. No authority/config/Plan/publication mutation.'
+        capture 'Outside guard open each generated absent slot through filesystem.open_tree_destination(stage, slot). Native discovery uses checked filesystem.scan_directory then the ONE copy_tree walker with its validated native producer and owning write_stream. Git uses Source-owned raw object discovery/walk and filesystem.write_stream(parent_destination, raw, mapped_mode, validated_blob_chunks, consumer) for every blob, never a Source-borrowed file writer. Keep child_directory contexts and explicit seal(logical0755) for every complete checked Git directory/root. After required producer/read and capture-owned directory/root writer scopes close, independently reread every destination entry/byte/length/mode/root name and require the complete measured provenance/name/tree/manifests. No authority/config/Plan/publication mutation.'
         safety 'Strict full-stream UTF8 applies only to immediate regular root SKILL.md; nested markdown and other files remain binary. Parse frontmatter and validate the canonical clean name only after complete acquisition/root checks. Any unsafe included payload, malformed/truncated object, root rebinding/mutation or destination mismatch refuses; no partial inventory or captured tree escapes.'
         revalidation 'Require reader.scope == expected.scope == current, including Provider, root OR exact normalized origin/OID/ordered bounds, and explicit paths. Directory FULLY remeasures discovery coverage, roots, complete entry sets/content/modes/root names/tree identities/manifests/alternatives/diagnostics and rechecks configured root binding; inode/stat equality alone is never drift proof. Git checks matching acquired origin/OID/proof and complete pinned objects/inventory/manifests OFFLINE through the SAME borrowed LIVE session. Neither variant fetches, writes authority, copies material or queries live completion.'
         dependencies 'Directory operations open fresh native handles, verify stability/root rebinding and close all owned traversal handles on EVERY exit; no process or dummy finalization. Git readers borrow the exact session-bound invocation/runner and expire when that session closes. Reader calls never acquire a replacement session, close the borrowed session, consult globals or recapture environment/PATH.'
-        completion 'Source producers are synchronously exhausted inside their live checked scope; Git successful exhaustion follows exact body length, trailer and recomputed identity, not process EOF. Producer validation precedes destination seal, which precedes consumer.finish; every owned source/writer scope closes before completed reader results escape. Results contain no escaping native/process lease or iterator and do not establish terminal Git success. Outer owner closes acquisition and checks session.completion AFTER build/guarded install or complete inventory operation, before public success; never while live.'
-        failures 'Translate only precise native/Source stream refusals at this semantic owner; arbitrary consumer/programmer exceptions propagate unchanged and finish is skipped after read/update failure. Caller owns unique private-stage lifetime/cleanup; capture closes traversal/destination handles on every path, never consumes installed/uncertainty-preserved bytes or claims mutable Source is frozen.'
+        completion 'Native successful producer exhaustion includes EOF and the canonical captured-baseline stability check; Git requires exact body length, trailer and recomputed identity, not process EOF. For files write_stream validates exhaustion, explicitly seals, finishes and closes ALL its file-writer descriptors before returning Result. The reader retains that Result provisionally until its producer/read and child-directory scopes close, then adds it; all required operation scopes close before completed reader results escape. No native/process lease or iterator escapes, nor does file success prove terminal Git success. The acquisition owner closes/checks AFTER a complete inventory operation or, for Preparation, AFTER classified guarded installation, before public success; never query live completion. Existing final guarded Source-completion gates before planning/reconstruction/attempt are unchanged.'
+        failures 'Translate only precise native/Source stream refusals at this semantic owner; arbitrary consumer/programmer exceptions and cancellation propagate unchanged. Read/update/producer-validation/seal failure skips finish, and output-close failure cannot supply an accepted result. Caller owns unique private-stage lifetime/cleanup; capture unwinds its producer/traversal/directory scopes while write_stream closes its file writers on every path. Never consume installed/uncertainty-preserved bytes or claim mutable Source is frozen.'
+        error_construction '
+          Target-only semantic attribution uses at for genuine PlainCode without available
+          detail, refuse for actual IoFailure/NativeProcessFailure evidence, and preserves supplied
+          original errors. Source comparison has no saved Plan ID: never fabricate InputDrift,
+          Replan, native repair context or independent code/details/recovery coordinates.
+          Precise stream carriers retain the SAME error occurrence through terminal completion.
+        '
       }
     }
     materialize_skill = operation 'materialize_skill' {
       #planned
-      description 'Canonical BORROWING facade copies one real selected SkillSubject into a private destination. Generation staging is its only caller; acquisition and terminal session completion remain external Application responsibilities.'
+      description 'Canonical BORROWING facade copies one exact target SkillSubject with correlated SourceMaterial into a private destination. Generation staging is its only caller; Application owns selection, acquisition and terminal session completion outside staging.'
       metadata {
         intended_module 'src/agent_loadout/sources.py'
         signature '(subject: SkillSubject, destination: PrivateTreeDestination, source: SourceMaterial) -> MaterializedSkill | LoadoutError'
         effects 'Source owns exhaustive DirectoryMaterial/GitMaterial narrowing and exact provenance/subject comparison. Outside guard copy ONLY the complete safe selected payload through fresh checked native handles OR borrowed matching LIVE pinned Git objects; independently reread every destination entry/byte/length/mode/root name and require full measured subject equality. Verify all traversed ancestor Git object framing/identity while applying payload safety only to selected descendants. Never acquire/fetch/close/query live completion, invent CaptureSpec/skill_roots, discover inventory, choose age, grant trust or fall back to another origin/material.'
-        lifetime 'Synchronous borrowing only. Close every operation-owned native/traversal/child-writer scope on every exit, never the borrowed root destination, enclosing stage or external Git session. Generation staging owns and closes the enclosing open_tree_destination context before stage success. No iterator/Source lease/deferred error escapes into GenerationStage. Copied bytes are real but outer terminal acquisition success remains pending. Application retains ONE session set across staging plus final guarded selected replay, closes/checks under SAME guard BEFORE pure reconstruction/RevalidatedPlan/attempt; no owning overload or invocation/runner parameters.'
+        copying 'Directory uses the SAME filesystem.copy_tree and its private validated native producer. Git borrows the SAME matching session for selected object traversal and passes every blob to filesystem.write_stream(parent_destination, raw, mapped_mode, validated_blob_chunks, consumer). Only filesystem owns file creation/seal/close; Source retains no PrivateFileDestination or file context. Directory/root sealing remains explicit with checked native modes or Git logical0755.'
+        lifetime 'Synchronous borrowing only. Close every operation-owned native/producer/traversal/child-directory scope on every exit after write_stream has closed its file writer, never the borrowed root destination, enclosing stage or external Git session. Generation staging owns and closes the enclosing open_tree_destination context before stage success. No iterator/Source lease/deferred error escapes into GenerationStage. Copied bytes are real but outer terminal acquisition success remains pending. Application retains ONE session set across staging plus final guarded selected replay, closes/checks under SAME guard BEFORE pure reconstruction/RevalidatedPlan/attempt; no owning overload or invocation/runner parameters.'
         failures 'Wrong source kind/provenance, expired/mismatched session/proof, unsafe/mutating/rebound payload, name/hash/manifest mismatch, precise object-stream refusal or destination failure refuses with exact Source attribution. Preserve arbitrary consumer exceptions unchanged and cleanup only proven-unclaimed caller-owned private bytes. Existing approval cannot accept mismatching bytes; external late completion failure is pre-attempt refusal, never an invented Created/installed effect.'
       }
     }
@@ -367,9 +393,31 @@ model {
       description 'Runtime-only INTERNAL resolved Directory/Git preparation input constructed by Application from an authored PrepareRequest and checked current policy. It is not persisted Review evidence, CLI syntax, approval, a mutable before-state claim or a Provider-wide old revision.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        variants 'DirectoryPreparation(source: DirectoryCaptureSpec, choices: PreparationChoices); GitPreparation(source: GitCaptureSpec, choices: PreparationChoices). Application resolves configured root/origin/ordered bounds and validates authored explicit paths under the initial guard. Choices remain authored references until build_preparation resolves them against its actual captured inventory; no preliminary duplicate inventory or second choices engine.'
+        variants '
+          DirectoryPreparation(source: DirectoryCaptureSpec, choices: PreparationChoices);
+          GitPreparation(source: GitCaptureSpec, choices: PreparationChoices,
+          minimum_soak: timedelta). Application resolves configured root/origin/ordered bounds
+          and validates authored explicit paths under the initial guard. Choices remain authored
+          references until build_preparation resolves them against its actual captured inventory;
+          no preliminary duplicate inventory or second choices engine.
+        '
+        policy_snapshot '
+          Application copies minimum_soak from the SAME initially checked configured GitPolicy:
+          a nonnegative exactly representable whole-seconds timedelta, never a CLI override.
+          This initial checked policy snapshot supplies historical evidence, not a new stored
+          configuration or policy capability. Later observation/install guards freshly revalidate
+          the relevant CaptureSpec and baseline, not this wait. A wait-only policy change neither
+          refreshes the retained value nor refuses capture/install; relevant Source drift still
+          refuses. DirectoryPreparation has no wait field.
+        '
         exclusions 'CLI supplies only Application PrepareRequest(provider, DirectoryRequest | GitRevisionRequest(full_oid), explicit_paths, existing PreparationChoices references), never this checked type, a CaptureSpec, session or baseline. No expected proposed tree hash, arbitrary command, trust selector, ownership field, inferred fallback root or automatic rename/import. Application supplies independently verified published/clean-empty baseline material.'
-        lifetime 'Build input only, never serialized whole into PreparationBody. After actual capture, proposed_inventory.scope alone retains the resolved CaptureSpec and body.choices alone retains the canonical resolved decisions; the authored request references are not another sealed copy.'
+        lifetime '
+          Build input only, never serialised whole into PreparationBody. After actual capture,
+          proposed_inventory.scope alone retains the resolved CaptureSpec, body.choices alone
+          retains the canonical resolved decisions, and GitObservation alone retains the prepared
+          minimum soak. No second request/policy snapshot is sealed. The wait is not CaptureSpec,
+          RevisionObservation or acquisition identity.
+        '
       }
     }
     preparation_baseline = type 'PreparationBaseline' {
@@ -381,7 +429,7 @@ model {
         scope 'Affected names include EVERY selected entry from the prepared Provider, including archived/unexposed, plus explicit cross-Provider replacements/renames/collisions. Retain full old manifests/bodies for that set; unrelated Library entries stay context, never falsely reported as removals.'
         provenance 'Each old subject keeps its own actual root/origin/revision/path, including mixed old Git OIDs. Read old bodies from verified retained generation; unavailable old origin/root is not a blocker and never triggers fabricated whole-old-repository inventory.'
         absence 'Proving/revalidating CleanEmptyBefore requires no desired/machine/config/Source read or target integration observation. Its empty installed scope does not assert configured roots absent or native arrays empty. The separate authored preparation request still resolves its relevant Source policy/capture scope; that is proposed-input work, not installed baseline evidence.'
-        before_material 'Application supplies RetainedMaterial | None to build_preparation: None IFF affected_names is empty, including PublishedBefore with no affected names. Otherwise one LIVE borrowed lease matches this exact generation ID, complete affected-name set, descriptor binding and original subjects. Application opens/owns that lease, lends it only for synchronous before-copy/build, and closes it on EVERY build exit before guarded installation. The baseline already binds generation ID and names; no separate persisted per-tree locator or route map is needed.'
+        before_material 'Application supplies RetainedMaterial | None to build_preparation: None IFF affected_names is empty, including PublishedBefore with no affected names. Initial catalogue work returns only immutable baseline/VerifiedGeneration and exact names; after successful helper finalisation Application opens the matching lease UNLOCKED through the existing checked opener. It borrows that lease only for synchronous before-copy/build and closes it on EVERY build exit before guarded installation. Failed initial finalisation opens no lease. The baseline already binds generation ID/names; no new transfer protocol, persisted locator or route map.'
       }
     }
     preparation_choices = type 'PreparationChoices' {
@@ -409,10 +457,40 @@ model {
       description 'Canonical immutable Review evidence binding exact scoped before and proposed subjects, complete material and explicit choices. Durable preparation is not an approval or a Source snapshot.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        fields 'format_version: 1; tree_hash_version: 2; baseline: PreparationBaseline; complete affected before inventory/manifests; proposed_inventory: SourceInventory; choices: canonical checked PreparationChoices; diffs: tuple[PreparationDiff, ...]; exact material index; evidence: DirectoryNoGitObservation | GitObservation(exact DURABLE RevisionObservation selected from record_first_observation result, prepared current wait). All choice references resolve uniquely within this body.'
+        fields '
+          format_version: 1; tree_hash_version: 2; baseline: PreparationBaseline; complete affected
+          before inventory/manifests; proposed_inventory: SourceInventory; choices: canonical
+          checked PreparationChoices; diffs: tuple[PreparationDiff, ...]; exact material index;
+          evidence: DirectoryNoGitObservation | GitObservation(observation: exact DURABLE
+          RevisionObservation selected from record_first_observation result,
+          prepared_minimum_soak: timedelta). All choice references resolve uniquely within this body.
+        '
         capture_context 'proposed_inventory.scope alone owns the persisted resolved CaptureSpec, including Provider/root or origin/full revision/ordered bounds and explicit paths. Source kind, item provenance/keys and Directory/Git observation evidence must agree with it. No persisted PreparationRequest, duplicate capture-spec field or second choices copy.'
+        soak_evidence '
+          GitObservation.prepared_minimum_soak is the historical wait from the initial checked
+          policy snapshot, not policy at acquisition, sealing, installation or later Review.
+          It is explanatory evidence, never elapsed-time proof or eligibility authority. CURRENT
+          configured minimum soak governs NEW approval facts; completed exact approvals and saved
+          Plans never re-soak. Directory evidence has no Git observation or wait.
+        '
+        wait_encoding '
+          Canonical GitObservation JSON stores ONE prepared_minimum_soak_seconds field: a strict
+          integer, not bool, in 0..86_399_999_999_999 inclusive, the nonnegative whole-seconds
+          timedelta range. Encode exactly with wait.days * 86400 + wait.seconds after requiring
+          zero microseconds; never float total_seconds or rounding. Decode to the single in-memory
+          prepared_minimum_soak: timedelta, not a parallel retained seconds/duration copy.
+          DirectoryNoGitObservation has no wait field. Preparation1/tree2 and the ID domain remain
+          unchanged; this specifies the already required prepared wait, not another record format.
+        '
         material 'Internally generated tree/artifact keys reference exact full manifests, body lengths/digests/modes and entry sets under material/. Canonical material-index SHA256 binds every before/proposed tree and full diff/binary artifact; derive it from existing per-file identities, not a redundant second source rawhash pass. Exact independent full reread is mandatory.'
-        identity 'Preparation ID = records.record_id under agent-loadout-preparation-v1 over canonical identity-bearing body, including its sole choices and proposed_inventory.scope. No stored self-ID. Requested ID, directory name, canonical body and recomputed material binding must agree. Explanatory recorded_at is outside body identity and is not authorization age.'
+        identity '
+          Preparation ID = records.record_id under agent-loadout-preparation-v1 over canonical
+          identity-bearing body, including its sole choices, proposed_inventory.scope and evidence.
+          The retained historical wait is identity-bearing body evidence, not a capture-scope,
+          RevisionObservation, exact-subject or saved Plan requirement. No stored self-ID.
+          Requested ID, directory name, canonical body and recomputed material binding must agree.
+          Explanatory recorded_at is outside body identity and is not authorisation age.
+        '
         layout 'preparations/<id>/preparation.json + material/ + append-only decisions/. Private enclosing dirs0700, descriptor/diff records0600, payload original reviewed modes. Immutable verification checks exact fixed wrapper geometry, including decisions as the expected bound private REAL directory, but neither enumerates nor parses its entries. Individual rejection records are mutable history outside body/material identity, read only by the separate private inspection helper; they do not gate material use or same-ID reuse. No preparation eviction through cache/generation prune.'
       }
     }
@@ -422,7 +500,49 @@ model {
       metadata {
         intended_module 'src/agent_loadout/updates.py'
         fields 'body: PreparationBody; computed preparation_id; Application-owned unique same-parent OwnedStage borrowed for construction; exact stage inode/binding; body-owned baseline/capture-scope/observation associations; independently verified and synchronized material state. Temporary traversal/copy/writer handles are closed; the checked parent/root lifetime lease remains live for install or explicit permitted disposal.'
-        lifetime 'Application alone owns explicit disposal. install_preparation first classifies installed/reused, known no-install or ORIGINAL uncertainty and exact stage/final identities. Only a positively unmoved same-ID duplicate or other positively unused caller-owned stage may be cleanup_owned_stage material, after active Source/process/callback scopes close and BEFORE its required checked base lease closes. Moved/possibly installed, live, borrowed or journal-claimed material is preserved. Descriptor-only close occurs on every exit even after cleanup refusal. Git remains borrowed through install then closes/checks; neither late session nor cleanup failure erases Created/uncertain identity/material or an earlier durable observation. No handles/stage paths become saved Plan authority; independent retained lifetimes are copied, never linked/renamed.'
+        lifetime '
+          Application alone owns explicit disposal. install_preparation first classifies known
+          InstalledPreparation, known no-install or ORIGINAL visible/unknown uncertainty and exact
+          stage/final identities. A new DurableChange remains known even if required installed
+          verification later refuses. Only a positively unmoved same-ID duplicate or other
+          positively unused caller-owned stage permits cleanup_owned_stage, after active
+          Source/process/callback scopes close and BEFORE its checked base lease closes.
+          Preserve moved/possibly installed, live, borrowed or journal-claimed material.
+          Descriptor-only close runs on every exit, including cleanup refusal. Late Source or
+          disposal failure erases neither installed/uncertain facts nor earlier observation.
+          No stage path is saved Plan authority; independent retained lifetimes are copied.
+        '
+      }
+    }
+    installed_preparation = type 'InstalledPreparation' {
+      #planned #pure #immutable #internal #non_authoritative
+      description '
+        Resource-free installation facts produced and owned by Updates, never a live integrity
+        lease, authority record, current-content guarantee or public Application report.
+      '
+      metadata {
+        intended_module 'src/agent_loadout/updates.py'
+        fields '
+          preparation_id: str; body: PreparationBody;
+          material_refs: tuple[PreparedTreeRef, ...]. Immutable facts ONLY: no descriptor,
+          VerifiedPreparation, stage/session/guard lease, callback or deferred finaliser.
+        '
+        construction '
+          A NEW positive DurableChange establishes these exact ID/body/refs from the independently
+          verified staged material BEFORE required installed rereading. Failed read entry,
+          verification or closure cannot erase those facts, but supplies required FF failures;
+          the facts do NOT claim installed bytes currently intact after a failed read.
+          AlreadyExists alone establishes nothing: existing same-ID reuse requires successful
+          FULL independent immutable verification before these facts may be produced.
+        '
+        lifetime '
+          Updates closes ALL installation-verification read leases, including partially acquired
+          scopes, BEFORE returning these facts or any FF arm. A verified reuse followed by close
+          failure retains these facts. No public/helper FF may contain live VerifiedPreparation.
+          Application.prepare alone projects these facts under PreparationReport after required
+          Source completion and permitted disposal; no persisted schema, format or ID domain
+          is added.
+        '
       }
     }
     verified_preparation = type 'VerifiedPreparation' {
@@ -431,8 +551,18 @@ model {
       metadata {
         intended_module 'src/agent_loadout/updates.py'
         fields 'preparation_id; parsed immutable PreparationBody; recomputed body/material identity; checked private store/root binding and scoped material access, including safe fixed decisions-container geometry but no parsed rejection entries. Subject, sealed-choice and capture-context lookup comes only from this verified body.'
+        interface 'close() -> tuple[LoadoutError, ...]. End the EXISTING independent checked material-read scope, attempt all owned descriptors once and return ordered failures; empty succeeds. Closing grants no disposal permission and never deletes bytes. Callers must consume the vector once and preserve original borrower exceptions.'
         selection 'Application resolves ReviewRequest.item_keys ONLY through this exact confirmed body inventory/material index. Approve resolves eligible SELECTABLE PROPOSED SkillSubjects; before-only keys cannot create ordinary approvals. Reject resolves exact retained before/proposed SkillSubjects under the allowed decision-history roles, not authority eligibility. Reject duplicate, missing, ambiguous, unrepresentable or action-disallowed keys before authority/history append; no clean-name, host-path, current-Source or other-preparation fallback. Neither action selects Library/configuration policy.'
-        lifetime 'Independent checked read scope ends on close or detected drift; it serves Updates Review/inspection/install only, NEVER generation staging, an escaped LockGuard or approval. Guarded Review/install reopens or rechecks exact immutable material without reading individual rejection entries. Require full body/manifest/payload/name/mode/entry-set verification, not only descriptor or source-chunk digest. Corruption/missing material refuses, never repair or adopt same-ID material. Application inspection alone calls _read_rejections while this lease is live; history refusal leaves intact body/material evidence available and the helper closes all its own read handles.'
+        lifetime '
+          Independent checked read scope ends on close or detected drift. Review/inspection may
+          borrow it only while live; an installer verifier may use it PRIVATELY and must close it
+          inside Updates before returning InstalledPreparation/Error/uncertainty or any FF.
+          No installer return, callback/helper/public FF primary or generation staging input
+          contains this live lease. Guarded reads fully verify body/manifests/payload/names/modes/
+          entry sets and fixed container geometry without individual rejection entries.
+          Missing/corrupt material refuses without repair/adoption. Inspection alone calls
+          _read_rejections while live, retaining intact immutable evidence on history refusal.
+        '
       }
     }
     prepared_tree_ref = type 'PreparedTreeRef' {
@@ -450,7 +580,17 @@ model {
       metadata {
         intended_module 'src/agent_loadout/updates.py'
         variants 'DesiredOnly(desired_document); LocationsOnly(locations_document); Both(desired_document, locations_document); AlreadyApplied(unchanged_desired_document, unchanged_locations_document, semantic edits). Every included document carries complete schema_version2 canonical bytes, owning whole-document ID and typed exact semantic edits with expected affected before/after fields. AlreadyApplied carries both complete validated unchanged documents, with empty semantic edits when no selection/edit was requested.'
-        semantics 'Only sealed PreparationBody.choices select/edit policy: content/name/Provider/path/revision/state/former-name/Loadout decisions propose desired; root-only equal-content Directory relocation proposes locations only. Already-authored relocation fields remain explicitly AlreadyApplied without suppressing provenance Review. Approving any explicitly listed alternatives, including same-name alternatives, does not select them; empty/no-selection choices may yield a complete unchanged proposal without collision auto-resolution.'
+        semantics '
+          Only sealed PreparationBody.choices select or edit policy. An explicit relocation
+          derives old A from relevant retained before-provenance for that same Provider, and
+          new B from the exact proposed scope. Current B is already authored; exact A permits
+          the pending edit; a third root refuses. Without a proved relevant A, never invent an
+          A-to-B edit. Keep the provenance comparison even for equal content.
+          New approval requires B through Prepare and Review, so a root-only change is
+          AlreadyApplied. An unapplied edit can contribute to a successful LocationsOnly or Both
+          report when the exact approvals are reused. The proposal neither reads authority nor
+          classifies reuse or waives eligibility. Listed alternatives do not select a winner.
+        '
         validation 'Before ANY new approval append, use CONTROL target2 parsers/encoders/IDs, preserve unrelated valid fields and ALL configured Harness bindings/named additions, and cross-check complete Library/former-name/Loadout/machine constraints including unchanged outputs. Conflicting affected before fields or explicit resulting-selection collisions refuse; mere unchosen inventory alternatives do not. Whole-document IDs belong to proposals, not Plan requirements.'
         boundary 'Human applies each semantic proposal to its owning document; separate planning then rechecks exact subjects/Source requirements/current approvals. Approval never edits config, saves/applies a Plan or activates runtime.'
       }
@@ -462,6 +602,7 @@ model {
         intended_module 'src/agent_loadout/updates.py'
         fields 'schema_version: 1; preparation_id; exact rejected SkillSubject tuple; required reason: str; recorded_at: canonical UTC datetime. Derived record ID under agent-loadout-preparation-rejection-v1; no redundant self-ID.'
         persistence 'Immutable decisions/<record-id>.json under the exact preparation; strict supported record schema, filename-derived/recomputed ID, preparation ID and permitted before/proposed subject/material roles must agree. Decision files do not alter PreparationBody identity or Plan requirements and cannot block otherwise intact authorized material. _read_rejections validates COMPLETE history in deterministic derived-record-ID order for inspection only; record_rejection checks only the requested append/exact retry occupant and safe container, never unrelated history contents. No new record format/version.'
+        identity 'The canonical event includes recorded_at. An exact retry supplies the same event, including the timestamp; a new timestamp is a distinct event. This is not request-level deduplication or a new clock-floor gate.'
       }
     }
     observation_repair = type 'ObservationRepair' {
@@ -478,8 +619,15 @@ model {
       description 'Strict checked read of the complete observation document under the one installed binding guard. Distinguish missing, corrupt and unsupported without initializing or dropping facts.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        signature '(guard: LockGuard) -> RevisionObservationState | LoadoutError'
+        signature '(guard: LockGuard) -> RevisionObservationState | LoadoutError | FinalizationFailure[LoadoutError]'
+        finalization 'Only bare checked bytes/absence may be interpreted. A filesystem read Error or FF[Error] stops before parsing or damage classification. Own only observation-reader resources; append any later owned-close errors once. After a successful semantic read, a failed owned close stops with the first close Error and any later closes attached, never FF[RevisionObservationState]. Borrow the guard without closing it; preserve unexpected exceptions/cancellation unchanged.'
         effects 'Private checked regular read and pure strict parse only. Observation damage blocks new Git preparation/approval, not ordinary ReadyFinal identity acquisition, damage-bound repair, retained material inspection, current exact authorization, revocation, Rollback/Recovery or receipt-only cleanup. Each operation reads only its owner-required records; there is no all-record health prerequisite.'
+        refusals '
+          Supported missing/corrupt state uses refuse(ObservationDamage(actual checked damage
+          fingerprint)), deriving its matching repair hint. Unsupported format instead uses
+          record(UNSUPPORTED_RECORD, real observation RecordKind, Unsupported facts), NoRecovery.
+          Actual read I/O uses IoFailure. Never suggest repair merely from a message or code.
+        '
       }
     }
     record_first_observation = operation 'record_first_observation' {
@@ -487,9 +635,17 @@ model {
       description 'Serialize honest first acquisition and monotone floor BEFORE preparation retention. Successful commit acquisition may be recorded even when later Skill scanning refuses unsafe content.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        signature '(guard: LockGuard, acquired: AcquiredCommit, current_request: GitCaptureSpec, now: UTC datetime) -> RevisionObservationState | LoadoutError'
+        signature '(guard: LockGuard, acquired: AcquiredCommit, current_request: GitCaptureSpec, now: UTC datetime) -> RevisionObservationState | LoadoutError | FinalizationFailure[LoadoutError]'
+        read_gate 'Read current observations under THIS guard before any record/floor write. Only bare RevisionObservationState supplies the before state; propagate Error/FF[Error] unchanged. Earlier observation phases supply no live read proof. This pre-write refusal is distinct from a first observation already durable before later Application guard or Source finalisation.'
         ordering 'Application first reloads/revalidates exact request/origin/OID/baseline under the same guard; this operation checks AcquiredCommit against current_request, including fetch-scope exit0 origin proof and complete commit identity, and requires now >= current clock_floor. Preserve the existing pair/time or append the new pair with serialized POST-acquisition local now; durably replace/sync the complete observation/floor state before returning. Application selects its unique exact origin/OID RevisionObservation for GitAcquisition(SAME bound source reader, observation), then unlocks for build_preparation. Later content, installation or session closure failure never removes this durable fact.'
         failures 'No network under guard, no first time from Git dates/cache/other origin, no implicit missing-state initialization. If replace visible but parent sync/response fails, report exact before/after persistence uncertainty and resolve by checked reread/sync under same binding before dependent preparation/approval; never erase a possibly recorded fact.'
+        error_construction '
+          Clock rollback uses refuse(ClockRollback actual now/floor). Unsuccessful record mutation
+          uses persistence with the REAL observation RecordKind, exact owner-encoded before/after
+          IDs, requested facts and ORIGINAL unsuccessful outcome. Constructor derives effect,
+          SAME cause and code; no independent coordinates or compensation for earlier durable facts.
+          advance_clock_floor and repair_observations use this SAME construction relation.
+        '
       }
     }
     advance_clock_floor = operation 'advance_clock_floor' {
@@ -509,7 +665,14 @@ model {
         intended_module 'src/agent_loadout/updates.py'
         signature '(request: PreparationRequest, baseline: PreparationBaseline, before_material: RetainedMaterial | None, acquisition: DirectoryAcquisition(source: BoundInventorySource) | GitAcquisition(source: BoundInventorySource, observation: RevisionObservation), private_stage: OwnedStage) -> StagedPreparation | LoadoutError'
         inputs 'Closed acquisition variant must match request Source kind and source.scope == request.source. DirectoryAcquisition carries ONLY its reader, no Git fields. GitAcquisition carries the SAME checked bound reader and exact durable RevisionObservation selected by the observation owner; require observation.repository/revision == source.scope.repository/revision explicitly. Source binding already checked LIVE origin/OID/acquired proof after successful fetch closure; the mechanical reader never selects an observation/time or grants age. Updates has no raw GitObjectSession capture dependency or completion/lifecycle overload. Neither acquisition proof nor cache time substitutes for durable observation.'
-        before_material 'None IFF baseline.affected_names is empty, including empty PublishedBefore. Otherwise borrow ONE Application-owned LIVE RetainedMaterial whose generation ID, exact affected-name set, descriptor binding and original subjects equal the baseline. Application already opened/rechecked it through open_retained_material; build synchronously calls its declared copy_tree method and never closes/reopens the lease, resolves per-tree locators, consults global paths or reads/fetches an old Source. No fake empty lease or new resolver.'
+        soak_evidence '
+          For Git, seal GitObservation(observation=acquisition.observation,
+          prepared_minimum_soak=request.minimum_soak) in body.evidence. For Directory, seal
+          DirectoryNoGitObservation without a wait. This is the sole retained prepared-wait value;
+          no Source/global policy lookup, new clock sample, eligibility decision or second policy
+          snapshot. Source capture and acquisition equality still use request.source alone.
+        '
+        before_material 'None IFF baseline.affected_names is empty, including empty PublishedBefore. Otherwise borrow ONE Application-owned LIVE RetainedMaterial matching exact generation ID, affected-name set, descriptor binding and original subjects. Application opened/rechecked it AFTER successful initial catalogue-phase finalisation, outside that guard; build calls its declared copy_tree and never closes/reopens it or resolves hidden paths/old Sources. Missing/drifting/pruned material refuses, with no fake lease, fallback or reservation. Final install still freshly revalidates the baseline.'
         effects 'Outside guard call acquisition.source.capture_inventory(private_stage). For every exact affected before name, open an internally generated absent slot with filesystem.open_tree_destination(private_stage, slot), call before_material.copy_tree(name, destination, file_consumer_factory=canonical processor, directory_consumer_factory=canonical processor), require its original descriptor-owned SkillSubject matches the baseline, and close the writer scope. Construct full diffs and independently reread the complete stage. Capture exactly request.source and require inventory.scope to match reader.scope/request.source. Reader retains checked native/pinned Git mechanics; build neither reacquires/fetches/finalizes nor writes observation/clock/authority/config/Plan/runtime. Resolve authored request.choices ONCE against baseline plus ACTUAL captured inventory; seal canonical decisions only in body.choices and capture context only in body.proposed_inventory.scope. Never serialize the runtime request.'
         lifetime 'Close every build-owned traversal/copy/writer handle and synchronously exhausted callback/iterator on EVERY exit, retaining only the caller-owned stage checked parent/root lease. Application closes its before_material lease on every build return/exception/cancellation, AFTER synchronous copying/build unwinds and BEFORE install; the builder neither transfers nor keeps it. Application separately owns explicit permitted stage disposal before the required stage base lease closes; OwnedStage.close is descriptor-only.'
         failures 'Any unsafe/incomplete Source coverage, missing/corrupt affected before material, malformed metadata/name/manifest, unresolved/ambiguous/unselectable/conflicting authored choice, incomplete diff, precise Git stream refusal or stage failure refuses before an install attempt without undoing a prior durable observation. Arbitrary consumer exceptions/cancellation propagate unchanged; secondary cleanup never replaces them. A returned stage is pending install/outer-session finalization/explicit disposal reporting, not public success; unchosen alternatives stay visible, empty choices remain valid and no imports/removals/renames/winner are inferred.'
@@ -520,11 +683,75 @@ model {
       description 'Reacquire the SAME bound permanent guard, reload/revalidate all bound inputs and make a complete immutable preparation durable before any approval.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        signature 'Shared arguments: (guard: LockGuard, staged: StagedPreparation, current_baseline: PreparationBaseline, source: BoundInventorySource, current_source: CaptureSpec). Git additionally requires observations: RevisionObservationState; Directory has no observation input. Both return VerifiedPreparation | VisibleChangeDurabilityUnconfirmed | OutcomeUnknown | LoadoutError. No raw GitObjectSession parameter or mechanics-based overload. Uncertain variants are existing AtomicMutationOutcome values preserving staged exact ID/material refs.'
-        ordering 'Check baseline reference/fingerprint, reader.scope/current_source/body.proposed_inventory.scope equality, matching freshly checked durable observation fact for Git, and complete staged ID/material including sole sealed body.choices. The Application-owned before_material lease has already closed after build; no retained locator is resolved here. Call SAME source.revalidate_inventory(staged.body.proposed_inventory, current_source) under the SAME live identity guard: Directory FULL inventory/root/content/manifests/coverage remeasurement; Git matching pinned proof/objects OFFLINE. Source owns those mechanics, Updates owns baseline/observation/material/install checks. Neither fetch nor completion occurs here. Classify install/reuse and exact original stage/final identities BEFORE Application explicit cleanup. Application then closes/checks its acquisition and disposes only positively unused owned stages before their required checked base leases close.'
-        persistence 'Synchronize payload/artifact/descriptor files and nested dirs child-before-parent; install_immutable same-filesystem NOREPLACE; sync parent before durable ID. Existing same-ID bundle is reused only after full independent immutable read_preparation verification, including safe fixed decisions container but NOT individual history entries; corruption is never overwritten/repaired. Durable installed/reused result is known Created evidence even if later disposal refuses. A positively unmoved duplicate stage after same-ID reuse remains Application-disposable; moved/possibly moved stage or unresolved install effect is never unused cleanup material.'
-        failures 'Before-effect bound drift/refusal proves no invocation install effect, not absence of an existing same-ID preparation or of earlier observation writes. Visible install with fsync/response failure retains exact ORIGINAL AtomicMutationOutcome and preparation identity/material refs; never assert absence or erase a possible effect. After process scopes close and explicit permitted disposal runs, Application preserves Created(exact ID/body/refs, session_failure, cleanup_failures) for known installed/reused material and PreparationPersistenceUncertain(exact ID/refs, ORIGINAL outcome, session_failure, cleanup_failures) for unresolved install effects. session_failure is process-completion evidence ONLY; cleanup_failures are actual explicit-disposal LoadoutError values in attempt order, using existing exact diagnostic details, never identity or cleanup instructions. Failure-bearing reports exit1; Created exits0 only when both fields are clear.'
-        no_install 'ONLY when this invocation has no successful durable creation/reuse result AND no unresolved install effect: ordinary primary refusal with no disposal failures remains bare LoadoutError; one or more disposal failures require Application NotCreated(primary: LoadoutError, cleanup_failures: REQUIRED NONEMPTY tuple[LoadoutError, ...]). This claims neither directory absence nor absence of an existing same-ID entry or earlier durable observations. Never replace known Created/uncertain effects with NotCreated/bare refusal. Arbitrary exceptions/cancellation propagate the original; secondary cleanup never replaces them.'
+        signature '
+          Shared arguments: (guard: LockGuard, staged: StagedPreparation,
+          current_baseline: PreparationBaseline, source: BoundInventorySource,
+          current_source: CaptureSpec). Git additionally requires
+          observations: RevisionObservationState; Directory has no observation input.
+          -> InstalledPreparation | VisibleChangeDurabilityUnconfirmed | OutcomeUnknown
+          | LoadoutError | FinalizationFailure[InstalledPreparation
+          | VisibleChangeDurabilityUnconfirmed | OutcomeUnknown | LoadoutError].
+          No raw GitObjectSession parameter, live lease result or mechanics-based overload.
+          Uncertainty is the ORIGINAL visible/unknown AtomicMutationOutcome, never all variants;
+          staged exact ID/material refs remain available to the Application owner.
+        '
+        ordering '
+          Check baseline fingerprint, reader.scope/current_source/body.proposed_inventory.scope
+          equality, freshly checked exact durable Git observation and complete staged ID/material/
+          sealed choices. Application before_material has already closed after build; resolve no
+          retained locator here. Under the SAME live guard call SAME source.revalidate_inventory:
+          Directory FULL inventory/root/content/manifests/coverage; Git pinned proof/objects
+          OFFLINE. Updates owns baseline/observation/material/install checks; no fetch/completion.
+          Only SUCCESS of every pre-install check permits install_immutable. Classify its exact
+          outcome before required installed verification and Application disposal.
+        '
+        soak_evidence '
+          Keep the sealed prepared_minimum_soak unchanged when current wait differs. The fresh
+          capture-context/baseline/durable-observation checks above remain mandatory; historical
+          wait is neither current_source equality nor an elapsed-soak installation gate.
+        '
+        persistence '
+          Synchronise payload/artifact/descriptor files and nested directories child-before-parent;
+          install_immutable uses same-filesystem NOREPLACE and parent sync. A NEW DurableChange
+          establishes InstalledPreparation from independently verified staged ID/body/refs,
+          then still REQUIRES read_preparation. Do not confuse this known installation with a
+          present-integrity guarantee. AlreadyExists alone is NOT reuse: require full independent
+          immutable read_preparation verification, including safe fixed decisions container but
+          no individual history entries. Failed reuse verification remains Error/FF[Error].
+          Never overwrite/repair corrupt same-ID material. Positively unmoved duplicate stages
+          remain Application-disposable; moved/possibly moved stages never become unused cleanup.
+        '
+        installed_verification '
+          Updates owns and closes ALL installed-read leases BEFORE any return. After NEW
+          DurableChange, read entry/verification Error becomes FF.attach(installed_facts,
+          (error,)); read FF[Error] becomes FF.attach(installed_facts,
+          (read_error, *read_close_failures)). Preserve exact attempt order and every error:
+          never propagate FF[Error] after forgetting a known new DurableChange.
+          After successful new verification OR successful same-ID reuse, close the private
+          VerifiedPreparation and return InstalledPreparation, or FF[InstalledPreparation] for
+          ordered close failures. Reuse verification must succeed BEFORE facts exist; an
+          AlreadyExists followed by failed read entry/verification is Error/FF[Error], not reuse.
+          All partial-allocation handles are finalised, even on read-entry failure.
+        '
+        callback_handoff '
+          Return only already-closed InstalledPreparation, ORIGINAL visible/unknown outcome,
+          Error, or FF over those resource-free values. The Application install callback simply
+          returns this result: NO VerifiedPreparation extraction/close protocol. Required
+          post-classification installed-verification errors and actual owned closes are FF
+          failures; Source completion and disposal/history keep their distinct semantic roles.
+          Original uncertainty may carry FF for actual owned closes without changing its outcome.
+        '
+        failures '
+          Pre-effect refusal preserves the SAME Error plus actual owned closes, not a claim that
+          no same-ID entry or earlier observation exists. Visible/unknown installation retains
+          the ORIGINAL outcome and staged exact ID/refs; never invent absence or erase effects.
+          Unexpected exceptions/cancellation propagate original after every required teardown.
+        '
+        public_projection '
+          Application.PreparationReport owns exact fields, construction and diagnostic validity.
+          Application.prepare owns mandatory Source completion, permitted disposal, owned
+          teardown and whole-phase public projection, including after helper failure.
+        '
       }
     }
     read_preparation = operation 'read_preparation' {
@@ -532,9 +759,37 @@ model {
       description 'Strict full immutable retained-body/material verification and scoped access, without desired/Sources/network/soak or individual rejection-history dependency. This is the sole resolver for PreparedTreeRef.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        signature '(guard: LockGuard, preparation_id: str) -> scoped VerifiedPreparation | LoadoutError'
+        signature '
+          (guard: LockGuard, preparation_id: str) -> VerifiedPreparation | LoadoutError
+          | FinalizationFailure[LoadoutError]. ONLY the normal success arm is a usable live lease;
+          both refusal arms are fully finalised and contain no usable/partially live resource.
+        '
         verification 'Require requested ID == directory == canonical body ID and exact material binding; strictly validate supported Preparation1/tree2, safe exact fixed wrapper/material entry sets, all complete manifests, full payload bytes/modes/root names and full diff/artifact digests. The fixed decisions entry must be the expected bound private REAL directory, checked safely without enumerating/parsing its entries. Resolve and validate sole body.choices canonical keys uniquely within immutable proposed_inventory/baseline, rejecting invalid/ambiguous/wrong-role references without reinterpreting authored paths or reselecting alternatives. Validate proposed_inventory.scope, item provenance/keys and matching Directory/Git observation evidence. Return exact body/material index for Review key resolution; no individual history read or _read_rejections call.'
+        soak_evidence '
+          Require the ONE prepared_minimum_soak_seconds integer field only for Git evidence,
+          rejecting bool, negative, out-of-range, duplicate or extra fields before decoding its
+          exact whole-seconds timedelta. Validate the matching exact observation association.
+          This checks body integrity only: never compare historical wait with current policy or
+          elapsed time, load configuration or sample a clock. Directory evidence carries neither
+          Git observation nor wait.
+        '
         failures 'Missing/unsafe/unsupported/corrupt or rebound immutable material/fixed container geometry refuses; no repair/cache fallback, approval grant or Source provenance rewrite to retained local paths. Malformed/unreadable unrelated rejection entries do NOT invalidate intact body/material, Review approval, retained inspection or same-ID immutable reuse; inspection reports history refusal separately. No generation-material consumer is introduced.'
+        error_construction '
+          Missing/malformed/unsupported/body-ID mismatch uses record with the REAL Preparation
+          RecordKind and matching RecordCode/problem. IoFailure uses refuse. Never reuse
+          CORRUPT_GENERATION for a preparation merely because both are retained material.
+          Keep original semantic errors through failed-entry closure and new-install effect
+          projection; error construction itself performs no read, close or disposition decision.
+        '
+        lifetime '
+          On success transfer the ONE scoped VerifiedPreparation to its Review/inspection caller,
+          or to the private installer verifier that closes it inside Updates. On read entry,
+          allocation or verification refusal, close ALL partial read/root/parent handles BEFORE
+          returning the original Error. Actual close failures produce FF.attach(error, failures)
+          in attempt order; no FF[VerifiedPreparation], fabricated empty lease or deferred cleanup.
+          Updates.install_preparation owns subsequent install-fact projection, distinct from failed
+          same-ID reuse. Original exception/cancellation remains unchanged after owned teardown.
+        '
       }
     }
     read_rejections = operation '_read_rejections' {
@@ -543,22 +798,99 @@ model {
       metadata {
         intended_module 'src/agent_loadout/updates.py'
         symbol '_read_rejections'
-        signature '(guard: LockGuard, preparation: VerifiedPreparation) -> tuple[RejectionRecord, ...] | LoadoutError'
+        signature '
+          (guard: LockGuard, preparation: VerifiedPreparation)
+          -> tuple[RejectionRecord, ...] | LoadoutError
+          | FinalizationFailure[tuple[RejectionRecord, ...] | LoadoutError].
+        '
         verification 'While the supplied exact VerifiedPreparation lease is LIVE under the guard, recheck its bound private REAL decisions directory and completely enumerate safe regular record entries. Strictly parse the existing supported RejectionRecord schema, require safe filename-derived ID == recomputed canonical record ID, exact preparation ID and every exact retained subject in permitted before/proposed history roles. Reject unsafe/unknown entries, duplicate identity, malformed/unsupported records, unreadable contents, drift or association mismatch. Return the WHOLE tuple in deterministic derived-record-ID order, including valid empty tuple, OR one history refusal; never filter or return a partial prefix.'
-        lifetime 'Own and close every enumeration/read/record handle on EVERY exit; borrow and never close the VerifiedPreparation lease. Only inspect_preparation calls this helper while that lease is live, then retains immutable body/material evidence even if history refuses: Inspected.rejections is tuple[RejectionRecord, ...] | LoadoutError, with refusal exit1. Review Approve, same-ID reuse and record_rejection never call it; generation staging consumes no preparation lease.'
+        lifetime '
+          Filesystem owns each read_regular file; history owns its enumeration/entry scopes,
+          closing them on every exit without closing the borrowed VerifiedPreparation. Only a
+          bare checked read lets history interpret an entry. Read Error or FF[Error] stops the
+          scan; preserve the SAME primary (including a close Error that stopped the read),
+          and append later owned close errors to its existing vector in actual attempt order.
+          Only after FULL validation may later history teardown yield FF[WHOLE tuple], including
+          valid empty history. Never treat an unread entry as validated, return a partial prefix
+          or replace completed history with a close-only history refusal. Preserve original
+          unexpected exceptions/cancellation after teardown; attempt each owned close once.
+        '
+        caller_projection '
+          Application.inspect_preparation.read_failures owns admission, public report construction
+          and finalisation ordering; PreparationReport owns exact fields and diagnostic roles.
+          This helper supplies only the whole-history/error result and its ordered close vector;
+          it never constructs a report or closes the borrowed preparation lease. An FF[Error]
+          does not admit any further history work; its SAME Error becomes the history facet,
+          while only the additional closes attach to the complete report.
+          Review/reuse/record_rejection never call this helper; generations take no prep lease.
+        '
         dependencies 'No current configuration, Review authority/eligibility, Source/acquisition, observations, clock/soak, repair or mutation dependency. Use the existing RejectionRecord format/version, ID derivation and exact LoadoutError diagnostics; history is non-authoritative and outside preparation identity.'
+        error_construction '
+          Preserve the actual history error. Record problems use record with the REAL rejection
+          RecordKind and matching problem; I/O uses refuse(IoFailure). A read that failed to
+          close may supply a close Error as the actual history refusal, not a codec diagnosis.
+          A close after complete validation stays outside the complete history tuple. Neither
+          code nor message decides history availability.
+        '
       }
     }
     review_eligibility = operation 'review_eligibility' {
       #planned #pure
-      description 'Pure eligibility for NEW approvals over exact retained preparation material and current relevant Source identity/soak inputs. Reviews owns the trust decision and calls this gate, never the reverse.'
+      description 'Pure eligibility for missing NEW approval facts. Updates owns comparison of retained preparation scope with checked current configuration; Reviews owns classification, conditional record reads, clock sampling and the atomic trust decision.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        signature 'Directory: (preparation: VerifiedPreparation, exact_subjects: tuple[SkillSubject, ...], current_source: DirectoryCaptureSpec) -> EligibleDirectory | LoadoutError. Git: (preparation, exact_subjects, current_source: GitCaptureSpec, minimum_soak: timedelta, observations: RevisionObservationState, now: UTC datetime) -> EligibleGit | LoadoutError.'
-        results 'EligibleDirectory(preparation_id: str, exact_subjects: tuple[SkillSubject, ...], current_source: DirectoryCaptureSpec); EligibleGit(preparation_id: str, exact_subjects: tuple[SkillSubject, ...], current_source: GitCaptureSpec, observation: RevisionObservation, current_wait: timedelta, now: UTC datetime, clock_floor: UTC datetime). Ephemeral pure gate/report values, not durable approval capabilities.'
-        directory 'Read prepared capture context only from preparation.body.proposed_inventory.scope. Require exact prepared subject/material membership and unchanged configured Provider/root/provenance binding; no Git fields, observation requirement or soak. Retained byte Review needs no live Source read.'
-        git 'Read prepared origin/full OID and ordered discovery bounds only from preparation.body.proposed_inventory.scope. Require matching prepared origin/OID observation association and current configured Provider/origin/ordered root scope; now >= clock_floor and now - first_observed_at >= CURRENT minimum_soak. Compare durations rather than first+wait; render remaining duration without overflowing datetime. A policy change affects pending approval, not already completed exact authority.'
-        refusals 'Changed relevant Source/root/scope, wrong prepared subject, missing/corrupt observation, rollback clock or pending wait refuses exact new facts. Unrelated policy/Review changes do not invalidate material; no Source fetch during Review.'
+        signature '
+          Directory: (preparation: VerifiedPreparation, missing_subjects: tuple[SkillSubject, ...],
+          desired: DesiredPolicy, locations: MachineBindings) -> EligibleDirectory | LoadoutError.
+          Git: (preparation: VerifiedPreparation, missing_subjects: tuple[SkillSubject, ...],
+          desired: DesiredPolicy, observations: RevisionObservationState, now: UTC datetime)
+          -> EligibleGit | LoadoutError.
+        '
+        results '
+          EligibleDirectory(preparation_id: str, exact_subjects: tuple[SkillSubject, ...],
+          current_source: DirectoryCaptureSpec);
+          EligibleGit(preparation_id: str, exact_subjects: tuple[SkillSubject, ...],
+          current_source: GitCaptureSpec,
+          observation: RevisionObservation, current_wait: timedelta, now: UTC datetime,
+          clock_floor: UTC datetime). current_source retains the PREPARED scope only AFTER its
+          relevant configured fields match; revision/explicit paths are preparation facts, not
+          claimed current Library selection. These pure results are not durable capabilities.
+        '
+        refusals '
+          Actual soak/clock evidence uses refuse(SoakPending | ClockRollback). Current capture
+          policy mismatch uses genuine plain Source refusal, not invented saved Plan/InputDrift.
+          Preserve observation errors unchanged; unsupported format never becomes repairable
+          ObservationDamage. Constructors do not load policy, sample clocks or select missing facts.
+        '
+        configuration '
+          The ONE Review-specific comparison reads Provider/kind/provenance only from
+          body.proposed_inventory.scope, looks up that Provider in desired.providers and requires
+          the matching policy kind. Never resolve a current selected Library entry, call
+          resolve_selected_skill or _bind_selected_tree, build another scope or require a reader.
+          Same-name inventory alternatives need not already be selected in desired.
+        '
+        directory '
+          Verify missing exact subjects/material against the retained selectable proposed scope.
+          Require current Directory policy and locations.directory_roots[provider] to match the
+          retained root/provenance. Missing/changed kind is source_mismatch; a missing/changed root
+          is source_relocated. No Git observation, clock, floor, soak or live Source read.
+          For new root B, author B before Prepare and retain B through Review. Recognise the
+          already-authored root in the proposal; a new approval cannot authorise applying B later.
+        '
+        git '
+          Require current Git policy with matching normalised repository and ORDERED skill_roots.
+          Use that GitPolicy.minimum_soak, never retained prepared_minimum_soak. Require the exact
+          durable prepared-origin/OID observation association, then now >= clock_floor and
+          now - first_observed_at >= CURRENT minimum_soak. Compare durations, not first + wait;
+          remaining duration needs no representable future datetime. Do not sort discovery bounds.
+        '
+        refusals '
+          After retained membership checks, compare current Source kind/identity/bounds, exact
+          observation association, rollback, then remaining wait. Changed Source/scope yields
+          source_mismatch; Directory root drift yields source_relocated with precise diagnostics.
+          Wrong material, missing observation, rollback and pending wait use existing refusal
+          details. No InputDrift requiring a Plan ID, configuration I/O, hidden clock or fetch.
+        '
       }
     }
     propose_configuration = operation 'propose_configuration' {
@@ -575,8 +907,37 @@ model {
       description 'Append immutable exact-preparation rejection history independently of configuration, Review authority, Source/soak or observation/clock-floor eligibility.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        signature '(guard: LockGuard, preparation: VerifiedPreparation, exact_subjects: tuple[SkillSubject, ...], reason: str, now: UTC datetime) -> RejectionRecord | LoadoutError'
-        effects 'Independently verify Application-resolved item-key subjects against this exact confirmed retained body/material and permitted before/proposed decision-history roles; recheck the safe bound private REAL decisions container, canonicalize/derive the requested record ID and no-replace/sync ONE record. Validate only this requested append or exact retry occupant, whose filename-derived ID/schema/preparation/subjects/content must match; identical retry reuses after verify, divergent/corrupt exact occupant refuses. Never enumerate/parse unrelated history or call _read_rejections. Rejection role membership is not approval eligibility. No configuration/proposal load or Source, observation, minimum-soak or clock-floor health dependency; recorded_at is explanatory local UTC only. No approval deletion, revocation, mutable status or Plan requirement.'
+        signature '(guard: LockGuard, preparation: VerifiedPreparation, exact_subjects: tuple[SkillSubject, ...], reason: str, now: UTC datetime) -> RejectionRecord | LoadoutError | FinalizationFailure[RejectionRecord | LoadoutError]'
+        append '
+          Under the same live guard, check the exact confirmed preparation, permitted
+          before/proposed subject roles and bound private decisions directory. Freeze the
+          canonical event including its supplied timestamp and derive its one slot. Use
+          guarded NOREPLACE with expected absence. Exact durable creation establishes the
+          new record; no dependent occupant read. Preserve any unsuccessful original outcome.
+        '
+        reuse '
+          Only a positive occupied-slot refusal permits reading that exact occupant. Use
+          bare checked bytes and the normal strict identity/association rules. Require the
+          complete canonical event to match, not just its ID. Synchronise and recheck the
+          same entry at the checked decisions parent and leaf using its full fingerprint.
+          Return the original occupant only on confirmed exact durability. No new append,
+          rewrite, adopted mismatch, retry against another entry or unrelated history scan.
+        '
+        failure '
+          Missing, changed, invalid or unreadable evidence stops. Preserve the original read
+          or close refusal and actual sync or write uncertainty; use RecordPersistence only
+          for an attributed exact record operation with supported ID evidence. On reuse sync,
+          before and requested IDs refer to the same event; no claim of a new write. No
+          durable record is established by visibility, a partial check or unconfirmed sync.
+        '
+        finalization '
+          Close only owned handles; never close the borrowed preparation lease. Once creation
+          or exact reuse is confirmed durable, keep that record through a later close failure
+          using FinalizationFailure. Otherwise keep the actual refusal and ordered close
+          prefix. Application projects a known durable record into its existing Rejected
+          report; append only actual subsequent closes. Original exceptions and cancellation
+          propagate. No policy, approval, Source, soak or observation dependency.
+        '
       }
     }
     repair_observations = operation 'repair_observations' {
@@ -584,7 +945,8 @@ model {
       description 'The only normal damage-repair route for observation state; explicitly confirmed damage restarts waits with a fresh honest floor and no historical first observations.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        signature '(guard: LockGuard, confirmed: ObservationRepair) -> RevisionObservationState | LoadoutError'
+        signature '(guard: LockGuard, confirmed: ObservationRepair) -> RevisionObservationState | LoadoutError | FinalizationFailure[LoadoutError]'
+        read_gate 'Only a bare, supported, checked ObservationDamage can establish the expected repair subject; it must match the confirmed fingerprint. Propagate FF[Error] unchanged even if its primary is ObservationDamage. Bare healthy state, unsupported format and other read or close errors do not permit repair.'
         effects 'Use the existing ReadyFinal identity-only guard without requiring a healthy observation record. Re-read exact same missing/corrupt damage, require exact confirmation, write/sync fresh strict Observation1 state. Resolve visible/uncertain replacement honestly before later work. Healthy state/different fingerprint refuses; Reviews/approvals remain untouched and surviving completed approvals stay valid.'
       }
     }
@@ -647,6 +1009,13 @@ model {
         intended_module 'src/agent_loadout/reviews.py'
         variants 'Recorded(exact fact IDs, checked durable authority token); AlreadyRecorded(exact existing fact IDs); PersistenceUncertain(expected before/after authority identities, requested fact IDs, observed old/new/read-unavailable, failure). Pre-write validation refusal is LoadoutError.'
         recovery 'Under SAME installation guard reread exact old/new, validate monotone facts and finish synchronization before acknowledging durable result. Third/unreadable value refuses. Never compensate by restoring old file or erasing a possibly committed approval/revocation; exact retry reuses recorded facts.'
+        errors '
+          This typed Recorded/AlreadyRecorded/PersistenceUncertain result remains canonical; do not
+          additionally decorate every successful/uncertain result for rendering. Actual bare
+          persistence refusals use persistence(real Reviews RecordKind, exact IDs/fact IDs,
+          ORIGINAL unsuccessful outcome). ExactBefore concerns that write, not a prior durable
+          observation floor. No independently authored code/effect/cause or rollback of known facts.
+        '
       }
     }
     read_authority = operation 'read_authority' {
@@ -654,19 +1023,84 @@ model {
       description 'Checked strict whole-authority read under the permanent installed guard. This module owns schema/fact invariants; filesystem owns durable mechanics and records stays pure.'
       metadata {
         intended_module 'src/agent_loadout/reviews.py'
-        signature '(guard: LockGuard) -> ReviewAuthority | LoadoutError'
+        signature '(guard: LockGuard) -> ReviewAuthority | LoadoutError | FinalizationFailure[LoadoutError]'
+        finalization 'Only bare checked bytes/absence may be interpreted. A filesystem read Error or FF[Error] stops before parsing/classification. Append any later reader-owned close errors once; success with failed owned close promotes the first close Error and attaches any rest, never FF[ReviewAuthority]. Never close the borrowed guard or replace unexpected exceptions/cancellation.'
         effects 'Private regular-file read/strict parse only. Missing/corrupt/unsupported authority refuses without bootstrap, fallback, Source reads or restoration from retained state.'
+        refusals '
+          record(MISSING_AUTHORITY, real Reviews RecordKind, Missing) only for missing authority.
+          Malformed/ID-mismatched authority uses INVALID_RECORD; unsupported uses UNSUPPORTED_RECORD
+          with Unsupported facts. Actual I/O uses refuse(IoFailure). Never silently bootstrap,
+          discard structured evidence through at, restore trust or manufacture a Recovery hint.
+        '
       }
     }
     approve = operation 'approve' {
       #planned #human_gate
-      description 'Only ordinary approval route: after Application successfully precomputes the complete proposal, independently verify exact preparation confirmation/material subjects and perform one all-or-none authority append. Directory is not an ownership/soak bypass.'
+      description 'One complete preparation-backed approval operation after Application validates the configuration proposal. Reviews owns authority classification, conditional eligibility inputs, exact reuse and the all-or-none append; callers supply checked configuration and the existing clock callable, never a missing-subject decision.'
       metadata {
         intended_module 'src/agent_loadout/reviews.py'
-        signature '(guard: LockGuard, preparation: VerifiedPreparation, confirmation_id: str equal preparation_id, exact_subjects: tuple[SkillSubject, ...], pending: NoMissingSubjects | DirectoryPendingInputs(source: DirectoryCaptureSpec) | GitPendingInputs(source: GitCaptureSpec, minimum_soak: timedelta, observations: RevisionObservationState), now: UTC datetime) -> AuthorityWriteResult | LoadoutError'
-        gates 'Read current authority FIRST and derive the actual missing subject set; supplied pending variant must match that set and preparation Source kind, so NoMissingSubjects cannot bypass eligibility. Independently verify same-ID preparation confirmation and every exact subject against the retained selectable proposed item/material; reject duplicates, disallowed roles and every revoked tree before reuse/append. Multiple explicitly requested same-name alternatives are permitted as separate facts and select NONE for configuration. Completed exact subjects reuse existing facts, original times and IDs without Source/observation/soak dependency. For missing facts ONLY call updates.review_eligibility; for new Git facts durably advance floor BEFORE authority replacement. No live Source bytes/network; Directory has no observation or Git-soak gate.'
-        atomicity 'Re-read authority under same guard, preserve all existing facts and append every requested missing preparation-backed fact in ONE synchronized replacement or none. Mixed existing/new batch refuses entirely if any new subject fails; no partial approval batch or alternate grant route. Recorded/AlreadyRecorded is returned with exact IDs for Application Approved(precomputed proposal); PersistenceUncertain preserves requested IDs and exact possible effects, never a false no-effect refusal after a possibly visible append.'
-        exclusions 'No proposal computation/config edit, Plan save/apply, Publication or implicit approval/selection of all same-name alternatives. Application proposal refusal occurs BEFORE this call and creates no new approval; Reject never calls this gate or needs configuration. Pending soak leaves material unchanged; uncertain floor/authority persistence is explicit and never rolled back.'
+        signature '
+          (guard: LockGuard, preparation: VerifiedPreparation, confirmation_id: str,
+          exact_subjects: tuple[SkillSubject, ...], *, desired: DesiredPolicy,
+          locations: MachineBindings, utc_clock: Callable[[], datetime])
+          -> AuthorityWriteResult | LoadoutError | FinalizationFailure[LoadoutError]
+        '
+        gates '
+          Read current authority FIRST within approve; only bare ReviewAuthority continues.
+          Propagate read Error/FF[Error] before classification or writes. Independently require
+          confirmation_id == preparation_id, reject duplicate/wrong-role subjects and verify EVERY requested exact
+          subject against selectable PROPOSED material in this same preparation, including reused
+          subjects. Check sticky revocation for EVERY tree BEFORE reuse or conditional eligibility.
+          Multiple explicitly requested same-name alternatives remain separate facts and select no
+          configuration winner. Application has already validated its complete proposal.
+        '
+        classification '
+          Derive the actual missing set here ONLY. Exact subject/preparation retries reuse original
+          facts/times/IDs; otherwise choose an existing exact-subject witness deterministically by
+          derived ID. Associate IDs with exact subjects, never a clean-name-keyed map. If nothing
+          is missing, return AlreadyRecorded immediately: no current Provider/kind/root lookup,
+          observation read, eligibility call, utc_clock sample, floor or authority write.
+        '
+        eligibility '
+          For missing Directory facts call pure Updates.review_eligibility with preparation,
+          missing subjects, desired and locations; AFTER success sample utc_clock ONCE solely for
+          new-fact timestamps. No Git health/floor gate. For missing Git facts read observations
+          through Updates.read_observations under SAME guard. Only bare state permits sampling
+          utc_clock ONCE and calling the pure Git gate with preparation, missing subjects,
+          desired, observations and now; propagate Error/FF[Error] before clock or writes.
+          Reuse that SAME now for floor and new facts. Observation damage precedes pure Source
+          comparison; after healthy input the gate checks Source drift, observation association,
+          rollback and wait. No public pending sum, fake UTC/observations or current-scope resolver.
+        '
+        atomicity '
+          After all missing facts are eligible, perform the existing write-time authority reread.
+          Propagate Error/FF[Error]; only bare authority permits base/revocation validation and
+          preparation of the COMPLETE canonical missing batch and exact IDs BEFORE writes. Preserve existing facts unchanged. For NEW Git facts ONLY,
+          durably advance the floor first; unresolved floor persistence prevents authority append.
+          Then ONE checked synchronised authority replacement appends ALL missing facts or none.
+          Existing-only reuse and Directory never invoke advance_clock_floor. No partial batch.
+        '
+        effects '
+          Return existing Recorded/AlreadyRecorded exact IDs for the Application Approved report
+          with its SAME precomputed proposal. Authority uncertainty keeps exact before/after and
+          requested IDs; floor uncertainty keeps existing observation RecordPersistence refusal.
+          A durable floor may survive later authority failure: never roll it back or claim the
+          whole invocation effect-free. Required material/guard finalisation preserves the known
+          resource-free report; unexpected exceptions/cancellation remain original.
+        '
+        exclusions '
+          Application retains checked loading and pre-append proposal validation. Forward its
+          desired/machine values, not private _LoadedConfiguration or caller-projected pending
+          state. No proposal computation, human-config write, Source bytes/session/network, Plan,
+          Publication, implicit selection, new result union or approval/finalisation framework.
+          Reject/current authorisation/saved witnesses keep their existing dependencies.
+        '
+        error_construction '
+          Direct MissingApproval/RevokedTrees/SoakPending/ClockRollback facts use refuse, deriving
+          their permitted code/hint. Approval never invents PlanRecovery/checkpoint from a revoked
+          tree. Preserve floor persistence errors and canonical AuthorityWriteResult effects.
+          All current policy/clock/observation/authority checks remain with their existing owners.
+        '
       }
     }
     revoke = operation 'revoke' {
@@ -674,7 +1108,8 @@ model {
       description 'Append sticky exact-tree revocation under the one guard, even with an unresolved lifecycle attempt. It reports authority change, not implicit runtime removal.'
       metadata {
         intended_module 'src/agent_loadout/reviews.py'
-        signature '(guard: LockGuard, tree: TreeIdentity, reason: str, now: UTC datetime) -> AuthorityWriteResult | LoadoutError'
+        signature '(guard: LockGuard, tree: TreeIdentity, reason: str, now: UTC datetime) -> AuthorityWriteResult | LoadoutError | FinalizationFailure[LoadoutError]'
+        read_gate 'Only bare ReviewAuthority permits classification or append. Propagate read Error/FF[Error] before any invocation write; a known authority write is not subject to this pre-write refusal projection.'
         effects 'Strictly read current authority, preserve facts, append canonical immutable tree revocation atomically. Same existing logical tree revocation reuses its original fact/ID; cannot be undone/reapproved. No desired/locations, Source/network, observation state or soak/clock-floor requirement; now is explanatory UTC.'
       }
     }
@@ -685,6 +1120,12 @@ model {
         intended_module 'src/agent_loadout/reviews.py'
         signature '(target_library: Mapping[str, GenerationSkill], authority: ReviewAuthority) -> ApprovalRequirements | LoadoutError'
         contract 'Check full exact SkillSubject per target name, including archived/unexposed; choose lexicographically least derived matching ID. Empty Library yields empty requirements. Unapproved/revoked target refuses regardless of unchanged generation/topology; no Source/preparation/history/observation/soak/clock/material dependency.'
+        refusals '
+          requirements_for/check_requirements produce actual MissingApproval or RevokedTrees via
+          refuse; absent saved IDs never select replacement approval. These helpers possess no
+          saved Plan ID or checked Recovery route: no Replan/PlanRecovery/checkpoint fabrication.
+          The real Plan/Recovery owner alone supplies its separately established contextual hint.
+        '
       }
     }
     check_requirements = operation 'check_requirements' {
@@ -718,22 +1159,25 @@ model {
   agent_loadout.filesystem.private_tree_destination .references agent_loadout.filesystem.owned_stage 'borrow pinned stage; never arbitrary path' {
     #planned #internal
   }
-  agent_loadout.filesystem.private_tree_destination .creates agent_loadout.filesystem.private_file_destination 'exclusive scoped child files' {
+  agent_loadout.filesystem.private_tree_destination .creates agent_loadout.filesystem.private_file_destination 'filesystem-private child_file helper; ONLY write_stream owns the lease' {
     #planned #internal
   }
   agent_loadout.filesystem.copy_tree .references agent_loadout.filesystem.inspect_tree 'one shared native checked walker' {
     #planned
   }
-  agent_loadout.filesystem.copy_tree .calls agent_loadout.filesystem.write_stream 'write-all then same-byte processing' {
+  agent_loadout.filesystem.copy_tree .calls agent_loadout.filesystem.write_stream 'parent/raw/checked mode + validated native chunks; Result AFTER file close' {
     #planned #internal
   }
-  agent_loadout.filesystem.write_stream .references agent_loadout.filesystem.private_file_destination 'owns write/mode/fsync/finally cleanup' {
+  agent_loadout.filesystem.write_stream .references agent_loadout.filesystem.private_tree_destination 'borrow live parent only; never close or auto-seal it' {
     #planned #internal
   }
-  agent_loadout.filesystem.write_stream .calls agent_loadout.filesystem.file_consumer 'producer validated, destination sealed, THEN finish' {
+  agent_loadout.filesystem.write_stream .creates agent_loadout.filesystem.private_file_destination 'OWN child creation/write/seal/close on EVERY exit; no escaping writer lease' {
     #planned #internal
   }
-  agent_loadout.filesystem.copy_tree .references agent_loadout.filesystem.private_tree_destination 'confined private writer' {
+  agent_loadout.filesystem.write_stream .calls agent_loadout.filesystem.file_consumer 'write-all BEFORE update; validated exhaustion THEN seal/finish; Result AFTER close' {
+    #planned #internal
+  }
+  agent_loadout.filesystem.copy_tree .references agent_loadout.filesystem.private_tree_destination 'borrow root; own child-directory contexts; explicit checked-mode sealing' {
     #planned #internal
   }
 
@@ -764,7 +1208,7 @@ model {
   agent_loadout.source_acquisition.git_definition .references agent_loadout.source_acquisition.git_revision_spec 'revision: DERIVED origin/OID request only' {
     #planned #pure
   }
-  agent_loadout.source_acquisition.git_definition .references agent_loadout.source_acquisition.git_object_session 'bind(session): require LIVE matching origin/OID/acquired proof' {
+  agent_loadout.source_acquisition.git_definition .references agent_loadout.source_acquisition.git_object_session 'bind(session): shared Source-private LIVE exact acquired-proof check' {
     #planned #internal
   }
   agent_loadout.source_acquisition.git_definition .creates agent_loadout.source_acquisition.bound_inventory_source 'bind(session): reader retains real capture scope' {
@@ -773,7 +1217,7 @@ model {
   agent_loadout.source_acquisition.bound_inventory_source .references agent_loadout.source_acquisition.capture_spec 'readonly scope; expected/current equality' {
     #planned
   }
-  agent_loadout.source_acquisition.acquire_git .references agent_loadout.source_acquisition.git_revision_spec 'revision-only mechanical request, never inventory scope' {
+  agent_loadout.source_acquisition.acquire_git .references agent_loadout.source_acquisition.git_revision_spec 'Checked revision from selected projection or real inventory definition; no scope' {
     #planned #internal
   }
   agent_loadout.source_acquisition.source_inventory .contains agent_loadout.source_acquisition.inventory_skill 'complete path alternatives, not name map' {
@@ -809,10 +1253,10 @@ model {
   agent_loadout.source_acquisition.acquire_git .references agent_loadout.path_resolution.invocation_environment 'SAME explicit captured environment/PATH' {
     #planned
   }
-  agent_loadout.source_acquisition.acquire_git .references agent_loadout.path_resolution.process_runner 'SAME injected scoped executor; fetch finalizes before origin proof' {
+  agent_loadout.source_acquisition.acquire_git .references agent_loadout.process.process_runner 'SAME injected scoped executor; fetch finalizes before origin proof' {
     #planned
   }
-  agent_loadout.source_acquisition.acquire_git .references agent_loadout.path_resolution.scoped_process 'Borrow fetch I/O; check completion AFTER runner scope exit' {
+  agent_loadout.source_acquisition.acquire_git .references agent_loadout.process.scoped_process 'Borrow fetch I/O; check completion AFTER runner scope exit' {
     #planned #internal
   }
   agent_loadout.source_acquisition.git_object_session .creates agent_loadout.source_acquisition.acquired_commit 'Closed successful fetch + full commit identity, not age/safety' {
@@ -821,19 +1265,19 @@ model {
   agent_loadout.source_acquisition.git_object_session .references agent_loadout.path_resolution.invocation_environment 'fixed safe Git overlays over prepared PATH' {
     #planned #internal
   }
-  agent_loadout.source_acquisition.git_object_session .references agent_loadout.path_resolution.process_runner 'SAME executor; session owns registrations, never children/pipes' {
+  agent_loadout.source_acquisition.git_object_session .references agent_loadout.process.process_runner 'SAME executor; session owns registrations, never children/pipes' {
     #planned #internal
   }
-  agent_loadout.source_acquisition.git_object_session .references agent_loadout.path_resolution.scoped_process 'Borrowed one-request batch I/O; full object validation before producer EOF' {
+  agent_loadout.source_acquisition.git_object_session .references agent_loadout.process.scoped_process 'Borrowed one-request batch I/O; full object validation before producer EOF' {
     #planned #internal
   }
-  agent_loadout.source_acquisition.git_object_session .references agent_loadout.path_resolution.process_exit 'Raw terminal facts only AFTER each runner scope closes' {
+  agent_loadout.source_acquisition.git_object_session .references agent_loadout.process.process_exit 'Raw terminal facts only AFTER each runner scope closes' {
     #planned #internal
   }
   agent_loadout.source_acquisition.git_object_session .references agent_loadout.filesystem.owned_stage 'borrow checked object bytes; never dispose or close the caller base lease' {
     #planned #internal
   }
-  agent_loadout.source_acquisition.git_object_session .calls agent_loadout.filesystem.write_stream 'raw object walk; common destination writer' {
+  agent_loadout.source_acquisition.git_object_session .calls agent_loadout.filesystem.write_stream 'parent/raw/mapped mode + validated blob chunks; filesystem OWNS file through close' {
     #planned #internal
   }
   agent_loadout.source_acquisition.bound_inventory_source .creates agent_loadout.source_acquisition.source_inventory 'inspect_inventory(): complete measured scope, no retained bytes' {
@@ -851,7 +1295,7 @@ model {
   agent_loadout.source_acquisition.bound_inventory_source .calls agent_loadout.filesystem.open_tree_destination 'capture_inventory: generated slots; close writers before independent reread' {
     #planned #internal
   }
-  agent_loadout.source_acquisition.bound_inventory_source .calls agent_loadout.filesystem.copy_tree 'Directory capture_inventory: ONE native walker' {
+  agent_loadout.source_acquisition.bound_inventory_source .calls agent_loadout.filesystem.copy_tree 'Directory capture: ONE walker; validated native producer + owning write_stream' {
     #planned #internal
   }
   agent_loadout.source_acquisition.bound_inventory_source .calls agent_loadout.filesystem.inspect_tree 'Full measurement/revalidation; independent capture destination reread' {
@@ -884,10 +1328,10 @@ model {
   agent_loadout.source_acquisition.git_material .references agent_loadout.source_acquisition.git_object_session 'Borrow matching LIVE proof/objects; origin/revision DERIVED' {
     #planned #internal
   }
-  agent_loadout.source_acquisition.bind_source_material .references agent_loadout.domain.source_provenance 'typed real selected provenance; no CaptureSpec' {
+  agent_loadout.source_acquisition.bind_source_material .references agent_loadout.domain.source_provenance 'Expected provenance correlated to exact target by Application; no inventory scope' {
     #planned #pure
   }
-  agent_loadout.source_acquisition.bind_source_material .references agent_loadout.source_acquisition.git_object_session 'Git overload: check LIVE exact origin/OID/pinned acquired proof' {
+  agent_loadout.source_acquisition.bind_source_material .references agent_loadout.source_acquisition.git_object_session 'Git overload: shared Source-private LIVE exact acquired-proof check' {
     #planned #internal
   }
   agent_loadout.source_acquisition.bind_source_material .creates agent_loadout.source_acquisition.source_material 'closed checked borrowing binding; no acquisition' {
@@ -899,7 +1343,10 @@ model {
   agent_loadout.source_acquisition.materialize_skill .references agent_loadout.source_acquisition.source_material 'Canonical borrowed selected Source input; no process dependencies' {
     #planned #internal
   }
-  agent_loadout.source_acquisition.materialize_skill .calls agent_loadout.filesystem.copy_tree 'Directory provenance copy' {
+  agent_loadout.source_acquisition.materialize_skill .references agent_loadout.source_acquisition.git_object_session 'Git selected walk: SAME borrowed objects and owning write_stream; no file-writer lease' {
+    #planned #internal
+  }
+  agent_loadout.source_acquisition.materialize_skill .calls agent_loadout.filesystem.copy_tree 'Directory selected copy: SAME walker/validated producer/owning file operation' {
     #planned
   }
   agent_loadout.source_acquisition.materialize_skill .calls agent_loadout.filesystem.inspect_tree 'independent destination subject verification' {
@@ -917,6 +1364,10 @@ model {
   }
   agent_loadout.updates.preparation_request .references agent_loadout.source_acquisition.git_capture_spec 'Git request variant' {
     #planned
+    description '
+      Only source is the GitCaptureSpec. GitPreparation.minimum_soak is separate checked policy
+      evidence, never part of this Source scope or the derived GitRevisionSpec.
+    '
   }
   agent_loadout.updates.preparation_request .contains agent_loadout.updates.preparation_choices 'runtime authored references only; request is never persisted' {
     #planned #internal
@@ -941,6 +1392,10 @@ model {
   }
   agent_loadout.updates.preparation_body .references agent_loadout.updates.revision_observation 'Git evidence, never approval' {
     #planned
+    description '
+      GitObservation retains this exact durable fact plus one historical prepared_minimum_soak.
+      The wait belongs to body evidence, not RevisionObservation or its origin/OID identity.
+    '
   }
   agent_loadout.updates.staged_preparation .references agent_loadout.filesystem.owned_stage 'Application owns lifetime/disposal; moved or possible install is never unused cleanup' {
     #planned #internal
@@ -948,13 +1403,29 @@ model {
   agent_loadout.updates.staged_preparation .contains agent_loadout.updates.preparation_body 'independently verified staged identity' {
     #planned #internal
   }
+  agent_loadout.updates.installed_preparation .contains agent_loadout.updates.preparation_body '
+    exact resource-free facts, not present-integrity permission
+  ' {
+    #planned #pure #internal
+  }
+  agent_loadout.updates.installed_preparation .references agent_loadout.updates.prepared_tree_ref '
+    exact immutable ID/material refs; no live material lease
+  ' {
+    #planned #pure #internal
+  }
   agent_loadout.updates.verified_preparation .contains agent_loadout.updates.preparation_body 'body-owned subjects and manifests' {
     #planned
   }
   agent_loadout.updates.prepared_tree_ref .references agent_loadout.updates.verified_preparation 'resolve ID/tree key in checked scope' {
     #planned
   }
-  agent_loadout.updates.read_observations .calls agent_loadout.filesystem.read_regular 'checked strict whole-document read' {
+  agent_loadout.updates.read_observations .calls agent_loadout.filesystem.read_regular 'only bare checked bytes/absence permit interpretation' {
+    #planned
+  }
+  agent_loadout.updates.record_first_observation .calls agent_loadout.updates.read_observations 'fresh checked before state under THIS guard; both refusal arms stop the write' {
+    #planned
+  }
+  agent_loadout.updates.repair_observations .calls agent_loadout.updates.read_observations 'only bare checked supported damage matching confirmation permits repair' {
     #planned
   }
   agent_loadout.updates.read_observations .reads agent_loadout.observations 'missing/corrupt is damage, not bootstrap' {
@@ -1012,10 +1483,24 @@ model {
   agent_loadout.updates.install_preparation .writes agent_loadout.preparations.material 'durable immutable bundle, before approval' {
     #planned
   }
-  agent_loadout.updates.install_preparation .creates agent_loadout.updates.verified_preparation 'Durable full verify; pending outer session completion/report classification' {
-    #planned
+  agent_loadout.updates.install_preparation .creates agent_loadout.updates.installed_preparation '
+    new DurableChange OR successfully verified reuse; all installed-read leases already closed
+  ' {
+    #planned #internal
   }
-  agent_loadout.updates.install_preparation .references agent_loadout.filesystem.atomic_mutation_outcome 'Visible/unknown install retains exact ID/material before late session failure' {
+  agent_loadout.updates.install_preparation .calls agent_loadout.updates.read_preparation '
+    private required installed verify; Error/FF[Error] cannot erase known NEW DurableChange
+  ' {
+    #planned #internal
+  }
+  agent_loadout.updates.install_preparation .references agent_loadout.errors.finalization_failure '
+    required late verification error + actual owned closes; NEVER a live lease primary
+  ' {
+    #planned #pure #internal
+  }
+  agent_loadout.updates.install_preparation .references agent_loadout.filesystem.atomic_mutation_outcome '
+    DurableChange establishes facts; preserve ORIGINAL visible/unknown outcome, optionally FF
+  ' {
     #planned #internal
   }
   agent_loadout.updates.install_preparation .references agent_loadout.updates.revision_observation_state 'Git ONLY: freshly checked exact durable fact; not reader-owned policy' {
@@ -1033,10 +1518,15 @@ model {
   agent_loadout.updates.read_preparation .references agent_loadout.updates.preparation_body 'verify sole canonical choice keys and inventory-owned capture scope' {
     #planned
   }
+  agent_loadout.updates.read_preparation .references agent_loadout.errors.finalization_failure '
+    failure-only FF[Error] after ALL partial read resources close
+  ' {
+    #planned #pure #internal
+  }
   agent_loadout.updates.review_eligibility .references agent_loadout.updates.verified_preparation 'prepared Source identity comes only from body.proposed_inventory.scope' {
     #planned
   }
-  agent_loadout.updates.review_eligibility .references agent_loadout.updates.revision_observation_state 'current Git wait and honest floor' {
+  agent_loadout.updates.review_eligibility .references agent_loadout.updates.revision_observation_state 'exact origin/OID first observation and floor; current wait belongs to Git policy' {
     #planned
   }
   agent_loadout.updates.read_rejections .references agent_loadout.updates.verified_preparation 'borrow LIVE exact immutable evidence and bound decisions container' {
@@ -1048,8 +1538,15 @@ model {
   agent_loadout.updates.read_rejections .references agent_loadout.updates.rejection_record 'existing format/version, filename-derived identity and exact subject roles' {
     #planned #internal
   }
-  agent_loadout.updates.read_rejections .calls agent_loadout.filesystem.read_regular 'own safe per-record reads; close all handles, no partial tuple' {
+  agent_loadout.updates.read_rejections .calls agent_loadout.filesystem.read_regular '
+    filesystem closes each file; history stops on the original read Error or FF[Error]
+  ' {
     #planned #internal
+  }
+  agent_loadout.updates.read_rejections .references agent_loadout.errors.finalization_failure '
+    complete tuple/Error retained with actual history-close failures; no live primary
+  ' {
+    #planned #pure #internal
   }
   agent_loadout.updates.propose_configuration .references agent_loadout.updates.verified_preparation 'read body.choices and inventory.scope; no separate choices input' {
     #planned
@@ -1081,6 +1578,11 @@ model {
   agent_loadout.updates.record_rejection .writes agent_loadout.preparations.decisions 'append history; immutable body unchanged' {
     #planned
   }
+  agent_loadout.updates.record_rejection .calls agent_loadout.filesystem.read_regular 'exact NOREPLACE occupant only; no reuse after read or close refusal' {
+    #planned
+  }
+  agent_loadout.updates.record_rejection .calls agent_loadout.filesystem.synchronize_exact_after 'Confirm durability of the exact matching occupant without rewriting' { #planned }
+  agent_loadout.updates.record_rejection .calls agent_loadout.errors.finalization_failure 'Keep the durable event or original refusal through owned closure' { #planned }
   agent_loadout.updates.record_rejection .references agent_loadout.updates.verified_preparation 'requested append/exact retry only; not unrelated history contents' {
     #planned
   }
@@ -1112,7 +1614,13 @@ model {
   agent_loadout.reviews.read_authority .reads agent_loadout.review_authority 'strict current authority; never restore' {
     #planned
   }
-  agent_loadout.reviews.read_authority .calls agent_loadout.filesystem.read_regular 'checked private whole-record bytes' {
+  agent_loadout.reviews.read_authority .calls agent_loadout.filesystem.read_regular 'only bare checked private bytes/absence permit interpretation' {
+    #planned
+  }
+  agent_loadout.reviews.approve .calls agent_loadout.reviews.read_authority 'own initial classification and existing write-time validation' {
+    #planned
+  }
+  agent_loadout.reviews.approve .calls agent_loadout.updates.read_observations 'missing Git facts ONLY; no caller health preflight or reuse dependency' {
     #planned
   }
   agent_loadout.reviews.approve .references agent_loadout.updates.verified_preparation 'exact same-ID material and subjects' {
@@ -1131,6 +1639,9 @@ model {
     #planned
   }
   agent_loadout.reviews.approve .writes agent_loadout.review_authority 'no partial approval set or rollback' {
+    #planned
+  }
+  agent_loadout.reviews.revoke .calls agent_loadout.reviews.read_authority 'both refusal arms stop before classification or write' {
     #planned
   }
   agent_loadout.reviews.revoke .creates agent_loadout.reviews.revocation 'sticky tree authority, no live removal' {
@@ -1161,7 +1672,7 @@ model {
     #planned
   }
 
-  agent_loadout.source_acquisition.git_object_session .references agent_loadout.filesystem.private_tree_destination 'non-native walk; SAME confined destination writer' {
+  agent_loadout.source_acquisition.git_object_session .references agent_loadout.filesystem.private_tree_destination 'borrow parent; explicit child_directory/seal(logical0755); files ONLY through write_stream' {
     #planned #internal
   }
   agent_loadout.source_acquisition.manifest_processing .creates agent_loadout.source_acquisition.tree_manifest 'one content digest feeds manifest and canonical node framing' {
@@ -1172,6 +1683,10 @@ model {
   }
   agent_loadout.updates.build_preparation .references agent_loadout.updates.preparation_request 'runtime-only resolved Source input and authored choice references' {
     #planned #internal
+    description '
+      GitPreparation supplies its initial checked minimum_soak directly to the builder; no lookup,
+      clock or Source-policy dependency is hidden behind capture.
+    '
   }
   agent_loadout.updates.install_preparation .references agent_loadout.updates.staged_preparation 'consume exact checked stage only after classified install' {
     #planned #internal

@@ -13,6 +13,7 @@ specification {
   relationship calls
   relationship reads
   relationship writes
+  // Logical/type association, not a runtime import unless the fact explicitly says so.
   relationship references
   relationship discovers
   relationship selects
@@ -47,10 +48,10 @@ specification {
 
 global {
   predicateGroup coarse_projection {
+    // Native owner projection retains detailed calls, callbacks, storage and logical references.
+    // Structural membership, variants and conformance are not collaboration.
     exclude
-      * -> * where (
-        source.kind is type or source.kind is contract or source.kind is operation or target.kind is type or target.kind is contract or target.kind is operation
-      ) and kind is not reads and kind is not writes
+      * -> * where kind is contains or kind is variant_of or kind is conforms_to
   }
   styleGroup implementation_status {
     style element.tag == #implemented {

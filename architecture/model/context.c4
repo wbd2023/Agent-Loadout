@@ -25,6 +25,7 @@ model {
     }
     application = module 'Application coordinator' {
       #planned
+      description 'Planned coordinator consumes closed value/error channels before dependent work. A routing/helper/allocation/stage failure-only FinalizationFailure is terminal, never a route, material, Inputs or permission; finish only required owner teardown/permitted disposal and flatten later failures once. No Source factory timing change or generic execution framework.'
     }
     domain = module 'Domain model' {
       #pure #partial
@@ -46,8 +47,30 @@ model {
       #partial
       description 'Pure schema-1 parsing/encoding exists. Target schema-2 replacement is planned; file I/O belongs to Application.'
     }
-    path_resolution = module 'Location and path resolution' {
+    path_syntax = module 'POSIX path syntax' {
+      #pure #implemented
+      description 'Shared lexical grammar only; no path resolution, placement, I/O or filesystem permission.'
+      metadata {
+        implementation 'src/agent_loadout/path_syntax.py'
+        interface 'parse_absolute(value: str) -> PurePosixPath | None; parse_relative(value: str) -> PurePosixPath | None'
+        semantics 'Return a parsed path only when the original spelling is canonical. Absolute machine roots permit literal backslashes; portable relative selections do not. Callers own their boundary checks and refusal attribution.'
+      }
+    }
+    path_resolution = module 'Invocation and path resolution' {
       #planned
+      description 'Planned paths.py owns only InvocationEnvironment, ResolvedPaths and resolve_paths: one captured invocation and placement values, no binding policy or execution ownership.'
+    }
+    process = module 'Scoped process execution' {
+      #planned
+      description 'Planned process.py owns finite command values, the injected ProcessRunner, borrowed ScopedProcess I/O and terminal ProcessExit. Tool semantics stay with Source/native owners.'
+    }
+    installation = module 'Installation admission and bootstrap' {
+      #planned
+      description 'Planned installation.py owns strict binding codecs, startup routing, Pending election, bootstrap and LifecycleLock admission. Checked filesystem mechanics do not parse binding records or interpret StartupRoute.'
+    }
+    orphans = module 'Private-stage reclamation' {
+      #planned
+      description 'Planned orphans.py owns complete checked claim/catalog loading, private snapshot/lease association, immutable discovery, fresh confirmation and confined disposal. Application only admits and delegates authored inputs.'
     }
     updates = module 'Update preparation' {
       #planned

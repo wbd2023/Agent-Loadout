@@ -78,8 +78,8 @@ one claim-owned root/permanent lock per storage namespace. The latter is not red
 two-HOME/one-XDG probe showed that creating empty authority in place could let HOME B adopt HOME A's
 lock inode without an attacker. One HOME anchor cannot arbitrate another HOME's shared XDG target.
 
-The paths-owned private `_claim_pending_binding(paths, proposed)` is the finite pre-lock seam for
-explicit bootstrap only. Checked storage-parent creation makes missing tool parents `0700`,
+The installation-owned private `_claim_pending_binding(paths, proposed)` is the finite pre-lock seam
+for explicit bootstrap only. Checked storage-parent creation makes missing tool parents `0700`,
 preserves existing modes and synchronizes/rechecks child-before-parent ancestry. The shared private
 filesystem `_write_record` and `_synchronize_entry` mechanics publish a complete synchronized
 canonical private sibling at the fixed Pending leaf with expected absence and `NOREPLACE`.
@@ -99,6 +99,35 @@ empty records belong to initial sealing/stage promotion; ordinary final acquisit
 Bound/root/held-inode identity only. Each use case owns required record health, so observation
 damage cannot make its own repair route unreachable or reset Reviews.
 
+Ownership stays explicit: `paths.py` captures invocation and resolves standard placement;
+`installation.py` owns binding records, routing, both elections, bootstrap and LifecycleLock.
+`process.py` owns native child execution. Filesystem retains the physical LockGuard and private
+`_hold_catalog_lock`, not a binding parser or StartupRoute interpreter. Installation supplies
+read-only binding/phase evidence through its private guard producer; the SAME held inode survives
+Pending, durable Bound-stage and final admission without a second manager or context owner.
+
+Catalog/bootstrap factory construction remains inert; operational effects/refusals are entry VALUES
+and failed-entry cleanup finishes before yielding an error. Application explicitly selects the
+context, then its private `_catalog_phase` alone performs enter, named whole-phase callback, exit
+and guard completion attachment. Installation still owns acquisition and physical closure.
+The [canonical phase contract](../rewrite-plan.md#private-application-catalog-phases) defines the
+mechanics and concrete-owner projections, including Preparation's install evidence before required
+Source completion and complete report assembly. It changes no public return type or CLI union.
+Sources retain semantic completion; existing owners retain disposition/deletion. No resource
+framework, effect registry, new route or result algebra is introduced. Bootstrap entry refusals
+keep the latest durable milestone of this invocation and the original cause, including a durable
+promotion followed by failed final verification. Unexpected exceptions/cancellation remain
+unchanged. Operational LoadoutError is never raised. Every FinalizationFailure exits 1.
+
+Retained material opens through the existing unguarded operation only AFTER successful initial
+scope finalisation and concrete-owner projection, using the exact verified generation and names
+with full runtime/store/root binding, identity, descriptor and content rechecks. Missing/drifting/
+pruned bytes fail closed. This can change refusal precedence during concurrent pruning; neither
+old guarded opening nor the new ordering reserves later unlocked copy inputs. No reservation,
+fallback or stronger retention guarantee is implied, and final baseline/Plan freshness is unchanged.
+The helper centralises repeated mechanics without acquiring Source or disposal authority.
+This remains planned design, not implementation or new behavioural proof.
+
 The later single-user changeover remains manual: stop the old publisher, preserve verified backups
 and detach conflicting old integration before ordinary fresh bootstrap. There is no migration
 guard, old-inode promotion, imported approval privilege or legacy normal-startup branch. Detailed
@@ -114,10 +143,22 @@ The resolved immutable `StateRootBinding` supplies the canonical namespace for c
 identity stays portable. The binding is not a guard, session owner or permission; final install
 rechecks the SAME Bound identity. A stage name alone never permits deletion.
 
-The accepted built-in orphan workflow inspects recognized bound private stages and requires a
-fresh complete claim scan, positive directory-flock liveness exclusion, matching snapshot/
-confirmation IDs and a human's exact selected StageIDs before deletion. It shares existing private
-disposal mechanics and distinguishes journal/receipt-owned work from unreferenced stages.
+The accepted built-in orphan workflow delegates whole `inspect` and `reclaim` operations to
+`orphans.py` within Application's explicitly selected existing-final `_catalog_phase` callback.
+Orphans owns complete checked Plan/journal/ancestor loading, reuses canonical read-only
+AttemptLineage derivation and
+keeps independent root leases associated with original immutable entries through confirmation,
+all-selection binding preflight, disposal and parent sync. No public leased snapshot, Application
+lease join/order protocol or Applier orphan policy remains. Both IDs and every exact selected
+StageID validate before any chmod/delete.
+
+The same private disposal primitive still serves caller-owned, durable-receipt and fresh NoRef
+authorities without conflating them. Reclamation pre-effect failures are Refused values retaining
+all authored inputs and any complete snapshot; after ANY incomplete disposal, preserve actual
+CleanupIncomplete effects. Orphans closes all private resources before returning, wrapping known
+snapshot/error/result in the SAME FinalizationFailure value when teardown fails. The Application
+phase helper combines later guard errors without losing effects or claiming completed success.
+
 Shared bootstrap NonceStage, Git-object/cache stages, installed/borrowed roots, record siblings and
 unknown names are excluded. No orphan ledger, automatic cleanup, plugin cleanup or resume command
 is introduced. See `program_orphan_reclamation`, `orphan_reclamation` and the

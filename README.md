@@ -28,7 +28,7 @@ model: module ownership, significant domain types, structural contracts and sele
 collaborations. It is not an exhaustive class/function inventory or generated source-code mirror.
 Domain meaning, decision rationale, exact signatures and executable proof retain their own owners.
 
-Start with **Program modules and implementation status**. Every module navigates into its important
+Start with **Program collaborations and implementation status**. Each module links to its important
 typed contracts:
 
 - Policy and Harness bindings: `program_target_policy`, `program_harness_bindings`.
@@ -43,8 +43,11 @@ typed contracts:
 - First Publication: `initialization`; TWO independent bootstrap elections and their identity
   rationale: `program_bootstrap_binding`, `bootstrap_binding` and
   [ADR0002](docs/adr/0002-separate-portable-policy-and-machine-locations.md).
-- Interrupted work: `recovery_before_commit`, `recovery_after_commit`,
-  `recovery_revoked_predecessor`, `recovery_prune`.
+- Placement and execution: Paths owns captured invocation/standard placement; `process.py` owns
+  scoped native execution, shown in `program_process_contracts` and `process_execution`.
+- Recovery: `recovery_admission` for checked membership, owner classification and exact sync;
+  then `recovery_before_commit`, `recovery_after_commit`, `recovery_revoked_predecessor` or
+  `recovery_prune` for the distinct continuations.
 - Built-in private orphan inspection/reclamation: `program_orphan_reclamation`,
   `orphan_reclamation`; [contract](docs/rewrite-plan.md#built-in-orphan-reclamation).
   This is not generation Prune or automatic cleanup.
@@ -62,6 +65,12 @@ The [complete contract coverage index](docs/rewrite-plan.md#complete-program-con
 links the remaining proof views and owning invariants. The entry views summarize responsibilities;
 specialized views retain initialization, Recovery, process, trust and resource-lifetime detail.
 
+Detailed protocols have one owning trace. Use-case views retain caller ordering, correlated inputs
+and explicit result gates, then link to that trace instead of copying its internal algorithm.
+`configured_topology_handoff` is the shared topology/quiescence protocol, not a PublishDesired-only
+walkthrough. `bootstrap_binding` distinguishes ordinary admission from explicit bootstrap and the
+common catalogue-phase protocol.
+
 The [extension and change map](docs/rewrite-plan.md#extension-and-change-ownership) distinguishes
 mechanical adapters from provenance, trust, native-effect or identity changes. Inventory readers,
 selected material bindings, shared Harness projection and Planner-owned reports/prerequisites keep
@@ -71,24 +80,70 @@ Git policy/provenance and pure processing values are implemented data; Git acqui
 mutation, target parsers and every lifecycle/native integration remain planned. Actual configured
 client/reload behavior and power-loss durability are later proof gates, not model-validation claims.
 
+Planned `installation.py` owns binding admission, bootstrap and LifecycleLock; filesystem retains
+physical LockGuard mechanics without interpreting StartupRoute or binding records. Catalog and
+bootstrap factories remain inert with one entry error-value channel and one acquisition owner.
+Application selects the route; one private `_catalog_phase` runs a named whole-phase callback,
+exits the selected context, then attaches ordered guard failures. Concrete use-case owners retain
+semantic projection, Source completion and stage disposition/deletion. This is not a resource
+framework or new result algebra. The
+[canonical phase contract](docs/rewrite-plan.md#private-application-catalog-phases) keeps public
+return types and the closed CLI primary union unchanged. Operational errors are VALUES.
+Unexpected exceptions/cancellation remain original. The existing flat `FinalizationFailure`
+preserves effects and exits 1.
+Schema remains scope-free; none of this lifecycle is implemented in the schema-1 baseline.
+
 Planned generation staging derives material from saved intent: Source for every newly staged
 Desired/Initialize Library entry, exact retained survivors for revoked removal/safe Recovery,
 and no preparation input or persisted per-name route map. The four-argument stage interface takes
 an immutable `StateRootBinding` solely for canonical bound stage naming, not a live guard.
-Root writers explicitly seal before consumer completion; immutable install consumes only the
-direct candidate child, not its outer lease. Recovery normalizes exact journal evidence before
-constructing a checkpoint, and terminal receipts retain original unused staging operands.
+Planned `filesystem.write_stream(parent, raw, mode, chunks, consumer)` owns the exclusive child-file
+writer: validate producer exhaustion, explicitly seal, finish, close ALL output descriptors, THEN
+return the result. Source never creates/borrows `PrivateFileDestination` or calls file `seal()`.
+Native exhaustion must include EOF AND canonical source-stability checks; the current raw iterator
+and later context-exit check cannot satisfy that order unchanged. Git exhaustion verifies the full
+body/trailer/object ID, not process EOF. Required producer scopes and terminal SourceSession
+completion remain separate semantic-owner gates, not writer side effects.
+Directory/root seal remains explicit after validated, sealed and closed children. ONE full
+postassembly Generation-owned candidate walk verifies all copied trees and complete layout; no extra
+unconditional per-tree Generation walk is added. Source-owned destination verification stays
+distinct.
+Retained input opens through existing `open_retained_material` only after initial scope
+finalisation succeeds, with full identity/content rechecks and no pruning reservation or fallback.
+Its real lease closes after unlocked building/staging and before final guarded work; it never enters
+Applier execution. Immutable install consumes only the direct candidate child, not its outer lease.
+Whole-generation reuse is verified before compilation; a late occupied slot stops the compiled
+move without adopting the occupant. Recovery admits only a classified owner from complete checked
+journal membership; terminal receipts retain their original unused staging operands.
+Installed status describes visible state; dependent changes prove terminal authority separately.
+The [catalogue policy](docs/rewrite-plan.md#journal-catalogue-cost-and-retention) reuses unchanged
+proofs within one guard without treating unreadable history as absent.
+
+Planned journal state stores `Ready(n) | InFlight(n)` with only the completed count. An in-flight
+operation is `Program[n]`; `Ready(len(Program))` has no remaining operation. Historical
+`FailureObservation.operation_index` remains intact.
+Receipt cleanup uses `Pending | Completed`: Pending means completion unproved, including partial
+chmod/deletion or an absent root with unconfirmed parent/progress durability. Completed requires
+exact root absence, parent synchronisation and durable required progress. The SAME receipt-bound
+remover resumes work; terminal authority and receipts still share one durable replacement, and
+unrelated work stays allowed.
 
 The planned `orphans` and exact-confirmed `reclaim-orphans --stage ... --snapshot ... --confirm ...`
-workflow uses directory-flock liveness plus a strict complete claim scan and fresh snapshot.
-It excludes installed/borrowed/cache/shared-bootstrap/unknown material, has no force/age/all
-selector, and adds no orphan ledger or resume command. A later stable empty inventory does not
-retroactively settle historical root-removal/parent-sync uncertainty.
+workflow delegates whole operations to `orphans.py` inside Application's direct installation guard.
+Orphans owns complete checked claims/canonical lineage reuse, independent directory-flock leases,
+fresh snapshot confirmation, all-selection preflight, disposal and resource-free results; no
+public leased-snapshot/join/order protocol escapes. Refused retains all authored inputs and known
+snapshot; partial removal remains CleanupIncomplete. Scope-close errors preserve either inside
+the same FinalizationFailure value. Installed/borrowed/cache/shared-bootstrap/unknown material is
+excluded, with no force/age/all selector, orphan ledger or resume command. Later stable empty
+inventory never settles historical root-removal/parent-sync uncertainty.
 
 Implemented nodes name real Python symbols and metadata. Planned nodes instead declare intended
 ownership, important fields, typed inputs/results, effects, lifetimes, identity and refusals.
 Structural conformance is not inheritance/imports; supplied-callable dispatch is not filesystem
-coupling to processors. The module projection filters detail rather than inventing import cycles.
+coupling to processors. Coarse collaborations derive from detailed relationships and retain
+genuine module-only facts; logical/type references are not automatically runtime imports.
+Refusal alternatives have their own model identities; visual families are not synthetic variants.
 The complete contract coverage index links the supported normal-workflow and implemented views.
 
 From the root of this `rewrite` worktree, with Node >=22.22.3 and Corepack available, install
@@ -144,6 +199,10 @@ only when there are no Directory Providers. Roots must be lexically normalised a
 literal backslashes in machine-local directory names are supported. Portable relative Skill paths
 retain their stricter grammar. Existence and no-follow checks happen during inspection, not parsing.
 
+`path_syntax.py` owns the pure lexical grammar shared by configuration and filesystem entry points.
+It rejects noncanonical spellings instead of resolving or rewriting them. Each caller retains its
+own input checks, refusal reporting and filesystem safety responsibilities.
+
 `config.encode_desired(policy)` and `config.encode_locations(locations)` reconstruct compact,
 newline-free UTF-8 JSON from validated values. `config.desired_id` and `config.locations_id` hash
 those bytes under separate versioned domains. Whitespace, object-key order, and JSON escape spelling
@@ -197,6 +256,11 @@ unsupported entry types and special permission bits. It explicitly visits every 
 directory order before passing completed values to its directory consumer; an uninterested reducer
 cannot skip safety checks. Each factory creates fresh, single-use state after classification and
 permission checks.
+
+`open_directory_root` transfers ownership to each newly opened descriptor BEFORE closing the old
+one. A close that fails after releasing its fd is never retried; the new pin still closes while the
+original failure propagates. Its public regression uses real opens/closes with OS-boundary fault
+injection, rather than a runtime replacement.
 
 Native observation requires Python's filesystem encoding and error handler to be UTF-8 and
 `surrogateescape`. Both `open_directory_root` and `inspect_tree` check this before native I/O and

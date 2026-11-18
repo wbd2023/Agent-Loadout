@@ -52,7 +52,9 @@ views {
         agent_loadout.source_acquisition.directory_tree -> agent_loadout.source_acquisition.observe_tree 'Supply self._read + DirectoryProvenance'
         agent_loadout.source_acquisition.observe_tree -> agent_loadout.skill_metadata.skill_metadata_consumer 'Construct one fresh metadata observer'
         agent_loadout.source_acquisition.observe_tree -> agent_loadout.source_acquisition.directory_tree 'Call read(metadata)'
-        agent_loadout.source_acquisition.directory_tree -> agent_loadout.filesystem.open_directory_root 'Pin configured root; capture fstat'
+        agent_loadout.source_acquisition.directory_tree -> agent_loadout.filesystem.open_directory_root 'Pin configured root; capture fstat' {
+          description 'Component handover stores the newly opened descriptor as owned BEFORE attempting the old descriptor close. If that real close releases its fd and then fails, never retry the old fd or lose the new one; unwind all currently owned handles and preserve the original error. The public test_root_handover_preserves_close_failure_and_closes_new_pin regression uses real opens/closes with OS-boundary fault injection.'
+        }
         alt {
           when 'Initial root open refuses: return' {
             agent_loadout.source_acquisition.directory_tree -> agent_loadout.errors.loadout_error 'Return attributed root refusal' {
@@ -196,7 +198,7 @@ views {
           description 'A failed read/update calls no file finish, including no metadata EOF validation. If an observer finish fails at actual EOF, do not call primary.finish(). If a stability check fails after finish, discard the provisional result. The failed entry is not added and its parent does not finish; already completed earlier siblings need not be undone.'
         }
         agent_loadout.filesystem.inspect_tree -> agent_loadout.source_acquisition.directory_tree 'Unwind handles; propagate actual failure' {
-          description 'Checked contexts and owned entry/path descriptors close while unwinding. No tree result escapes. Source attributes the actual failure as LoadoutError; no frontmatter parsing or accepted inspection follows this terminal branch.'
+          description 'Attempt every owned readable/entry/path descriptor close once, never the borrowed root. Required close failure on an otherwise successful path prevents acceptance. During exception/cancellation unwind, preserve the ORIGINAL primary identity and cause; secondary native close failures become exception notes. Only declared Source failures are attributed as LoadoutError; arbitrary exceptions/cancellation remain original. No tree result, frontmatter parse or accepted inspection follows this terminal branch. Evidence: public filesystem close-failure regressions and AL-CHECK-006.'
         }
       }
     }
