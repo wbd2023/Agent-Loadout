@@ -196,6 +196,24 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.reviewer.path")
         )
 
+    def test_non_ipv6_literal_cannot_become_a_dns_origin(self) -> None:
+        record = empty_desired_record()
+        record["sources"] = {
+            "alice": {
+                "kind": "git",
+                "repository": "https://[v1.example]/skills.git",
+                "skill_roots": ["skills"],
+                "minimum_soak_seconds": 0,
+            }
+        }
+
+        result = parse_desired(json.dumps(record))
+
+        assert isinstance(result, LoadoutError), result
+        self.assertEqual(
+            (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.alice.repository")
+        )
+
     def test_invalid_git_origins_boolean_soak_and_overlapping_roots_are_refused(self) -> None:
         record = empty_desired_record()
         git_source_record = {

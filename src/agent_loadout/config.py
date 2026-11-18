@@ -5,7 +5,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import chain
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import Protocol, assert_never, cast
 from urllib.parse import urlsplit
@@ -25,6 +24,7 @@ from .model import (
     LibraryState,
     ProviderPolicy,
 )
+from .path_syntax import parse_absolute, parse_relative
 from .records import decode_json, encode_canonical_json, record_id
 from .schema import Additions, Desired, LibraryEntry, Loadout, Locations, Source
 
@@ -418,7 +418,7 @@ def _parse_git_repository(value: object, address: Address[ValueNode]) -> str | L
     ):
         return _record_error(address, _CREDENTIAL_FREE_HTTPS_REQUIRED)
 
-    if ":" in host:
+    if url.netloc.startswith("["):
         try:
             host = f"[{ipaddress.IPv6Address(host).compressed}]"
         except ValueError:
@@ -777,27 +777,14 @@ def _check_hex(value: object, address: Address[ValueNode], *, width: int) -> str
 
 
 def _check_absolute_path(value: object, address: Address[ValueNode]) -> str | LoadoutError:
-    if not isinstance(value, str) or "\x00" in value:
-        return _record_error(address, _ABSOLUTE_PATH_REQUIRED)
-
-    posix_path = PurePosixPath(value)
-    if (
-        not posix_path.is_absolute()
-        or value.startswith("//")
-        or ".." in posix_path.parts
-        or str(posix_path) != value
-    ):
+    if not isinstance(value, str) or parse_absolute(value) is None:
         return _record_error(address, _ABSOLUTE_PATH_REQUIRED)
 
     return value
 
 
 def _check_relative_path(value: object, address: Address[ValueNode]) -> str | LoadoutError:
-    if not isinstance(value, str) or not value or "\\" in value or "\x00" in value:
-        return _record_error(address, _RELATIVE_PATH_REQUIRED)
-
-    posix_path = PurePosixPath(value)
-    if posix_path.is_absolute() or ".." in posix_path.parts or str(posix_path) != value:
+    if not isinstance(value, str) or parse_relative(value) is None:
         return _record_error(address, _RELATIVE_PATH_REQUIRED)
 
     return value

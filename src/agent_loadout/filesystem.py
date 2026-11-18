@@ -1,4 +1,8 @@
-"""Inspect trees through pinned, no-follow descriptors with caller-owned processing."""
+"""Inspect trees through pinned, no-follow descriptors with caller-owned processing.
+
+Keep descriptor cleanup in each owning frame: entering another Python context or helper
+after acquisition can exhaust recursion before the descriptor is protected or closed.
+"""
 
 import errno
 import os
@@ -7,8 +11,9 @@ import sys
 from abc import abstractmethod
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
-from pathlib import PurePosixPath
 from typing import Protocol
+
+from .path_syntax import parse_absolute, parse_relative
 
 _READ_CHUNK_BYTES = 1024 * 1024
 
@@ -71,14 +76,8 @@ class DirectoryConsumer[Result](Protocol):
 def open_directory_root(root: str) -> Generator[int]:
     """Hold a real absolute root reached without following any path component."""
     _require_utf8_runtime()
-    path = PurePosixPath(root)
-    if (
-        not path.is_absolute()
-        or root.startswith("//")
-        or ".." in path.parts
-        or "\x00" in root
-        or str(path) != root
-    ):
+    path = parse_absolute(root)
+    if path is None:
         raise UnsafeTreeError(_ABSOLUTE_ROOT_REQUIRED)
 
     components = path.parts[1:]
@@ -102,17 +101,11 @@ def inspect_tree[Result](
     Children complete in native directory order before their parent finishes.
     A finish result is returned only after its checked scope verifies stability.
     Processing exceptions propagate without a Skill-specific interpretation.
+    Secondary native close failures become notes on the original exception.
     """
     _require_utf8_runtime()
-    path = PurePosixPath(relative_path)
-    if (
-        not relative_path
-        or path.is_absolute()
-        or ".." in path.parts
-        or "\\" in relative_path
-        or "\x00" in relative_path
-        or str(path) != relative_path
-    ):
+    path = parse_relative(relative_path)
+    if path is None:
         raise UnsafeTreeError(_RELATIVE_SKILL_PATH_REQUIRED)
 
     with _open_pinned_directory_path(os.dup(root_fd), path.parts) as pinned_fd:
@@ -136,16 +129,26 @@ def _require_utf8_runtime() -> None:
 def _open_pinned_directory_path(owned_fd: int, components: tuple[str, ...]) -> Generator[int]:
     """Consume an owned descriptor, pin each component, and close the final descriptor."""
     pinned_fd = owned_fd
+    primary: BaseException | None = None
 
     try:
         for component in components:
             next_fd = _pin_directory(component, pinned_fd)
-            os.close(pinned_fd)
+            previous_fd = pinned_fd
             pinned_fd = next_fd
+            os.close(previous_fd)
 
         yield pinned_fd
+    except BaseException as exc:
+        primary = exc
+        raise
     finally:
-        os.close(pinned_fd)
+        try:
+            os.close(pinned_fd)
+        except OSError as exc:
+            if primary is None:
+                raise
+            BaseException.add_note(primary, f"Descriptor {pinned_fd} close failed: {exc}")
 
 
 def _pin_directory(name: str, parent_fd: int) -> int:
@@ -190,6 +193,7 @@ def _inspect_entry[Result](
     is_root_entry: bool,
 ) -> Result:
     """Own one entry pin, classify it, and complete its directory or file operation."""
+    primary: BaseException | None = None
     pinned_fd = os.open(name, _PIN_ENTRY_FLAGS, dir_fd=parent_fd)
 
     try:
@@ -211,8 +215,16 @@ def _inspect_entry[Result](
                 consumer.update(chunk)
 
             return consumer.finish()
+    except BaseException as exc:
+        primary = exc
+        raise
     finally:
-        os.close(pinned_fd)
+        try:
+            os.close(pinned_fd)
+        except OSError as exc:
+            if primary is None:
+                raise
+            BaseException.add_note(primary, f"Descriptor {pinned_fd} close failed: {exc}")
 
 
 def _read_chunks(fd: int) -> Iterator[bytes]:
@@ -228,6 +240,7 @@ def _open_checked_entry(pinned_fd: int, *, directory: bool) -> Generator[tuple[i
     if directory:
         flags |= os.O_DIRECTORY
 
+    primary: BaseException | None = None
     readable_fd = os.open(f"/proc/self/fd/{pinned_fd}", flags)  # Never reopen the Source path.
 
     try:
@@ -247,8 +260,16 @@ def _open_checked_entry(pinned_fd: int, *, directory: bool) -> Generator[tuple[i
         yield readable_fd, mode
 
         _check_unchanged(initial_state, os.fstat(readable_fd))
+    except BaseException as exc:
+        primary = exc
+        raise
     finally:
-        os.close(readable_fd)
+        try:
+            os.close(readable_fd)
+        except OSError as exc:
+            if primary is None:
+                raise
+            BaseException.add_note(primary, f"Descriptor {readable_fd} close failed: {exc}")
 
 
 def _checked_permission_mode(state: os.stat_result) -> int:
