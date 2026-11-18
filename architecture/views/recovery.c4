@@ -788,16 +788,16 @@ views {
                                     '
                                   }
                                   when 'Bare complete folded ObservedState from Inspector' {
-                                    agent_loadout.application -> agent_loadout.harness_integration.integration_observation 'Correlate the SAME measured folded result with SAME paths and saved safe intent from the recorded before topology; no third geometry, discarded attempted scope or second measurement'
+                                    agent_loadout.application -> agent_loadout.application 'Keep the original before/attempted folded union intact. Separately match saved safe topology to the recorded before topology; no substitute correlation or second read'
                                     alt {
-                                      when 'Exact recorded safe target or folded-resource association differs: return' {
+                                      when 'Saved safe topology differs from exact recorded before topology: return' {
                                         agent_loadout.application -> agent_loadout.application '
                                           Preserve SAME refusal/close prefix and source checkpoint;
                                           only positively CallerOwned stage disposal/required closure,
                                           no authority read, reconstruction or child attempt
                                         '
                                       }
-                                      when 'Bare complete folded evidence matches exact saved safe target' {
+                                      when 'Original folded evidence retained and safe topology matches recorded before' {
                                         agent_loadout.application -> agent_loadout.reviews.read_authority 'Strict current authority under THIS final guard; collect exact relevant revocations of the full verified before Library'
                                         alt {
                                           when 'Bare checked current ReviewAuthority' {
@@ -827,8 +827,15 @@ views {
                                               when 'New relevant revocation, progress, material or topology drift: return' {
                                                 agent_loadout.application -> agent_loadout.errors.target_loadout_error 'refuse(InputDrift): saved Plan ID/nonempty changes; no implicit safe filtering'
                                               }
-                                              when 'Exact confirmed safe handoff' {
+                                              when 'Exact confirmed handoff but staged destination check refuses' {
+                                                agent_loadout.application -> agent_loadout.applier.apply 'Same guard and exact safe stage; require the shared pre-claim absence gate' {
+                                                  navigateTo generation_stage_and_install
+                                                }
+                                                agent_loadout.applier.apply -> agent_loadout.application 'Keep actual refusal and ordered closes; the stage stays CallerOwned. No protection or child journal'
+                                              }
+                                              when 'Exact confirmed safe handoff and checked vacant destination' {
                                                 agent_loadout.application -> agent_loadout.applier.apply 'Same guard/exact safe stage + SAME invocation/runner + UTC clock'
+                                                agent_loadout.applier.apply -> agent_loadout.applier.apply 'Shared pre-claim admission: Generations proves the exact staged destination absent and finalises the check'
                                                 agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers '
                                                   Exact correlated restart resources: delegate common freeze/protect/initial-claim protocol;
                                                   retained/installed/Source inputs never become caller-disposable restart material

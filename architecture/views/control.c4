@@ -324,7 +324,6 @@ views {
     include agent_loadout.application.revocation_report
     include agent_loadout.application.repair_observations_request
     include agent_loadout.application.repair_observations
-    include agent_loadout.updates.observation_repair
     include agent_loadout.reviews.authority_write_result
     autoLayout LeftRight
   }
@@ -547,7 +546,7 @@ views {
     agent_loadout.source_acquisition.acquire_git -> agent_loadout.process.process_runner 'Enter scoped execution'
     alt {
       when 'Entry refuses, including possibly started child' {
-        agent_loadout.process.process_runner -> agent_loadout.source_acquisition.acquire_git 'Returned refusal AFTER cleanup; retain NotInvoked or ReobserveRequired evidence'
+        agent_loadout.process.process_runner -> agent_loadout.source_acquisition.acquire_git 'Error or failure-only FF after cleanup; retain actual execution and shutdown evidence'
       }
       when 'Usable lease yielded' {
         agent_loadout.process.process_runner -> agent_loadout.process.scoped_process 'Driver owns children/ALL pipes; concurrent stderr drain already active'
@@ -557,7 +556,7 @@ views {
             agent_loadout.source_acquisition.acquire_git -> agent_loadout.process.process_runner 'Exit this child scope; no success return from inside'
             agent_loadout.process.process_runner -> agent_loadout.process.scoped_process 'Close input, drain incrementally, reap/close once; record terminal evidence'
             agent_loadout.source_acquisition.acquire_git -> agent_loadout.process.scoped_process 'AFTER exit ONLY: completion(), never further I/O'
-            agent_loadout.process.scoped_process -> agent_loadout.source_acquisition.acquire_git 'Immutable ProcessExit OR transport/finalization refusal'
+            agent_loadout.process.scoped_process -> agent_loadout.source_acquisition.acquire_git 'Exact ProcessExit or transport refusal; preserve any ordered later shutdown errors'
             alt {
               when 'Terminal exit0 and no earlier protocol/transport/finalization failure' {
                 agent_loadout.source_acquisition.acquire_git -> agent_loadout.source_acquisition.acquired_commit 'Fetch-only case: subsequent exact object/type/origin verification still precedes acquisition proof'
@@ -569,7 +568,7 @@ views {
                 '
               }
               when 'Failure before any retained installation' {
-                agent_loadout.source_acquisition.acquire_git -> agent_loadout.errors.target_loadout_error 'Original Source/I/O/process refusal; no invented EOF, exit status or no-effect proof'
+                agent_loadout.source_acquisition.acquire_git -> agent_loadout.errors.target_loadout_error 'Keep original refusal and any distinct later failed-entry shutdown errors; no fabricated session completion or no-effect proof'
               }
             }
           }
@@ -594,7 +593,7 @@ views {
         agent_loadout.installation.claim_pending_binding -> agent_loadout.errors.target_loadout_error 'Retain the actual write outcome; no candidate state, lock or authority allocation'
       }
       when 'Own completed write or EEXIST permits checking the exact winner' {
-        agent_loadout.installation.claim_pending_binding -> agent_loadout.filesystem.read_regular 'Checked bytes and token only after the file closes'
+        agent_loadout.installation.claim_pending_binding -> agent_loadout.filesystem.read_regular 'Checked bytes and their exact entry fingerprint only after the file closes'
         alt {
           when 'Read Error or failure-only FF, missing winner or invalid or mismatching Pending' {
             agent_loadout.installation.claim_pending_binding -> agent_loadout.installation.bootstrap_state '
@@ -1108,7 +1107,8 @@ views {
                                       }
                                       when 'Bare observation: selector exact BEFORE' {
                                         agent_loadout.applier.apply -> agent_loadout.applier.execution_result '
-                                      UncommittedInterrupted with actual checkpoint/effects.
+                                      UncommittedInterrupted with original operation failure
+                                      evidence and the latest genuine durable checkpoint.
                                       LATER separate confirmed RestoreBefore/RestoreAbsent request;
                                       current before-subject authority required, no automatic restore
                                     ' {

@@ -172,8 +172,8 @@ views {
                                                       when 'Bare finalised initial Apply snapshot with exact checked selection' {
                                                         agent_loadout.application -> agent_loadout.source_acquisition.acquire_git 'UNLOCKED BEFORE stage/replay: acquire once per derived normalised origin/full OID using SAME invocation/runner; closed fetch success precedes acquired proof'
                                                         alt {
-                                                          when 'Acquisition refuses: do not verify, bind or stage' {
-                                                            agent_loadout.application -> agent_loadout.application 'Keep original acquisition failure for the common teardown branch below'
+                                                          when 'Acquisition Error or failure-only FF: do not verify, bind or stage' {
+                                                            agent_loadout.application -> agent_loadout.application 'Keep original acquisition failure and shutdown prefix for the common teardown below'
                                                           }
                                                           when 'Usable acquisition set (or no Git needed) and exact same-ID WHOLE generation available for NON-Initialize' {
                                                             agent_loadout.application -> agent_loadout.generation_management.verify '
@@ -287,7 +287,8 @@ views {
                                                                       }
                                                                       when 'Bare required observation and authority; new target remains a staged candidate' {
                                                                         agent_loadout.application -> agent_loadout.generation_management.generation_stage '
-              Use completed private stage evidence; no installed-generation reuse claim
+              Use completed private stage evidence. Before attempt protection the shared
+              Applier admission proves the exact destination absent; no late reuse
             '
                                                                       }
                                                                     }
@@ -434,7 +435,7 @@ views {
                                                                                                                 agent_loadout.applier.apply -> agent_loadout.reviews.check_requirements 'If selected AFTER: report exact recorded approval IDs/current revocations'
                                                                                                                 alt {
                                                                                                                   when 'Mutation fails and selector remains exact BEFORE: return' {
-                                                                                                                    agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'UncommittedInterrupted; confirmed Recovery only'
+                                                                                                                    agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'UncommittedInterrupted preserves original operation failure and genuine checkpoint; confirmed Recovery only'
                                                                                                                   }
                                                                                                                   when 'Target visible; parent fsync fails: return' {
                                                                                                                     agent_loadout.applier.apply -> agent_loadout.applier.execution_result 'CommitVisibleDurabilityUnconfirmed; NEVER reverse'
@@ -1184,12 +1185,12 @@ views {
       description 'Ordinary interrupted lifecycle work does not bar revocation. Identity-only ReadyFinal does not establish authority/observation/current health; optional exposure inspection never gates or erases a durable revocation.'
       navigateTo bootstrap_binding
     }
-    agent_loadout.application -> agent_loadout.reviews.revoke 'Append sticky revocation; no runtime mutation'
+    agent_loadout.application -> agent_loadout.reviews.revoke 'Append missing sticky revocation or confirm exact existing authority durability; no runtime mutation'
     alt {
       when 'Revocation authority read or write refuses before a classified write result' {
         agent_loadout.application -> agent_loadout.errors.finalization_failure 'Keep the original refusal and ordered closes; no exposure read or inferred authority fact'
       }
-      when 'Bare classified authority write result' {
+      when 'Actual stored or attempted fact with its classified authority result' {
         agent_loadout.application -> agent_loadout.inspector.inspect 'Installed exposure: SAME guard/paths/checked whole lineage/invocation/runner' {
           navigateTo checked_installed_observation
           description '

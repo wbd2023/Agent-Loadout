@@ -291,12 +291,12 @@ views {
                   exit0/no transport/finalisation refusal BEFORE full commit/type/OID proof
                 '
                 alt {
-                  when 'Fetch/origin/object proof refuses before usable session' {
+                  when 'Fetch/origin/object proof returns Error or failure-only FF before usable session' {
                     agent_loadout.application.prepare -> operator '
-                      No observation/build/fallback origin/ref/date. Close acquired scopes/before
-                      lease; dispose eligible stages before base close. NotCreated only for
-                      additional distinct Source completion OR disposal errors, otherwise original
-                      primary. Same primary OBJECT event not duplicated; actual closes use FF
+                      Refused entry owns completed process shutdown. Keep its original error
+                      and ordered failures; no session completion query, observation or build.
+                      Close the before lease and dispose eligible stages before base closure.
+                      Use NotCreated for later disposal diagnostics; attach actual closes once
                     '
                   }
                   when 'Closed successful fetch + complete exact commit proof SUCCESS' {
@@ -456,9 +456,9 @@ views {
                                   finalises acquisition
                                 '
                                 agent_loadout.application.prepare -> agent_loadout.source_acquisition.git_object_session '
-                                  REQUIRED even after installer/helper FF: EXIT ALL acquisition/
-                                  process/producer scopes, THEN completion -> session_failure ONLY;
-                                  do not repeat SAME primary OBJECT event, no equality dedup
+                                  Required even after installer/helper FF: exit Source scopes and
+                                  check completion. Distinct primary -> session_failure; retain any
+                                  ordered shutdown tail in the outer FF. Do not repeat the same event
                                 '
                                 agent_loadout.application.prepare -> agent_loadout.filesystem.cleanup_owned_stage '
                                   Dispose only positively unused object/other stages and positively
@@ -816,9 +816,9 @@ views {
           No extraction/close; _catalog_phase alone appends ordered guard failures
         '
             agent_loadout.application.prepare -> agent_loadout.source_acquisition.git_object_session '
-          REQUIRED even after callback/helper failure: for Git EXIT all acquisition/process/
-          producer scopes THEN completion -> session_failure ONLY; Directory has no fake lifecycle.
-          Same primary OBJECT event not repeated; equal independent events remain distinct
+          Required even after callback/helper failure: exit Git scopes and check completion.
+          A distinct primary supplies session_failure; append the shutdown tail to the outer FF.
+          Never repeat the same occurrence. Directory has no session or completion query
         '
             agent_loadout.application.prepare -> agent_loadout.filesystem.cleanup_owned_stage '
           Explicit permitted disposal ONLY: unused object/other stages, positively UNMOVED same-ID
@@ -954,14 +954,13 @@ views {
     global style implementation_status
 
     agent_loadout.application -> agent_loadout.reviews.approve 'Exact preparation/confirmation/subjects + checked desired/locations + UNSAMPLED utc_clock; valid complete proposal already held'
-    agent_loadout.reviews.approve -> agent_loadout.reviews.read_authority 'Strict current authority FIRST'
+    agent_loadout.reviews.approve -> agent_loadout.filesystem.read_regular 'Strict current authority FIRST through the shared checked-entry reader'
     alt {
       when 'Initial authority read Error or failure-only FF[Error]' {
-        agent_loadout.reviews.read_authority -> agent_loadout.reviews.approve 'Original refusal and ordered close failures, if any'
-        agent_loadout.reviews.approve -> agent_loadout.application 'Return unchanged; no conditional inputs, clock or writes'
+        agent_loadout.reviews.approve -> agent_loadout.application 'Preserve checked read and parse refusal, including actual ordered closes'
       }
       when 'Bare strict authority' {
-        agent_loadout.reviews.read_authority -> agent_loadout.reviews.approve 'Current validated ReviewAuthority'
+        agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Strictly parse authority; retain the exact filesystem fingerprint for reuse'
         agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Independently verify confirmation, duplicates and EVERY selectable PROPOSED subject/material role; check ALL sticky revocations'
         alt {
           when 'Confirmation, subject membership or revocation refuses' {
@@ -971,7 +970,15 @@ views {
             agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Derive exact missing set here ONLY; preserve original facts/times/IDs, deterministic witness IDs and same-name alternative associations'
             alt {
               when 'Nothing is missing' {
-                agent_loadout.reviews.approve -> agent_loadout.application 'AlreadyRecorded exact IDs; keep the precomputed proposal, including any pending Directory edit proved by the retained same-Provider prior root. NO eligibility/current root gate, observations, clock, floor or authority write'
+                agent_loadout.reviews.approve -> agent_loadout.filesystem.synchronize_exact_after 'Sync and recheck the exact authority entry without replacing it; revoke uses the same rule'
+                alt {
+                  when 'Exact durability is not confirmed' {
+                    agent_loadout.reviews.approve -> agent_loadout.application 'Actual refusal or uncertainty; no AlreadyRecorded or Approved'
+                  }
+                  when 'The exact authority entry is confirmed durable' {
+                    agent_loadout.reviews.approve -> agent_loadout.application 'AlreadyRecorded with original IDs only; Application retains its precomputed proposal'
+                  }
+                }
               }
               when 'Missing facts belong to retained Directory scope' {
                 agent_loadout.reviews.approve -> agent_loadout.updates.review_eligibility 'Pure Directory gate: current kind/root must equal prepared scope, not selected Library membership. NEW relocation approval uses root authored before Prepare and still configured; the root edit itself is already applied'
@@ -983,14 +990,14 @@ views {
                   when 'Every missing Directory subject is eligible' {
                     agent_loadout.updates.review_eligibility -> agent_loadout.reviews.approve 'EligibleDirectory with proven relevant current configuration'
                     agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Sample utc_clock ONCE for explanatory NEW fact timestamps only'
-                    agent_loadout.reviews.approve -> agent_loadout.reviews.read_authority 'Existing write-time strict authority reread'
+                    agent_loadout.reviews.approve -> agent_loadout.filesystem.read_regular 'Same private strict authority reader at write time; retain checked replacement evidence'
                     alt {
                       when 'Write-time authority read Error or failure-only FF[Error]' {
-                        agent_loadout.reviews.read_authority -> agent_loadout.reviews.approve 'Original refusal and ordered close failures, if any'
+                        agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Preserve original checked read or parse refusal and ordered closes'
                         agent_loadout.reviews.approve -> agent_loadout.application 'Return unchanged; no authority write'
                       }
                       when 'Bare write-time authority' {
-                        agent_loadout.reviews.read_authority -> agent_loadout.reviews.approve 'Checked authority/base'
+                        agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Strict parse paired with exact checked replacement token'
                         agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Validate base/revocations; prepare COMPLETE canonical missing batch and exact subject-associated IDs'
                         alt {
                           when 'Base or complete batch preparation refuses' {
@@ -1034,14 +1041,14 @@ views {
                       }
                       when 'Every missing Git subject is eligible' {
                         agent_loadout.updates.review_eligibility -> agent_loadout.reviews.approve 'EligibleGit; prepared revision/paths remain retained facts, not current selections'
-                        agent_loadout.reviews.approve -> agent_loadout.reviews.read_authority 'Existing write-time strict authority reread'
+                        agent_loadout.reviews.approve -> agent_loadout.filesystem.read_regular 'Same private strict authority reader at write time; retain checked replacement evidence'
                         alt {
                           when 'Write-time authority read Error or failure-only FF[Error]' {
-                            agent_loadout.reviews.read_authority -> agent_loadout.reviews.approve 'Original refusal and ordered close failures, if any'
+                            agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Preserve original checked read or parse refusal and ordered closes'
                             agent_loadout.reviews.approve -> agent_loadout.application 'Return unchanged BEFORE floor or authority write'
                           }
                           when 'Bare write-time authority' {
-                            agent_loadout.reviews.read_authority -> agent_loadout.reviews.approve 'Checked authority/base'
+                            agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Strict parse paired with exact checked replacement token'
                             agent_loadout.reviews.approve -> agent_loadout.reviews.approve 'Validate base/revocations; prepare COMPLETE canonical missing batch and exact IDs BEFORE effects'
                             alt {
                               when 'Base or complete batch preparation refuses' {
@@ -1050,9 +1057,9 @@ views {
                               when 'Complete Git batch is ready' {
                                 agent_loadout.reviews.approve -> agent_loadout.updates.advance_clock_floor 'SAME observations/now; establish floor durability BEFORE authority append'
                                 alt {
-                                  when 'Floor persistence is unresolved' {
-                                    agent_loadout.updates.advance_clock_floor -> agent_loadout.reviews.approve 'Existing observation RecordPersistence refusal and exact possible effect'
-                                    agent_loadout.reviews.approve -> agent_loadout.application 'Return refusal; NO authority append or compensation'
+                                  when 'Floor read, checked preimage or persistence refuses' {
+                                    agent_loadout.updates.advance_clock_floor -> agent_loadout.reviews.approve 'Original read/check Error or ordered FF, or actual persistence refusal with its effect'
+                                    agent_loadout.reviews.approve -> agent_loadout.application 'Preserve that evidence; NO authority append or compensation'
                                   }
                                   when 'Required floor is durable' {
                                     agent_loadout.updates.advance_clock_floor -> agent_loadout.reviews.approve 'Durable conservative floor; do not roll it back after later failure'

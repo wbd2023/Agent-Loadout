@@ -12,11 +12,12 @@ model {
     }
     process_runner = contract 'ProcessRunner' {
       #planned #internal
-      description 'The ONE injected process-execution seam. __call__(invocation, /) -> ContextManager[ScopedProcess | LoadoutError]. Constructing the context manager spawns nothing; entry yields a usable lease OR a returned refusal after cleaning any possibly started child. Concrete driver is bound at CLI composition, never constructed by Sources/OMP. The driver alone owns child/pipes, concurrent stderr drain, waiting/reaping, cancellation and closure. No completed-only run/capture engine or whole-stdout buffer.'
+      description 'The one injected process-execution seam. Inert construction spawns nothing; entry yields a usable lease or a finalised refusal. CLI binds the driver, which alone owns child/pipes, concurrent stderr draining, reaping, cancellation and closure. No completed-only execution engine or whole-stdout buffering.'
       metadata {
         intended_module 'process.py'
-        methods '__call__(invocation: ExternalToolInvocation, /) -> ContextManager[ScopedProcess | LoadoutError]'
+        methods '__call__(invocation: ExternalToolInvocation, /) -> ContextManager[ScopedProcess | LoadoutError | FinalizationFailure[LoadoutError]]'
         normal_exit 'Close stdin, drain remaining stdout incrementally without retaining whole output, finish stderr draining, wait/reap and close every owned resource exactly once; record terminal facts. Consumers query completion AFTER context exit and before reporting success. An operational exit failure is terminal evidence, not a raised LoadoutError or proof of no effect.'
+        failed_entry 'Close every acquired resource and clean up possibly started owned execution before returning Error or failure-only FF. Preserve the original refusal and ordered actual later failures; never wrap a usable lease.'
         exceptional_exit 'Abort only owned child/transport-helper execution, reap and close every pipe, preserving the ORIGINAL consumer exception unchanged. Bounded abort cleanup must not signal the caller process group or replace the original exception with a secondary cleanup failure. No fd/Popen/pipe or live iterator escapes.'
         diagnostics 'Drain stderr concurrently before borrower I/O and while stdout applies backpressure. Retain only a fixed private diagnostic-prefix limit, with explicit stderr_truncated; keep draining discarded bytes. This bound never truncates stdout, object identity or Review material. No new configuration surface.'
         effects 'NotInvoked requires positive evidence that the target tool never executed; any possibly started failure requires owner reobservation. Exit success never erases earlier transport/finalization failure. Error values remain values, not exceptions.'
@@ -39,9 +40,22 @@ model {
       description 'One borrowed process-I/O lease, not one resource per pipe. Finite tool protocol belongs to Git/OMP; the runner owns execution. Synchronous single-consumer I/O supports bounded Git request/response exchanges and complete native JSON collection. Only terminal completion data may be queried after release; no I/O/handle/iterator survives scope exit.'
       metadata {
         intended_module 'process.py'
-        methods 'read_stdout(max_bytes: int > 0, /) -> bytes | LoadoutError; write_stdin(data: bytes, /) -> None | LoadoutError; close_stdin() -> None | LoadoutError; completion() -> ProcessExit | LoadoutError'
+        methods '
+          read_stdout(max_bytes: int > 0, /) -> bytes | LoadoutError;
+          write_stdin(data: bytes, /) -> None | LoadoutError;
+          close_stdin() -> None | LoadoutError;
+          completion() -> ProcessExit | LoadoutError | FinalizationFailure[ProcessExit | LoadoutError].
+        '
         io 'read_stdout returns at most max_bytes, with b-empty ONLY for actual EOF, never pipe failure. write_stdin writes ALL bytes with partial-write/EINTR handling; close_stdin is idempotent and closes once. A transport failure invalidates further I/O. No unbounded pending conversation or arbitrary concurrent-I/O framework.'
         completion 'completion is valid ONLY after the runner context has exited; it returns the recorded immutable terminal evidence/failure without rerunning or waiting again. Before finalization, or I/O after release, is a programming error. Callers must not return success from inside the with scope and skip finalization evidence.'
+        terminal_projection '
+          Keep the first transport refusal or the actual ProcessExit as primary. Attach
+          distinct later shutdown failures once, in attempt order. Operational owners
+          preserve an Error primary, classify nonzero exit as native refusal, and promote
+          the first shutdown failure on exit0 with failed teardown. Only bare exit0 admits
+          protocol success. A coarse exit status never replaces a more specific earlier
+          refusal; an already surfaced error occurrence is not emitted a second time.
+        '
       }
     }
     process_exit = type 'ProcessExit' {

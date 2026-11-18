@@ -20,7 +20,7 @@ model {
   extend agent_loadout.errors {
     finalization_failure = type 'FinalizationFailure[T]' {
       #planned #pure #immutable
-      description 'ONE conditional immutable expected-finalisation value, not an exception, record, orchestrator or generic Outcome. primary:T preserves the exact known immutable report/effect/refusal; failures is NONEMPTY actual additional LoadoutError values in attempt order. Required post-classification installed-verification failures and owned descriptor closes may accompany a known InstalledPreparation internally, then its complete public report. Source completion/disposal/history retain their independent report facets. No new cleanup permission, false no-effect, always-wrapped success or public/private live capability.'
+      description 'One conditional immutable finalisation value, not an exception, record, orchestrator or generic Outcome. Primary preserves the exact known immutable evidence; failures is a nonempty tuple of actual later LoadoutError values in attempt order. Required installed verification, descriptor closes and ordered process shutdown errors can attach. Independent Source, disposal and history facets keep their semantic owners. No new cleanup permission, false no-effect, always-wrapped success or live lease.'
       metadata {
         design 'One result seam carrier and pure flattening helper, never resource ownership'
         intended_module 'errors.py'
@@ -79,7 +79,8 @@ model {
           *, resume: NoRecovery | ResumeBootstrap = NoRecovery);
           bootstrap_refusal(milestone: BootstrapMilestone, failure: LoadoutError) -> LoadoutError;
           persistence(address: Address, message: str, *, record_kind: schema.RecordKind,
-          before_id: str | Absent, requested_after_id: str, requested_fact_ids: tuple[str, ...],
+          before_id: str | Absent | Unavailable, requested_after_id: str,
+          requested_fact_ids: tuple[str, ...],
           outcome: NotPerformed | VisibleChangeDurabilityUnconfirmed | OutcomeUnknown);
           native_drift(address: Address, message: str, *, context: FixNativeContext);
           journal_unsettled(address: Address, message: str, details: JournalSynchronizationUnsettled);
@@ -161,6 +162,9 @@ model {
           ExactBefore concerns only the attempted persistence operation, not earlier effects.
           For a supported exact sync of an existing record, equal before/requested IDs do not
           claim a write. The effect describes confirmation of that record, not new contents.
+          Unavailable is permitted only on OutcomeUnknown when the owner has no checked
+          before identity. Expected absence is not observed Absent. Never derive a
+          different before identity from the requested record or unclassified evidence.
         '
         contextual '
           in_attempt inherits the SAME cause code/path/message; AttemptFailure.failure keeps
@@ -254,7 +258,8 @@ model {
         intended_module 'errors.py'
         symbol 'RecordPersistence'
         fields '
-          record_kind: schema.RecordKind; before_id: str | Absent; requested_after_id: str;
+          record_kind: schema.RecordKind; before_id: str | Absent | Unavailable;
+          requested_after_id: str;
           requested_fact_ids: tuple[str, ...]; effect: ExactBefore | VisibleExactAfter | Unknown;
           failure: SAME original LoadoutError
         '

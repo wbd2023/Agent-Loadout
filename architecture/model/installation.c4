@@ -153,9 +153,13 @@ model {
         record_outcomes '
           For an unsuccessful fixed Pending record write or exact-record synchronisation,
           call LoadoutError.persistence(address, message, record_kind=InstallationBinding,
-          before_id=actual_before, requested_after_id=exact_pending_id,
+          before_id=checked ID, checked Absent or Unavailable on unclassified unknown,
+          requested_after_id=exact_pending_id,
           requested_fact_ids=(), outcome=ORIGINAL closed unsuccessful outcome).
           LoadoutError.persistence owns effect/cause/code derivation from the actual outcome.kind.
+          An earlier provisional absence does not establish the actual pre-lock write
+          preimage: a contender can publish between checks. With no checked before
+          identity preserve Unavailable, the actual uncertainty and the original cause.
           This RECORD refusal concerns only that write or sync, not earlier durable effects. If
           exact sync fails after our own confirmed durable Pending write, it is the original
           semantic failure passed to bootstrap_refusal, not a replacement for the earlier write.

@@ -216,7 +216,19 @@ model {
         design 'Filesystem-private live resource'
         intended_module 'filesystem.py'
         symbol '_CheckedDirectory'
-        methods 'open(path: str) -> ContextManager[CheckedDirectory]; open_storage_parent(path: str) -> ContextManager[CheckedDirectory]; close() -> None | LoadoutError'
+        methods '
+          open(path: str) -> CheckedDirectory | LoadoutError | FinalizationFailure[LoadoutError];
+          open_storage_parent(path: str) -> CheckedDirectory | LoadoutError
+            | FinalizationFailure[LoadoutError];
+          close() -> None | LoadoutError.
+        '
+        ownership '
+          Open operations yield no context manager and transfer exactly one live directory
+          only as a bare success, after closing temporary traversal descriptors. On refusal,
+          close every acquired descriptor before returning the original error and any later
+          close failures. The receiving scope closes a successful lease once and accounts
+          for its close result; a borrower never closes it.
+        '
         directory_sync 'sync() -> None | LoadoutError flushes this pinned operational directory only. No file data, binding-policy interpretation or proof about a different parent. The caller owns the exact semantic operand, stability checks and required closure.'
         storage_parent 'Private tool-storage creation seam, used only by explicit bootstrap and existing storage owners. Start from checked existing ancestors; traverse/pin no-follow components, create missing components0700, preserve every existing directory mode, synchronize newly created directories and their parent chain child-before-parent, then recheck identities/path binding. Return a synchronization-capable operational directory lease, not an O_PATH-only pin. Read-only open/probe/resolve never call this method; it grants no Harness-parent or arbitrary destination creation authority.'
         teardown 'Descriptor-only close returns expected failure values, invalidates the lease and attempts each owned descriptor once; never retry Linux close after potential release. The owning selected installation context collects all its parent-directory errors on SAME terminal guard.completion, while Orphans privately collects its own catalog/lease errors before pure attachment. No descriptor close grants deletion permission or changes record semantics; preserve original exceptions/cancellation.'
@@ -232,6 +244,7 @@ model {
         symbol 'LockGuard'
         fields 'READONLY binding: PendingBinding | StateRootBinding; lock_identity: tuple[int, int]; phase: Literal[EmptyBootstrapStage, BoundStage, ReadyFinal]; private held fd/root, exact checked anchor/root-location evidence and ordered terminal failures'
         methods 'require_ready(binding_id: str) -> StateRootBinding | LoadoutError; completion() -> tuple[LoadoutError, ...]; PRIVATE _set_view(binding: PendingBinding | StateRootBinding, phase: Literal[EmptyBootstrapStage, BoundStage, ReadyFinal], *, anchor_evidence, checked_root_location) -> None | LoadoutError'
+        state_root_borrow 'Guarded record owners may borrow the already pinned CheckedDirectory for their fixed state-root leaf after ready admission. The borrow expires with this guard and is never closed independently; no second open, raw fd or public handle.'
         producer_view 'Only installation calls _set_view after interpreting canonical binding/phase and supplies exact checked anchor token/fingerprint plus root location. Mechanically validate binding-ID/lock/root/location agreement without record interpretation. BoundStage only AFTER exact durable Bound; ReadyFinal only AFTER bootstrap promotion+parent sync+identity/seal, or ordinary final identity-only admission. No public writable fields or runtime filesystem dependency on binding parser/StartupRoute.'
         completion 'Legal ONLY AFTER selected outer installation acquisition context EXIT, no I/O/wait/release and no live permission. Application._catalog_phase is the ONLY Application consumer; use cases delegate the whole guarded phase rather than reading this channel themselves. That SAME guard channel records ALL selected-context physical-guard and parent-directory teardown errors in actual attempt order, not only flock/lock-fd failures. Each owned resource is attempted once; never retry Linux close after potential release. No failure appears twice or in competing public channels. Before terminal completion is programmer misuse.'
         exceptions 'Attempt required descriptor teardown on every exit and retain terminal evidence, but original borrower exception/cancellation propagates unchanged. Never raise LoadoutError, return FinalizationFailure over an exception, suppress it or replace it with ExceptionGroup.'
@@ -268,7 +281,7 @@ model {
         intended_module 'filesystem.py'
         symbol '_OwnedStage'
         fields 'owned checked parent/root descriptors; frozen original parent/leaf/root identity and physical destination binding; mechanical state Open | Sealed | Consumed | Closed. Reclaimable outers derive StageID from their canonical leaf; object stages and nested candidates have no fake binding ID.'
-        methods 'create(parent: CheckedDirectory, stage_id: StageID) -> OwnedStage | LoadoutError | FinalizationFailure[LoadoutError]; create_disposable(parent: CheckedDirectory) -> OwnedStage | LoadoutError | FinalizationFailure[LoadoutError]; create_child(outer: OwnedStage, name: Literal[b"candidate"]) -> OwnedStage | LoadoutError | FinalizationFailure[LoadoutError]; open_for_reclaim(parent: CheckedDirectory, stage_id: StageID, expected_root: EntryFingerprint) -> ContextManager[OwnedStage | Literal["Busy", "Gone"] | LoadoutError | FinalizationFailure[LoadoutError]]; seal() -> None; close() -> tuple[LoadoutError, ...]'
+        methods 'create(parent: CheckedDirectory, stage_id: StageID) -> OwnedStage | LoadoutError | FinalizationFailure[LoadoutError]; create_disposable(parent: CheckedDirectory) -> OwnedStage | LoadoutError | FinalizationFailure[LoadoutError]; create_child(outer: OwnedStage, name: Literal[b"candidate"]) -> OwnedStage | LoadoutError | FinalizationFailure[LoadoutError]; open_for_reclaim(parent: CheckedDirectory, stage_id: StageID, expected_root: EntryFingerprint) -> OwnedStage | Literal["Busy", "Gone"] | LoadoutError | FinalizationFailure[LoadoutError]; seal() -> None; close() -> tuple[LoadoutError, ...]'
         lifetime 'Explicit cleanup_owned_stage is invoked by the semantic owner only while its single disposition permits disposal and BEFORE the required checked parent/root lease closes. Contained leases and independently registered finalizers cannot bypass that decision; closing descriptors never proves deletion safe.'
         teardown 'close is descriptor-only, NEVER deletion or LOCK_UN of a shared open-file description. Attempt EVERY owned root/duplicated-parent descriptor once; return all expected close errors in actual attempt order, empty tuple on success, never retry Linux close after potential release. Orphans privately extends its ordered scope failures with this tuple and attaches only after known primary/closure; no new public completion method, permission or context node. Unexpected exceptions/cancellation remain unchanged.'
         allocation_failures 'ALL three constructors finalize partial-allocation root/duplicated-parent ownership before returning refusal. Original LoadoutError stays raw if cleanup succeeds; otherwise SAME FF.attach preserves that primary and appends ALL actual descriptor-close failures in attempt order. Preserve exact allocated references/uncertain cleanup truth, never false absent/no-effect. No FF[live OwnedStage] and no usable lease in either error arm. Consumers stop before later material/build/acquisition/attempt and only finish permitted teardown, flattening later errors once.'
@@ -276,8 +289,8 @@ model {
         object_parent 'Disposable Source objects use a SEPARATE checked cache hierarchy outside every reclaimable outer, installed/borrowed root and shared bootstrap stage. Excluding only their child name would not protect helper writes if a reclaimable ancestor could be removed. No helper-FD inheritance assumption.'
         liveness 'Directory-inode flock is a lifetime exclusion, NOT the catalog publication lock, authority or a journal claim. Use operational descriptors, never O_PATH. Close-only on every alias: NEVER LOCK_UN, which would unlock a shared open-file description prematurely. Close traversal/writer scopes before lifetime aliases; all descriptors close on every exit. A leaked alias conservatively stays Busy.'
         allocation_race 'A reclaimer may acquire an empty allocation before its creator acquires the lease. The creator must return Busy/drift refusal before writes/exposure; do not adopt/recreate the same name or delete an unlocked directory merely because mkdir succeeded. On uncertain failure retain exact references and close resources.'
-        reclaim_open 'Independently open the root, never duplicate an existing holder to test exclusion. Positive EWOULDBLOCK yields Busy without capability; positive original-leaf absence yields Gone without deletion/durability claim. Substitution, unsafe ownership/mode/namespace, unreadability or unsupported locking is LoadoutError, never probably-unlocked. Context owns acquired resources and closes them on every exit; successful open alone proves neither no references nor disposal authority.'
-        reclaim_entry 'open_for_reclaim construction remains inert. Complete refused-entry resource closure BEFORE yielding LoadoutError or FF[LoadoutError]; neither gives a usable lease. Busy/Gone requires successful entry-resource finalization; close-only failure with no prior operational refusal uses first close error as primary and later errors secondary, never FF[Busy/Gone/live lease]. Orphans.inspect preserves failure evidence; Orphans.reclaim maps exact primary into Refused(Indeterminate) then attaches SAME secondary failures once. Unexpected borrower exceptions/cancellation stay unchanged.'
+        reclaim_open 'Independently open the root, never duplicate an existing holder to test exclusion. Positive EWOULDBLOCK yields Busy without capability; positive original-leaf absence yields Gone without deletion/durability claim. Substitution, unsafe ownership/mode/namespace, unreadability or unsupported locking is LoadoutError, never probably-unlocked. Transfer the live root/parent pair only on bare OwnedStage success; Orphans alone closes it and consumes the ordered vector. Success alone proves neither no references nor disposal authority.'
+        reclaim_entry 'Complete refused-open closure BEFORE returning LoadoutError or FF[LoadoutError]; neither supplies a usable lease. Busy/Gone requires successful closure of all temporary handles; close-only failure uses first close error as primary and later errors as secondary. Never FF[Busy/Gone/live lease]. Orphans.inspect preserves failure evidence; Orphans.reclaim maps the exact primary into Refused(Indeterminate) and attaches its secondary failures once. Unexpected exceptions and cancellation remain unchanged.'
       }
     }
     record_token = type 'RecordToken' {
@@ -312,12 +325,18 @@ model {
     }
     read_regular = operation 'read_regular' {
       #planned
-      description 'Read a pinned no-follow regular file, checking stability and returning complete bytes and a token only after its descriptor closes. CheckedRegularRead is Missing | Present(data: bytes, token: RecordToken). The caller owns the borrowed parent and record semantics. Private reads require the checked private owner/mode; human config does not require0600. No parsing, implicit repair or fallback.'
+      description 'Read a pinned no-follow regular file, checking stability and returning complete bytes with the exact checked entry only after its descriptor closes. CheckedRegularRead is Missing | Present(data: bytes, entry: EntryFingerprint restricted to Regular). The caller owns the borrowed parent and record semantics. Private reads require the checked private owner/mode; human config does not require0600. No parsing, implicit repair or fallback.'
       metadata {
         design 'Checked read mechanics, not generic record loading/codec authority'
         intended_module 'filesystem.py'
         symbol 'read_regular'
         signature '(parent: CheckedDirectory, name: bytes, private: bool) -> CheckedRegularRead | LoadoutError | FinalizationFailure[LoadoutError]'
+        evidence '
+          The present entry binds this checked parent and raw leaf to the RecordToken
+          of the same bytes read. Compare or synchronise that exact fingerprint. For
+          compare-and-replace use its contained token; never reconstruct the fingerprint
+          from another probe or attach bytes from one read to a later token.
+        '
         finalization '
           Close the owned file once on every exit, never the borrowed parent. Keep the
           original expected read/check refusal and append the actual later close failure
@@ -378,7 +397,7 @@ model {
     }
     synchronize_exact_after = operation 'synchronize_exact_after' {
       #planned #internal
-      description 'Guarded facade over _synchronize_entry. Eligible evidence: compiler-derived visible after-state; a complete checked fingerprint of an Applier-validated fixed-address journal or of an exact verified occupant for immutable Plan or rejection reuse; OR exact Absent at the pinned original parent/leaf from a matching durable terminal CleanupReceipt. Sync and recheck the same entry. No content rewrite, arbitrary path, absent-orphan continuation, frontier change or invented write. Preserve actual uncertainty; missing, substituted or unreadable evidence supplies no success.'
+      description 'Guarded facade over _synchronize_entry. Eligible evidence: compiler-derived visible after-state; a complete checked fingerprint of an Applier-validated fixed-address journal or an exact verified Plan, rejection, Review authority or observation record to confirm existing durability; OR exact Absent at the pinned original parent/leaf from a matching durable terminal CleanupReceipt. Sync and recheck the same entry. No rewrite, arbitrary path, absent-orphan continuation, frontier change or invented write. Preserve actual uncertainty; missing, substituted or unreadable evidence supplies no success.'
       metadata {
         intended_module 'src/agent_loadout/filesystem.py'
         signature '(guard: LockGuard, parent: CheckedDirectory, name: bytes, expected_after: EntryFingerprint) -> AtomicMutationOutcome'
@@ -555,7 +574,20 @@ model {
         intended_module 'harnesses.py'
         symbol 'OmpConfig'
         fields 'target: OmpProfileTarget; invocation: InvocationEnvironment; runner: ProcessRunner'
-        methods 'read() -> tuple[str, ...] | LoadoutError; compare_and_set(guard: LockGuard, expected: tuple[str, ...], replacement: tuple[str, ...]) -> OmpSettingOutcome'
+        methods '
+          read() -> tuple[str, ...] | LoadoutError | FinalizationFailure[LoadoutError];
+          compare_and_set(guard: LockGuard, expected: tuple[str, ...],
+            replacement: tuple[str, ...]) -> OmpSettingOutcome
+            | FinalizationFailure[OmpSettingOutcome].
+        '
+        process_projection '
+          Interpret runner entry and completion using the existing ScopedProcess rules. A get
+          refusal supplies no array. A failed pre-read prevents invoking the setter; a failed
+          setter that may have started still requires exact readback for effect classification.
+          Preserve the original cause and attach actual later shutdown errors to the classified
+          refusal outcome. An FF never wraps Confirmed. Observers preserve read Error/FF before
+          producing integration evidence. No retry or physical power-loss claim.
+        '
       }
     }
     omp_setting_outcome = type 'OmpSettingOutcome' {
@@ -687,12 +719,12 @@ model {
     }
     repair_observations_request = type 'RepairObservationsRequest' {
       #planned #pure #human_gate
-      description 'AUTHORED damage-bound repair selector damage_id: str and confirm_id: str ONLY. Neither field is checked record damage, an affected-revision list, a binding token or caller-provided UTC. Application rereads actual damage under ReadyFinal, requires both authored IDs to equal its exact current fingerprint, samples trusted UTC locally and only then constructs internal updates.ObservationRepair.'
+      description 'One authored damage ID supplied by --confirm. It is neither checked record evidence, an affected-revision list, a binding token nor caller-provided UTC. Updates compares it against exact freshly checked damage.'
       metadata {
-        design 'Public confirmation references; checked damage and time stay Application-owned'
+        design 'Authored confirmation only; Updates owns checked damage and clock sampling'
         intended_module 'application.py'
         symbol 'RepairObservationsRequest'
-        fields 'damage_id: str; confirm_id: str'
+        fields 'damage_id: str'
       }
     }
     schema_request = type 'SchemaRequest' {
@@ -860,8 +892,9 @@ model {
         diagnostic_roles '
           Classify by reporting operation, never code/errno/message. session_failure is the
           existing single Source terminal failure; cleanup_failures is explicit disposal ONLY
-          in disposal-attempt order; FF keeps required post-classification verification errors
-          and actual owned close errors in their attempt order. If Source completion repeats
+          in disposal-attempt order. FF keeps required verification/close and actual later
+          Source shutdown failures in order. Project the first Source error by its role
+          (existing primary or live session_failure); append its FF tail once. If it repeats
           the SAME immutable error occurrence already surfaced as primary, do not repeat it;
           unwrap existing FF for that identity check, never equality-deduplicate independent
           errors or put deduplication in FF.attach. Inspected history remains a requested-read
@@ -896,7 +929,7 @@ model {
         design 'Authority mutation with separate exposure report'
         intended_module 'application.py'
         symbol 'RevocationReport'
-        fields 'write: AuthorityWriteResult; tree: TreeIdentity; reason: str; recorded_at: datetime; exposure: AffectedExposure(names: tuple[str, ...], contexts: tuple[BindingPolicy, ...]) | ExposureUnavailable(error: LoadoutError)'
+        fields 'write: AuthorityWriteResult; fact: StickyTreeRevocation (stored on durable success/reuse, attempted only on uncertain append); exposure: AffectedExposure(names: tuple[str, ...], contexts: tuple[BindingPolicy, ...]) | ExposureUnavailable(error: LoadoutError). Tree, reason, recorded_at and fact ID derive from fact, not the new request.'
       }
     }
     saved_plan_report = type 'SavedPlanReport' {
@@ -1033,6 +1066,13 @@ model {
           never unwrap a failure-only primary as installed evidence.
         '
         stage_allocation 'Allocate the preparation outer with StageID.new(captured initial StateRootBinding, preparation), never an escaped live guard. Allocate the separate Git object/cache stage ONLY through OwnedStage.create_disposable under checked cache placement outside every reclaimable ancestor. No fake binding for unbound Source commands; no Git object stage inside the preparation or generation outer. Close/dispose each through its actual owner.'
+        source_entry '
+          A refused entry is already finalised and supplies no session or completion query.
+          Preserve its original primary and ordered shutdown prefix through the existing
+          error or NotCreated projection. Only actual later permitted disposal belongs in
+          cleanup_failures; actual later descriptor closes append to the existing prefix.
+          The separate Source completion facet is for a successfully entered session.
+        '
         finalization '
           Explicit completed bootstrap effect is INITIAL-phase-only: that failed initial phase
           stops before retained opening, stages or Source acquisition, so no pending Source/
@@ -1047,14 +1087,13 @@ model {
         '
         observation_projection '
           Pending FF(O, D) means actual first observation is DURABLE and D is the original
-          NONEMPTY phase-finalisation tuple. Stop before build/install but complete required
-          Source shutdown S, permitted disposal C and own descriptor closure L. If S is None
-          and C empty, attach L to SAME existing FF(O, D). Otherwise construct NotCreated(O,S,C)
-          and FF(NotCreated, SAME D), then append L. Preserve O/error occurrence identity and
-          D prefix/order; never promote D[0] and lose O, duplicate its stopping cause in the
-          report, or put S/C into D/L. Observation-arm NotCreated is PUBLIC ONLY inside this
-          originating nonempty FF, never bare or produced from merely reading a state record.
-          No extra report case, ambient effect log, retry, rollback or new guard acquisition.
+          NONEMPTY phase-finalisation tuple. Stop before build/install; finish Source
+          shutdown, permitted disposal and owned closure. Use O as the primary unless
+          there is a distinct live-session failure S or disposal diagnostic C; then use
+          NotCreated(O,S,C) within the SAME FF. Preserve D, then append actual later
+          Source shutdown secondary errors and owned close errors in attempt order.
+          Never promote D[0], duplicate an error occurrence or move S/C into the FF tail.
+          This NotCreated is never bare or derived from merely reading a state record.
         '
         install_projection '
           Updates.install_preparation owns the resource-free result contract and all private
@@ -1143,7 +1182,7 @@ model {
     }
     revoke = operation 'revoke' {
       #planned
-      description 'Explicitly select the inert existing-final acquisition and delegate it plus a named private whole-phase callback to _catalog_phase. With SAME ReadyFinal the callback strictly reads authority and appends authored sticky TreeIdentity/reason with explanatory UTC. Interrupted lifecycle is allowed; no observation-health prerequisite. Inspect exposure with SAME invocation/runner: read/native/session-finalisation failure becomes ExposureUnavailable and never erases durable/uncertain authority effects. Return the exact resource-free RevocationReport or original refusal, preserving separate exposure failure and fact IDs/effects. Own non-catalogue descriptor failures may use FF.attach; the helper alone attaches selected-acquisition failures. No desired/Source/network/soak dependency, implicit safe generation/removal or approval override.'
+      description 'Select the inert existing-final acquisition and delegate it plus a named whole-phase callback to _catalog_phase. With SAME ReadyFinal pass the exact tree, reason and unsampled UTC callable to Reviews, which owns the authority read and durable append or reuse. Interrupted lifecycle is allowed. After a classified authority result, inspect exposure with SAME invocation/runner; that diagnostic cannot erase durable/uncertain effects. No desired, Source, network, observation, soak or implicit runtime removal.'
       metadata {
         design 'Independent trust authority mutation'
         intended_module 'application.py'
@@ -1163,13 +1202,13 @@ model {
     }
     repair_observations = operation 'repair_observations' {
       #planned
-      description 'Explicitly select the inert existing Bound FINAL identity acquisition, with no healthy observation/Review/config/current/native prerequisite, and delegate it plus a named private whole-phase callback to _catalog_phase. The callback rereads actual checked observation damage/affected facts under SAME ReadyFinal and requires BOTH authored IDs equal the current damage fingerprint. Construct internal ObservationRepair with locally trusted UTC and delegate the record owner; healthy/changed damage refuses. Return the UNMODIFIED resource-free RevisionObservationState or original refusal; the helper preserves an actually repaired observation without new cleanup fields or replacement reporting record. Own non-catalogue descriptor failures may use FF.attach, never selected guard completion. This explicit repair never bootstraps, fabricates historical age, resets Review authority or alters surviving approval.'
+      description 'Select inert existing Bound FINAL identity acquisition and run one complete _catalog_phase callback. Forward the authored damage ID and unsampled trusted clock to Updates. Updates validates against its own exact checked repair preimage and owns the write. Return its actual state or refusal unchanged, retaining durable repairs through later finalisation. No healthy observations, Review, configuration, current or native prerequisite.'
       metadata {
         design 'Explicit damaged observation repair, not normal fallback'
         intended_module 'application.py'
         symbol 'repair_observations'
         signature '(request: RepairObservationsRequest, paths: ResolvedPaths, utc_clock: Callable[[], datetime]) -> RevisionObservationState | LoadoutError | FinalizationFailure[RevisionObservationState | LoadoutError]'
-        damage_read 'Only freshly proved supported missing/malformed observation evidence permits repair. Failure-only FF from the read supplies no usable repair evidence; preserve its original error and ordered closes. No write or new authority on that branch.'
+        delegation 'No public damage read, diagnostic reconstruction or eager clock sample. Installation records guard close errors; _catalog_phase alone attaches them after exit.'
       }
     }
     plan = operation 'plan' {
@@ -1312,6 +1351,12 @@ model {
           permits only required teardown/unclaimed-stage cleanup, not Created or installed.
         '
         reconstruction 'No freshness/authorization permission survives release. For Desired/Initialize produce readiness ONCE in this reconstruction, pure-bind canonical topology and independently observe exact target/union. Initialize separately proves installed Absent and complete prospective preimages. Retained rollback/recover/remove/prune/receipt families use no mutable Source acquisition; RestoreAbsent uses ORIGINAL saved topology/preimages, no invented before generation. Receipt-only cleanup requires no current/native/Review/config. Same guard/paths continue through Applier/native effects.'
+        safe_recovery_scope '
+          For both staged and whole-generation reuse, consume the folded original
+          before/attempted topology union from Inspector unchanged. Require the saved safe target
+          topology to equal the exact recorded before topology. Never correlate the folded
+          observation against the safe target in place of the original attempted topology.
+        '
         lifetime 'ResourceLifetimeTransfers is the sole complete shared ownership protocol. Temporary writer/traversal handles close before stage return; lifetime parent/root leases remain. App owns external sessions and retained leases; the returned stage owns neither. Explicit cleanup only while CallerOwned before required lease closure; aliases share ONE disposition and no close implicitly deletes protected/consumed bytes. Consume every App-owned object-stage close tuple, RetainedMaterial.close tuple and GenerationStage aggregate closure vector ONCE, including both candidate and outer root/parent vectors; never close/double-count underlying stages after aggregate closure. Retained input closes after synchronous stage on every exit BEFORE final catalogue acquisition/reconstruction/attempt; any nonempty vector stops later phases and requires existing permitted stage cleanup. Own non-catalogue vectors/semantic projection alone use Application FF.attach; _catalog_phase alone consumes selected guard completion. Flatten against the exact pending ExecutionResult/refusal without changing known attempt/effect truth. Empty vectors succeed; nonempty vectors are values, never thrown/ignored. Original unexpected exceptions/cancellation propagate unchanged. Managed cleanup explicitly selects SAME final identity and delegates the whole freshly checked cleanup callback to _catalog_phase.'
         initial_refusal '
           After positively initial NotPerformed, original-binding mismatch/unavailable may return
@@ -1653,11 +1698,9 @@ model {
   agent_loadout.application.revoke .calls agent_loadout.reviews.revoke 'sticky exact tree fact' { #planned }
   agent_loadout.application.revoke .creates agent_loadout.application.revocation_report { #planned }
   agent_loadout.application.revocation_report .references agent_loadout.reviews.authority_write_result 'sticky fact effect survives report/read failure' { #planned }
-  agent_loadout.application.repair_observations .references agent_loadout.application.repair_observations_request 'authored damage/confirmation IDs, no checked damage/time' { #planned }
+  agent_loadout.application.repair_observations .references agent_loadout.application.repair_observations_request 'Single authored damage ID, no checked damage/time' { #planned }
   agent_loadout.application.repair_observations .calls agent_loadout.installation.lifecycle_lock 'Select/construct inert existing Bound FINAL context ONLY, independent of observation damage' { #planned }
-  agent_loadout.application.repair_observations .calls agent_loadout.updates.read_observations 'reread ACTUAL checked damage under ReadyFinal' { #planned }
-  agent_loadout.application.repair_observations .creates agent_loadout.updates.observation_repair 'ONLY after both IDs match checked damage; locally trusted UTC' { #planned }
-  agent_loadout.application.repair_observations .calls agent_loadout.updates.repair_observations 'INTERNAL checked damage/confirmation/now; honest fresh floor' { #planned }
+  agent_loadout.application.repair_observations .calls agent_loadout.updates.repair_observations 'Authored exact confirmation and unsampled trusted clock; Updates owns checked damage and replacement' { #planned }
   agent_loadout.application.status .calls agent_loadout.reviews.check_requirements 'separate current authorization/read refusal' { #planned }
   agent_loadout.application.verify .calls agent_loadout.reviews.check_requirements 'current exact witnesses; no soak' { #planned }
   agent_loadout.application.plan .references agent_loadout.application.planning_request 'six finite user intents, not planner Inputs' { #planned }

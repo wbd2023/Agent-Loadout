@@ -612,7 +612,7 @@ subjects, not a name-keyed map, so approved alternatives select no configuration
 
 | Case          | Inputs / gate                        | Effects / clock                      |
 | ------------- | ------------------------------------ | ------------------------------------ |
-| Exact reuse   | No Source/observation eligibility.   | No clock or writes.                  |
+| Exact reuse   | No Source/observation eligibility.   | Exact sync; no clock or replacement. |
 | New Directory | Current kind/root; no observations.  | One UTC after eligibility; no floor. |
 | New Git       | Observations + current policy + UTC. | Same UTC for floor and batch.        |
 
@@ -638,6 +638,10 @@ dependent write. Exact reuse skips eligibility, not public proposal validity. Ap
 existing write results to its resource-free report with the SAME precomputed proposal and closes
 retained borrowers before callback finalisation. Reject, current authorisation and saved-Plan
 witness dependencies remain unchanged.
+
+Approval and revocation both confirm exact authority durability before acknowledging reuse.
+They synchronise and recheck the same verified entry without replacing it. Ordinary authority
+reads still report checked visibility, not confirmation of a previous write.
 
 Archived Skills remain approved. Rejected and revoked content is outside the current Library, though
 its Source, approval, preparation material, or unreachable historical generation may remain.
@@ -688,6 +692,11 @@ Missing or corrupt observation state after bootstrap blocks new third-party prep
 but does not block verification, Rollback, or Recovery of already approved generations. Repair
 restarts affected soak periods rather than inventing historical times. There is no import or
 manual-changeover exemption from the ordinary approval rules.
+
+Repair takes the single authored damage ID from `--confirm`. Updates compares it with a freshly
+checked missing or corrupt record, retains that exact replacement preimage, then samples UTC.
+A diagnostic from an earlier read cannot authorise replacement; healthy, changed, unsupported
+or unreadable state stops before the clock sample or write.
 
 For a new origin/revision, record a conservative serialized local UTC sample after exact acquisition
 and identity verification. Durably advance floor before dependent new approvals. A failed later
@@ -838,6 +847,10 @@ and safe Recovery copy only the exact saved before/input generation's surviving 
 Source fallback. Rollback uses its whole verified retained predecessor and does not stage.
 Permitted non-Initialize same-ID whole-generation reuse requires separate complete verification;
 it is not partial per-name reuse and never exempts Initialize from installed-absence proof.
+Before any new attempt can claim a staged Generation, check the exact destination slot is absent
+under the final guard. Initialise uses the already checked runtime absence. If another attempt
+installed the same ID while staging was unlocked, refuse before journal creation; do not adopt it
+or change the staged route to reuse. Keep the stage caller-owned and still use NOREPLACE at install.
 
 #### Private destination writing
 
@@ -1440,11 +1453,15 @@ borrowers and the selected owner, then propagate unchanged, not as operational e
 Every owned close is attempted once; never retry a Linux fd close that may have released it.
 The borrowed guard is never entered or closed separately.
 
-`read_regular` owns the file descriptor, not its borrowed parent or the record parser. A combined
-read/check failure and close failure returns the original error with the actual ordered close
-failure. A close-only failure yields an error, not a usable byte/token pair or a missing file.
-The enclosing reader appends only its later closes; only a bare completed file read can be
-parsed. Keep established effects and independent report facets through their existing owners.
+Checked directory opens transfer one live lease only after temporary descriptor closure. Failed
+entry returns the actual refusal and any ordered closes; the receiving scope closes a successful
+lease once and handles its result. Borrowers do not close it.
+
+`read_regular` owns only its file descriptor. A bare present result ties the bytes to the full
+fingerprint of that checked parent and leaf. Use the contained token for compare-and-replace
+and the full fingerprint for exact-entry sync; do not take evidence from a second probe. A close
+failure never returns bytes, a fingerprint or absence. Preserve an existing error and attach only
+the actual later close failures. Keep established effects and report facets with their owners.
 
 The helper does not choose or construct acquisition, interpret effects, close external Sources,
 dispose bytes, choose stage disposition, retry, extend authority or own an effect/transfer registry.
@@ -1597,6 +1614,9 @@ Parsing or readback alone never produces a checkpoint. `InitialJournalUnsettled`
 ORIGINAL mutation outcome and complete frozen restart references, with the actionable
 `ReobserveAttempt(attempt_id)` hint through existing `plan recover`. `FailureObservation`
 distinguishes it from later operation failures retaining a genuine last-durable checkpoint.
+An uncommitted result carries the original interruption, including any actual operation evidence.
+Recovery guidance uses the latest confirmed checkpoint; if failure-detail persistence did not
+advance it, retain the preceding genuine checkpoint. Rendering does not reopen the journal.
 
 Initial NotPerformed still permits a raw refusal if staging bindings cannot be revalidated.
 Only restoration of CallerOwned, not error return, requires all exact original bindings.
@@ -1689,6 +1709,9 @@ For Publication-family work, exact precommit recovery restores the recorded befo
 Plan/journal/retained bytes and current authority, not desired configuration, Sources or network.
 After visible/durable target selection, Recovery synchronizes/verifies/settles that selection and
 never restores its predecessor because bookkeeping failed.
+Safe Recovery after a precommit revocation keeps the original attempt's measured before/target
+union, including resources that existed only in the attempted topology. The new safe target
+must separately match the recorded before topology; it does not redefine the old observation.
 
 Under the same existing-final guard, Inspector proves complete checked journal membership. A
 parent has no forward child list: reading it and its ancestors cannot prove that it is the leaf.
@@ -1896,6 +1919,9 @@ Busy is distinct from those reference classifications. `inspect` returns an immu
 snapshot/error only after its private scope closes, or preserves that primary in
 `FinalizationFailure[OrphanSnapshot | LoadoutError]` if operational scope teardown fails.
 
+On bare lease success Orphans becomes the sole closer and collects the actual ordered close
+errors. The filesystem operation finalises unsuccessful opens before returning their refusal.
+
 The versioned `orphan-snapshot-v1` ID uses existing canonical `record_id` mechanics over binding,
 complete recognized inventory, role-parent/root fingerprints, classifications, complete checked
 journal membership/fingerprints and needed saved-Plan ancestry. It contains no payload content
@@ -1965,12 +1991,12 @@ absence authority: no orphan continuation/receipt/absent-sync or resume command 
 The concrete OMP adapter exposes:
 
 ```text
-read() -> tuple[str, ...] | LoadoutError
+read() -> tuple[str, ...] | LoadoutError | FinalizationFailure[LoadoutError]
 compare_and_set(
     guard: LockGuard,
     expected: tuple[str, ...],
     replacement: tuple[str, ...],
-) -> OmpSettingOutcome
+) -> OmpSettingOutcome | FinalizationFailure[OmpSettingOutcome]
 ```
 
 It uses only `omp config get`, `set`, and `reset` for `skills.customDirectories`, with isolated
@@ -2175,10 +2201,10 @@ when Git/OMP changes cwd, including child `/usr/bin/env node` lookup. Tool-speci
 layer over this one base, never Source-supplied executable strings.
 
 One injected `ProcessRunner` in `process.py` returns
-`ContextManager[ScopedProcess | LoadoutError]`; scope construction spawns nothing. CLI composition
-binds its concrete driver. The runner owns children, all pipes, concurrent stderr draining,
-waiting/reaping and exactly-once cleanup. Git and OMP borrow only `read_stdout`, write-all
-`write_stdin` and idempotent `close_stdin` inside the live scope.
+`ContextManager[ScopedProcess | LoadoutError | FinalizationFailure[LoadoutError]]`. Construction
+spawns nothing; CLI composition binds the driver. The runner owns children, all pipes, concurrent
+stderr draining, reaping and exactly-once cleanup. Git and OMP borrow only `read_stdout`,
+write-all `write_stdin` and idempotent `close_stdin` inside the live scope.
 There is no initial stdin duplicate, completed-only execution path or whole-blob stdout buffer.
 Diagnostic retention is bounded and explicitly marked; draining continues and payload is never
 truncated.
@@ -2189,6 +2215,17 @@ failure is a returned refusal, not a raised `LoadoutError`. Consumer exceptions 
 while owned execution is aborted/reaped. Failure before a usable lease may still mean the tool
 started: only positive nonexecution proof permits `NotInvoked`; otherwise reobserve native effects.
 No live I/O, descriptors or iterators escape. The post-scope terminal query exposes facts only.
+
+Terminal completion retains the actual exit or first transport refusal with ordered later
+shutdown failures. Git and OMP project that evidence before reporting success. A process
+that exited zero with failed teardown is a refusal, not clean completion. An OMP setter
+that may have started still requires readback; extra shutdown failures do not erase its
+classified effect and do not advance the frontier.
+
+A Git acquisition that refuses before yielding a session completes its owned process shutdown
+before returning. A distinct later shutdown failure attaches to the original refusal in order.
+There is no session to query on that branch. Completion of a successfully entered session
+remains a separate Source outcome.
 
 Git fetch must close and complete successfully before exact-origin acquisition proof. Its batch
 reader can then remain live through observation/build/install, using one validated OID request at
@@ -2618,6 +2655,10 @@ acceptance obligations; a native primitive probe does not prove an unimplemented
   policy and retained reading/saved Plans/completed approvals do not gain a current-wait gate
 - Reviews alone classifies reused/missing exact subjects after proposal validation; reuse bypasses
   current Source kind/root, damaged observations and a clock callable that must not be invoked
+- reuse after an unconfirmed Review authority replace synchronises the exact existing entry
+  without a new fact or clock sample; failed sync never yields Approved or AlreadyRevoked
+- observation repair binds its CAS to its own checked damaged entry; a stale confirmation,
+  read/close refusal or unsupported version neither samples UTC nor writes a repair
 - missing Directory approval uses current kind/root and timestamp only; missing Git uses strict
   observations, current origin/ORDERED bounds/wait and one UTC sample; alternatives need no
   selected-Library entry, and revoked/mixed/ineligible batches append no partial fact set
@@ -2672,6 +2713,12 @@ acceptance obligations; a native primitive probe does not prove an unimplemented
   distinction between historical outcome and current observation in text/JSON
 - whole-generation reuse requires fully closed verification under the final guard before pure
   reconstruction/attempt; failure stops without inventing an InstallGeneration operation
+- a staged destination becomes occupied during unlocked staging: refuse before attempt
+  reservation, keep the candidate caller-owned and never switch the attempt to whole reuse
+- safe Recovery after revocation preserves an attempted-only discovery root in the old fold
+  for both staged and verified-reuse targets, without putting it in the new safe topology
+- an uncommitted operation failure remains in the report even if journal-detail persistence
+  fails; a confirmed later checkpoint changes recovery guidance, not the historical failure
 - retention inventory forwards the same explicit paths as the supplied observation and guard;
   Prune/FinishPrune refuse verifier failure before inputs/deletion, while receipt-only cleanup
   performs no retention or inventory read
@@ -2704,8 +2751,12 @@ acceptance obligations; a native primitive probe does not prove an unimplemented
   membership, invalidating changed ancestry and rechecking cross-component claims
 - an unexecuted Rollback Plan pins its target through the full Plan catalogue, not journal
   lookup; incomplete, changed or close-failed membership never admits retention or orphan disposal
-- checked regular-file read/check plus close failure preserves both in order through a later
-  parent/guard close; close-only failure supplies no bytes/token, Missing, approval or repair
+- a checked regular-file read/check plus close failure preserves both in order through a later
+  parent/guard close; close-only failure supplies no bytes, entry fingerprint, absence or authority
+- after validating a record, rebinding its parent or replacing the leaf with equal bytes never
+  lets CAS or exact-entry sync use the replacement as the accepted record
+- a checked directory open that fails after acquiring a descriptor returns no lease, closes every
+  owned descriptor once and preserves the original refusal plus any later close failures
 - checked-child guidance needs no sync, fabricated checkpoint or persisted error relation;
   completed planning syncs the actual terminal owner before NoOp, confirmed Apply instead refuses
 - a pending-receipt grantor cannot shadow a visible cleanup child or resurrect completed receipts;
@@ -2725,6 +2776,10 @@ acceptance obligations; a native primitive probe does not prove an unimplemented
 - fixed Pending and final-state NOREPLACE independently exclude same-HOME/different-XDG and
   two-HOME/shared-XDG split/adopted authority; winner nonce and pre-lock/under-flock rechecks defeat
   delayed Pending contenders without recreating Bound damage
+- a pre-lock Pending write whose before identity cannot be checked preserves unknown evidence,
+  never substitutes an earlier absence, and admits no allocation
+- a successfully transferred orphan lease closes once; a later close failure retains the
+  actual snapshot/reclamation/disposal outcome with ordered teardown errors
 - unentered catalog/bootstrap factories are inert; all operational checks/effects/refusals occur on
   entry as values, with failed-entry cleanup complete and original entry error/effects preserved
 - successful scope exits attempt all physical/parent closures once; completion and pure attachment
@@ -2739,6 +2794,10 @@ acceptance obligations; a native primitive probe does not prove an unimplemented
 - Prepare maps resource-free installed/uncertain/error facts once after mandatory Source/disposal;
   Source-only additional failure produces NotCreated, while the SAME already surfaced Source
   occurrence is not duplicated and independent equal-valued failures remain distinct
+- Git acquisition that refuses before yielding a session accounts for every already-started
+  scope; distinct later shutdown failure follows the original error without a completion query
+- a transport refusal followed by pipe close failure retains both through Git shutdown and
+  OMP read or effect classification; a zero exit with failed teardown never admits success
 - failed first-observation finalisation with each of the four Source/disposal combinations retains
   SAME durable O and original stopping D prefix, appends later closes L in order, projects
   NotCreated(O,S,C) ONLY for additional semantic diagnostics, and never builds/installs/retries;

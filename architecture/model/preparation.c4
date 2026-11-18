@@ -284,19 +284,20 @@ model {
       metadata {
         intended_module 'src/agent_loadout/sources.py'
         fields 'Exact normalized origin/full commit; pinned caller-owned private bare-object stage context and AcquiredCommit; SAME explicitly supplied invocation: InvocationEnvironment and runner: ProcessRunner; owned runner-scope registrations and borrowed ScopedProcess leases; live/closed session and terminal Source failure. Disposable concurrent acquisitions use distinct non-authoritative stages. No intrinsic inventory source or CaptureSpec: selected-only sessions have no inventory scope. No Source-owned Popen, child, pipe, fd or wait/reap handle.'
-        interface 'Source-private object reads by validated raw OID through borrowed ScopedProcess.read_stdout/write_stdin/close_stdin. Walk raw NUL tree entries by exact byte components, never revision:path expressions, pathspecs or display-quoted names; stream each blob with filesystem.write_stream(parent_destination, raw, mapped_mode, validated_blob_chunks, consumer). completion() -> None | LoadoutError is legal ONLY AFTER the outer acquire_git context has closed; it reports Source-session finalisation, never executes another tool. After close no object I/O, bound Git reader, handle or iterator remains usable.'
+        interface 'Source-private object reads by validated raw OID through borrowed ScopedProcess.read_stdout/write_stdin/close_stdin. Walk raw NUL tree entries by exact byte components, never revision:path expressions, pathspecs or display-quoted names; stream each blob with filesystem.write_stream(parent_destination, raw, mapped_mode, validated_blob_chunks, consumer). completion() -> None | LoadoutError | FinalizationFailure[LoadoutError] is valid only after acquisition exit; it never executes another tool. No object I/O, bound reader, handle or iterator survives.'
         batch_protocol 'One cat-file --batch request outstanding: submit exactly the validated lowercase full 40-hex OID plus LF using write-all stdin; parse a bounded header and require requested OID, expected type and valid nonnegative advertised byte length. Read EXACTLY that body length in bounded chunks, recompute Git identity over type + space + decimal length + NUL + body, and consume the exact LF trailer BEFORE the next request. Object boundaries are not process stdout EOF; read_stdout(n>0) returns empty bytes only at actual pipe EOF and transport failure never becomes a truncated successful object.'
         stream_validation 'The private blob producer yields ONLY bytes and reaches successful exhaustion ONLY AFTER exact length, trailer and recomputed OID validation. An invalid/truncated/interrupted object permits neither another chunk nor the next batch request; never turn a stream refusal into ordinary exhaustion. A returned I/O LoadoutError crosses Iterable[bytes]/write_stream only in a precise Source-private stream-failure exception caught at the Source semantic owner. Preserve arbitrary consumer/programmer exceptions unchanged; never yield error chunks or catch all exceptions as Source refusal.'
         file_production 'Borrow only the parent PrivateTreeDestination across the filesystem seam: no Source child_file context, file-writer lease, file seal or file close. write_stream returns ONLY after its internal writer closes; Source still owns and closes the blob-producer scope before parent.add/enclosing read success. Keep child_directory contexts for descendants and explicit seal(logical0755) for every directory including root after complete validated children and sealed-and-closed child writers. File success alone proves neither the complete destination nor terminal acquisition success.'
-        process_ownership 'The supplied runner alone spawns and owns children/transport helpers, ALL pipes, concurrent full stderr draining, bounded diagnostic prefix with explicit stderr_truncated, wait/reap/cancel and closure. Session owns only acquisition registrations and object protocol buffers. Each child uses the same ProcessRunner returning ContextManager[ScopedProcess | LoadoutError]; no ToolResult, run/capture/communicate substitute or whole-stdout buffering. Diagnostic bounds never truncate stdout or Review material.'
+        process_ownership 'Same ProcessRunner owns every child, transport helper, pipe, concurrent stderr drain, bounded diagnostic prefix with truncation flag, wait/reap/cancel and closure. Session owns only scope registrations and protocol buffers. No second runner or whole-stdout buffering. Diagnostic bounds never truncate stdout or Review material.'
         modes 'Directories map to logical 0755; Git 100644/100755 files map to 0644/0755. Validate framing, complete identity, raw component grammar, duplicate names and path resolution in EVERY traversed ancestor object. Refuse symlink120000, gitlink160000, unsupported payload modes/types and parent/file conflicts within the actual selected payload or declared inventory coverage, not valid unselected sibling entries merely parsed to locate a selection. Selecting root dot includes the entire tree. Decode names UTF8/surrogateescape for canonical tree2 ordering.'
         lifetime 'Application acquires once per exact normalised origin/full OID, not Provider, and owns closure. For selected work it resolves every required key before acquisition, then checks fresh relevant per-key selection and matching sessions before offline replay. Apply keeps the same sessions across unlocked staging or permitted whole-generation reuse and final guarded replay. Preparation keeps the acquisition live through guarded observation, build and classified install. No network under guard. Outer exit uses runner-owned drain/reap/close or exceptional abort/reap without replacing consumer exceptions.'
         object_stage_lifetime 'Application alone owns disposal of the supplied unique object stage. Session/readers borrow its checked lease; Source unwinds every owned producer, traversal/child-directory context and registered runner scope on every exit, while write_stream owns file-writer closure. Source never deletes that stage. Only AFTER acquisition/process scopes exit may Application explicitly cleanup_owned_stage for positively disposable object bytes, BEFORE closing their required checked parent/root lease. Lease close is descriptor-only, including cleanup refusal, exception and cancellation; object stages acquire no journal protection or saved-material authority.'
         terminal_evidence '
-          After outer acquisition exit require every registered ProcessExit.exit_code == 0 and
-          no transport/finalisation refusal before completion() returns None. Never query while
-          live or mask terminal failure with exit0. Sources retains the SAME immutable LoadoutError
-          object for the SAME completion event, including an event already returned as primary.
+          Require bare exit0 from every registered process. Project terminal evidence using
+          ScopedProcess rules; retain the first real Source failure and ordered later
+          shutdown failures. Keep error occurrence identity, even when already returned
+          during the live session. Do not replace separate failures with a status or hide
+          a transport refusal behind successful exit.
           Apply completion precedes attempt/journal/stage transfer. Preparation completion follows
           classified install or refusal, even after helper failure. Application.prepare and
           PreparationReport own subsequent public projection; late Source failure erases neither
@@ -321,11 +322,24 @@ model {
       description 'Acquire and identity-verify precisely the requested commit from its normalized configured origin, outside the lifecycle guard. Git commit/author dates never supply local observation age.'
       metadata {
         intended_module 'src/agent_loadout/sources.py'
-        signature '(revision: GitRevisionSpec, invocation: InvocationEnvironment, runner: ProcessRunner, object_stage: OwnedStage) -> ContextManager[GitObjectSession | LoadoutError]'
+        signature '
+          (revision: GitRevisionSpec, invocation: InvocationEnvironment, runner: ProcessRunner,
+          object_stage: OwnedStage) -> ContextManager[
+            GitObjectSession | LoadoutError | FinalizationFailure[LoadoutError]]
+        '
         object_storage 'Borrow only a separate OwnedStage.create_disposable allocation in the checked cache hierarchy, outside every reclaimable stage ancestor; never a bound preparation/generation outer or its candidate. Its objects-v1 namespace is not eligible for generic orphan reclamation. A Git/transport helper may outlive its controller, so available directory flock alone cannot prove its writers dead; no new helper-FD inheritance contract or fake StateRootBinding for unbound commands.'
         effects 'Application supplies a revision-only request already derived from bare checked selection or a real GitDefinition. Context creation performs NO spawn. On unlocked entry use the explicitly supplied runner and SAME invocation for exact HTTPS acquisition in the disposable private bare-object stage; expose a usable session or an attributed refusal after required owning cleanup. No Source worktree I/O, checkout, authority mutation, runtime effect, hidden dependencies or PATH recapture.'
+        entry_refusal '
+          If acquisition refuses before yielding a usable session, shut down and check
+          every process scope opened by that entry before yielding the failure. Preserve
+          the original refusal and attach actual later distinct shutdown failures in
+          attempt order. A failure already returned for the same occurrence is not a
+          second failure. Return Error or failure-only FF, never a live session in FF.
+          Callers do not query completion on refused entry. Live-session completion
+          after successful entry remains a separate Source result.
+        '
         origin_proof 'Enter the exact-origin fetch runner scope, incrementally consume/discard its stdout, EXIT it and require successful terminal ProcessExit BEFORE exposing any AcquiredCommit/origin-supply proof. Then require SHA1 object format, requested commit type, complete bytes and recomputed commit/tree identity. Starting fetch, local possession or a plausible header never proves supply. Later batch object reads use the SAME scoped executor and may remain live through observation/build/install.'
-        completion 'Caller retains a pending result, leaves this acquisition context, then checks session.completion() -> None | LoadoutError before public success; never query while live or return success from inside with. Runner entry may yield LoadoutError without a usable lease, including execution-may-have-started failure; attribute honestly rather than infer NotInvoked. Consumer exceptions propagate unchanged after runner-owned abort/reap/closure.'
+        completion 'After usable entry only, retain pending result, exit, then check session.completion before public success. A terminal Error or failure-only FF stops further work. Retain actual invocation evidence from runner entry even when no process lease was yielded; never infer NotInvoked. Consumer exceptions unwind and propagate unchanged.'
         object_stage 'Borrow the caller-owned checked object-stage lease without disposal ownership. After all acquisition/runner scopes and operation-owned producers/handles close, Application explicitly disposes only positively unused object-stage material before the required base lease closes; close/context exit/finalizer itself never deletes. Preserve the original arbitrary exception/cancellation if secondary cleanup refuses.'
         refusals 'Wrong origin/supplied object/type/format, missing exact OID, transport/TLS/redirect/security/process error or malformed/truncated object refuses; never use another origin, branch, old commit date or cached object as invented new-origin observation.'
       }
@@ -605,15 +619,6 @@ model {
         identity 'The canonical event includes recorded_at. An exact retry supplies the same event, including the timestamp; a new timestamp is a distinct event. This is not request-level deduplication or a new clock-floor gate.'
       }
     }
-    observation_repair = type 'ObservationRepair' {
-      #planned #human_gate
-      description 'Explicit damage-bound repair request, separate from bootstrap and normal observation/approval. It restarts affected waits honestly and never reconstructs historical age.'
-      metadata {
-        intended_module 'src/agent_loadout/updates.py'
-        fields 'damage: MissingObservationRecord(bound installation/record path token) | CorruptObservationRecord(exact checked byte/entry fingerprint and parse failure); confirmation: exact same damage identity; fresh trusted now: UTC datetime.'
-        effect 'Only confirmed unchanged damage can install a strict fresh empty observation set with honest new floor, so subsequent successful acquisitions start new waits. Refuse healthy/different damage; never invent first times, alter Reviews or restore observations from Publication.'
-      }
-    }
     read_observations = operation 'read_observations' {
       #planned
       description 'Strict checked read of the complete observation document under the one installed binding guard. Distinguish missing, corrupt and unsupported without initializing or dropping facts.'
@@ -621,6 +626,7 @@ model {
         intended_module 'src/agent_loadout/updates.py'
         signature '(guard: LockGuard) -> RevisionObservationState | LoadoutError | FinalizationFailure[LoadoutError]'
         finalization 'Only bare checked bytes/absence may be interpreted. A filesystem read Error or FF[Error] stops before parsing or damage classification. Own only observation-reader resources; append any later owned-close errors once. After a successful semantic read, a failed owned close stops with the first close Error and any later closes attached, never FF[RevisionObservationState]. Borrow the guard without closing it; preserve unexpected exceptions/cancellation unchanged.'
+        evidence 'The shared private checked-entry reader retains the full regular fingerprint or checked absence and the strict parse result. This public projection deliberately drops replacement evidence; repair uses that private read directly.'
         effects 'Private checked regular read and pure strict parse only. Observation damage blocks new Git preparation/approval, not ordinary ReadyFinal identity acquisition, damage-bound repair, retained material inspection, current exact authorization, revocation, Rollback/Recovery or receipt-only cleanup. Each operation reads only its owner-required records; there is no all-record health prerequisite.'
         refusals '
           Supported missing/corrupt state uses refuse(ObservationDamage(actual checked damage
@@ -636,7 +642,7 @@ model {
       metadata {
         intended_module 'src/agent_loadout/updates.py'
         signature '(guard: LockGuard, acquired: AcquiredCommit, current_request: GitCaptureSpec, now: UTC datetime) -> RevisionObservationState | LoadoutError | FinalizationFailure[LoadoutError]'
-        read_gate 'Read current observations under THIS guard before any record/floor write. Only bare RevisionObservationState supplies the before state; propagate Error/FF[Error] unchanged. Earlier observation phases supply no live read proof. This pre-write refusal is distinct from a first observation already durable before later Application guard or Source finalisation.'
+        read_gate 'Use the shared private checked-entry reader under THIS guard; keep the state and exact fingerprint from the same read. Propagate Error/FF[Error] unchanged. An earlier public observation or a second independent token probe never supplies the CAS preimage.'
         ordering 'Application first reloads/revalidates exact request/origin/OID/baseline under the same guard; this operation checks AcquiredCommit against current_request, including fetch-scope exit0 origin proof and complete commit identity, and requires now >= current clock_floor. Preserve the existing pair/time or append the new pair with serialized POST-acquisition local now; durably replace/sync the complete observation/floor state before returning. Application selects its unique exact origin/OID RevisionObservation for GitAcquisition(SAME bound source reader, observation), then unlocks for build_preparation. Later content, installation or session closure failure never removes this durable fact.'
         failures 'No network under guard, no first time from Git dates/cache/other origin, no implicit missing-state initialization. If replace visible but parent sync/response fails, report exact before/after persistence uncertainty and resolve by checked reread/sync under same binding before dependent preparation/approval; never erase a possibly recorded fact.'
         error_construction '
@@ -653,8 +659,15 @@ model {
       description 'Persist the current honest UTC floor before adding NEW Git approval facts. A crash between floor and authority writes advances only a conservative floor, never approval.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        signature '(guard: LockGuard, expected: RevisionObservationState, now: UTC datetime) -> RevisionObservationState | LoadoutError'
-        contract 'Require now >= floor and preserve every observation exactly. Replace/sync whole document only if floor advances; resolve uncertain write before authority append. Already completed exact approvals do not re-soak or require observation health for current authorization.'
+        signature '(guard: LockGuard, expected: RevisionObservationState, now: UTC datetime) -> RevisionObservationState | LoadoutError | FinalizationFailure[LoadoutError]'
+        contract '
+          Use the shared private checked-entry reader. Require the exact parsed state to match
+          the expected eligibility state and now >= its floor. Preserve every observation.
+          Stop on read, close or drift refusal. Use the token from this read for replacement;
+          if the floor is unchanged, synchronise and recheck the verified entry instead.
+          Only confirmed durable state admits authority append. Already completed approvals
+          do not re-soak or require observation health.
+        '
         limitation 'Floor detects local rollback, not authentic elapsed time or forward-clock fraud. No fabricated age or overflow-prone first+wait deadline.'
       }
     }
@@ -945,9 +958,26 @@ model {
       description 'The only normal damage-repair route for observation state; explicitly confirmed damage restarts waits with a fresh honest floor and no historical first observations.'
       metadata {
         intended_module 'src/agent_loadout/updates.py'
-        signature '(guard: LockGuard, confirmed: ObservationRepair) -> RevisionObservationState | LoadoutError | FinalizationFailure[LoadoutError]'
-        read_gate 'Only a bare, supported, checked ObservationDamage can establish the expected repair subject; it must match the confirmed fingerprint. Propagate FF[Error] unchanged even if its primary is ObservationDamage. Bare healthy state, unsupported format and other read or close errors do not permit repair.'
-        effects 'Use the existing ReadyFinal identity-only guard without requiring a healthy observation record. Re-read exact same missing/corrupt damage, require exact confirmation, write/sync fresh strict Observation1 state. Resolve visible/uncertain replacement honestly before later work. Healthy state/different fingerprint refuses; Reviews/approvals remain untouched and surviving completed approvals stay valid.'
+        signature '
+          (guard: LockGuard, *, damage_id: str,
+          utc_clock: Callable[[], datetime]) -> RevisionObservationState | LoadoutError
+          | FinalizationFailure[RevisionObservationState | LoadoutError]
+        '
+        read_gate '
+          Use the shared private checked-entry reader under the same ReadyFinal guard.
+          Only checked absence or a checked corrupt entry of a supported format permits
+          comparison against the authored ID. Preserve the actual checked preimage and
+          parse cause inside Updates. The public ObservationDamage diagnostic is not CAS
+          evidence. Healthy/changed/unsupported data, read refusal or failed entry closure stops.
+        '
+        effects '
+          Only after the ID matches, sample trusted UTC once. Replace against that exact
+          token or checked absence and synchronise the fresh empty state. No second
+          reclassification, first-observation reconstruction or Review change. Persistence
+          refusal uses the actual damage identity (or Absent), requested state ID and
+          unsuccessful outcome; never invent a canonical ID for corrupt bytes. Keep a
+          confirmed durable state through any later owned close failure.
+        '
       }
     }
   }
@@ -1008,7 +1038,7 @@ model {
       metadata {
         intended_module 'src/agent_loadout/reviews.py'
         variants 'Recorded(exact fact IDs, checked durable authority token); AlreadyRecorded(exact existing fact IDs); PersistenceUncertain(expected before/after authority identities, requested fact IDs, observed old/new/read-unavailable, failure). Pre-write validation refusal is LoadoutError.'
-        recovery 'Under SAME installation guard reread exact old/new, validate monotone facts and finish synchronization before acknowledging durable result. Third/unreadable value refuses. Never compensate by restoring old file or erasing a possibly committed approval/revocation; exact retry reuses recorded facts.'
+        recovery 'Approve and revoke share exact reuse: synchronise and recheck the checked whole authority entry containing the chosen facts before AlreadyRecorded. A failed reuse sync returns LoadoutError with actual evidence; if attributed as RecordPersistence, its before/requested authority IDs are equal. PersistenceUncertain in this result is ONLY an attempted replacement, never a reuse sync.'
         errors '
           This typed Recorded/AlreadyRecorded/PersistenceUncertain result remains canonical; do not
           additionally decorate every successful/uncertain result for rendering. Actual bare
@@ -1025,6 +1055,7 @@ model {
         intended_module 'src/agent_loadout/reviews.py'
         signature '(guard: LockGuard) -> ReviewAuthority | LoadoutError | FinalizationFailure[LoadoutError]'
         finalization 'Only bare checked bytes/absence may be interpreted. A filesystem read Error or FF[Error] stops before parsing/classification. Append any later reader-owned close errors once; success with failed owned close promotes the first close Error and attaches any rest, never FF[ReviewAuthority]. Never close the borrowed guard or replace unexpected exceptions/cancellation.'
+        evidence 'Project the typed authority from the same private checked-entry reader used by approve and revoke. Writers borrow the guard-pinned state root for this fixed leaf and retain its exact verified fingerprint for reuse or contained token for replacement. The public reader conveys visibility, not durable reuse.'
         effects 'Private regular-file read/strict parse only. Missing/corrupt/unsupported authority refuses without bootstrap, fallback, Source reads or restoration from retained state.'
         refusals '
           record(MISSING_AUTHORITY, real Reviews RecordKind, Missing) only for missing authority.
@@ -1046,7 +1077,7 @@ model {
           -> AuthorityWriteResult | LoadoutError | FinalizationFailure[LoadoutError]
         '
         gates '
-          Read current authority FIRST within approve; only bare ReviewAuthority continues.
+          Read current authority FIRST through the private checked-entry reader.
           Propagate read Error/FF[Error] before classification or writes. Independently require
           confirmation_id == preparation_id, reject duplicate/wrong-role subjects and verify EVERY requested exact
           subject against selectable PROPOSED material in this same preparation, including reused
@@ -1057,9 +1088,10 @@ model {
         classification '
           Derive the actual missing set here ONLY. Exact subject/preparation retries reuse original
           facts/times/IDs; otherwise choose an existing exact-subject witness deterministically by
-          derived ID. Associate IDs with exact subjects, never a clean-name-keyed map. If nothing
-          is missing, return AlreadyRecorded immediately: no current Provider/kind/root lookup,
-          observation read, eligibility call, utc_clock sample, floor or authority write.
+          derived ID. Associate IDs with exact subjects, never a clean-name-keyed map. If
+          nothing is missing, run the shared exact reuse durability gate before returning
+          AlreadyRecorded. No current Provider/kind/root lookup, observation read, eligibility
+          call, utc_clock sample, floor or authority replacement.
         '
         eligibility '
           For missing Directory facts call pure Updates.review_eligibility with preparation,
@@ -1108,9 +1140,14 @@ model {
       description 'Append sticky exact-tree revocation under the one guard, even with an unresolved lifecycle attempt. It reports authority change, not implicit runtime removal.'
       metadata {
         intended_module 'src/agent_loadout/reviews.py'
-        signature '(guard: LockGuard, tree: TreeIdentity, reason: str, now: UTC datetime) -> AuthorityWriteResult | LoadoutError | FinalizationFailure[LoadoutError]'
-        read_gate 'Only bare ReviewAuthority permits classification or append. Propagate read Error/FF[Error] before any invocation write; a known authority write is not subject to this pre-write refusal projection.'
-        effects 'Strictly read current authority, preserve facts, append canonical immutable tree revocation atomically. Same existing logical tree revocation reuses its original fact/ID; cannot be undone/reapproved. No desired/locations, Source/network, observation state or soak/clock-floor requirement; now is explanatory UTC.'
+        signature '
+          (guard: LockGuard, tree: TreeIdentity, reason: str, utc_clock: Callable[[], datetime])
+          -> tuple[StickyTreeRevocation, AuthorityWriteResult] | LoadoutError
+          | FinalizationFailure[LoadoutError]
+        '
+        read_gate 'Use the same private checked-entry reader as approve. Read refusal stops before classification, clock sampling or write.'
+        effects 'Sample the trusted clock once only when appending a missing sticky revocation. For an existing one, confirm exact authority durability and retain the original fact/ID without sampling. No desired/locations, Source/network, observation state or soak/clock-floor requirement.'
+        handoff 'Return the stored fact on durable append or reuse; return the attempted fact only on an uncertain append. Reuse sync refusal returns Error, not an attempted fact or AlreadyRecorded. The fact ID must agree with the classified write result. Application never rereads authority or invents the original timestamp or reason.'
       }
     }
     requirements_for = operation 'requirements_for' {
@@ -1422,10 +1459,12 @@ model {
   agent_loadout.updates.read_observations .calls agent_loadout.filesystem.read_regular 'only bare checked bytes/absence permit interpretation' {
     #planned
   }
-  agent_loadout.updates.record_first_observation .calls agent_loadout.updates.read_observations 'fresh checked before state under THIS guard; both refusal arms stop the write' {
+  agent_loadout.updates.record_first_observation .calls agent_loadout.filesystem.read_regular 'private checked-entry reader: parsed state and its original replacement evidence' {
     #planned
   }
-  agent_loadout.updates.repair_observations .calls agent_loadout.updates.read_observations 'only bare checked supported damage matching confirmation permits repair' {
+  agent_loadout.updates.advance_clock_floor .calls agent_loadout.filesystem.read_regular 'same checked-entry reader; confirm the eligibility preimage before writing' { #planned }
+  agent_loadout.updates.advance_clock_floor .calls agent_loadout.filesystem.synchronize_exact_after 'Confirm an unchanged floor without rewriting it' { #planned }
+  agent_loadout.updates.repair_observations .calls agent_loadout.filesystem.read_regular 'shared private checked-entry read retains the exact preimage with its parse result' {
     #planned
   }
   agent_loadout.updates.read_observations .reads agent_loadout.observations 'missing/corrupt is damage, not bootstrap' {
@@ -1586,9 +1625,6 @@ model {
   agent_loadout.updates.record_rejection .references agent_loadout.updates.verified_preparation 'requested append/exact retry only; not unrelated history contents' {
     #planned
   }
-  agent_loadout.updates.repair_observations .references agent_loadout.updates.observation_repair 'exact damage confirmation' {
-    #planned
-  }
   agent_loadout.updates.repair_observations .writes agent_loadout.observations 'fresh empty set/floor; never historical age' {
     #planned
   }
@@ -1617,7 +1653,7 @@ model {
   agent_loadout.reviews.read_authority .calls agent_loadout.filesystem.read_regular 'only bare checked private bytes/absence permit interpretation' {
     #planned
   }
-  agent_loadout.reviews.approve .calls agent_loadout.reviews.read_authority 'own initial classification and existing write-time validation' {
+  agent_loadout.reviews.approve .calls agent_loadout.filesystem.read_regular 'shared private strict authority reader: initial classification and write-time evidence' {
     #planned
   }
   agent_loadout.reviews.approve .calls agent_loadout.updates.read_observations 'missing Git facts ONLY; no caller health preflight or reuse dependency' {
@@ -1641,7 +1677,9 @@ model {
   agent_loadout.reviews.approve .writes agent_loadout.review_authority 'no partial approval set or rollback' {
     #planned
   }
-  agent_loadout.reviews.revoke .calls agent_loadout.reviews.read_authority 'both refusal arms stop before classification or write' {
+  agent_loadout.reviews.approve .calls agent_loadout.filesystem.synchronize_exact_after 'Before confirmed exact authority reuse; no replacement' { #planned }
+  agent_loadout.reviews.revoke .calls agent_loadout.filesystem.synchronize_exact_after 'Same exact authority reuse gate as approve' { #planned }
+  agent_loadout.reviews.revoke .calls agent_loadout.filesystem.read_regular 'same private authority read; refusal stops before classification or write' {
     #planned
   }
   agent_loadout.reviews.revoke .creates agent_loadout.reviews.revocation 'sticky tree authority, no live removal' {

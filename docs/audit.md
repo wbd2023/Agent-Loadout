@@ -510,10 +510,11 @@ status determines which applies; recording a question does not select an answer.
   desired/machine values and the UNSAMPLED clock callable, never private loading records or a
   caller-produced missing-subject classification.
 - **Conditional gates:** Reviews reads authority, independently checks confirmation/membership
-  and revocation for every subject, then derives reuse/missing facts. Exact reuse skips Source
-  comparison, observations, eligibility, clock and writes. Missing Directory uses pure current
-  kind/root eligibility, then explanatory UTC only. Missing Git loads strict observations,
-  samples UTC once and invokes pure Updates eligibility against CURRENT policy. Updates owns
+  and revocation for every subject, then derives reuse/missing facts. Exact reuse confirms
+  durability of the same checked authority entry; no Source comparison, observations, eligibility,
+  clock sample or replacement. Missing Directory uses pure current kind/root eligibility and
+  explanatory UTC only. Missing Git loads strict observations, samples UTC once and invokes pure
+  Updates eligibility against CURRENT policy. Updates owns
   that Review-specific comparison; no current selected-entry resolver, reconstructed CaptureSpec,
   hidden Source I/O, session, pending sum or new capability is introduced.
 - **Ordering:** Public confirmation/material/keys precede configuration/proposal, then Reviews

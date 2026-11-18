@@ -1237,7 +1237,8 @@ model {
         BeforeStateRestored; CommittedAttemptSettled(ref, safety);
         Pruned(exact moved IDs, cleanup complete); CleanupCompleted;
         CleanupPending(authority already applied, exact receipts, failure);
-        UncommittedInterrupted(last committed ref/absence, checkpoint, recovery);
+        UncommittedInterrupted(last committed ref/absence, checkpoint, recovery,
+          interruption: OperationFailure | LoadoutError);
         CommitVisibleDurabilityUnconfirmed(target ref, checkpoint, sync failure);
         CommittedPendingSettlement(target ref, checkpoint, failure, safety);
         OutcomeUnknown(InitialJournalUnsettled | OperationFailure with genuine last_durable).
@@ -1253,6 +1254,15 @@ model {
         symbol 'ExecutionResult'
         late_native_failure 'Every get/set/reset scope is finalized BEFORE OmpSettingOutcome/ExecutionResult classification. Failure after durable journal or known visible/durable generation/current effects remains the corresponding interrupted/committed/cleanup/unknown effect-bearing result with exact AttemptRef/checkpoint/refs, never an unrelated untouched LoadoutError. A known after-current is not reversed because later native readback/finalization fails.'
         initial_journal 'OutcomeUnknown(InitialJournalUnsettled) routes ReobserveAttempt(attempt_id) through existing authored plan recover. Neither live failure reporting nor unreadable/missing journal invents a checkpoint, recovery mode or no-effect claim. Normalization requires exact checked record/compiler/active-leaf proof and synchronized/rechecked success before any RecoverInputs/Plan.'
+        uncommitted_interruption '
+          Keep the complete OperationFailure when a program operation failed, including
+          its original cause, historical outcome and actual observation. A failure outside
+          a program operation keeps its original LoadoutError, not a fabricated operation.
+          Public recovery guidance uses the latest genuinely durable checkpoint. Reuse the
+          operation checkpoint when unchanged; if recording failure detail durably advanced
+          it, distinguish that later checkpoint from the historical operation evidence.
+          Never require the renderer to read the journal to recover these facts.
+        '
         failure_projection '
           Preserve the original immutable cause plus this result own effect/checkpoint/evidence
           and established hint. Existing ExecutionResult/FailureObservation context is canonical;
@@ -1316,6 +1326,15 @@ model {
       metadata {
         intended_module 'src/agent_loadout/applier.py'
         signature '(guard: LockGuard, exact: RevalidatedPlan, material: correlated GenerationStage | VerifiedGeneration | no-material, invocation: InvocationEnvironment, runner: ProcessRunner, utc_clock: Callable[[], datetime]) -> ExecutionResult | LoadoutError | FinalizationFailure[ExecutionResult | LoadoutError]'
+        staged_slot_admission '
+          Before freezing AttemptFacts or protecting any stage, require checked absence of
+          the exact staged Generation destination under this same final guard. Generations
+          owns the fixed slot locator and its checked no-follow observation, shared with
+          install; Initialisation uses its already checked runtime absence. A present
+          slot, unsafe/unavailable check or failed required closure is a pre-attempt refusal.
+          Keep stages CallerOwned. Never adopt an occupant or switch to reuse. The later
+          NOREPLACE still checks the destination at the actual effect.
+        '
         generation_failure '
           Classify the complete Generations result/conditional FF before dependent wrapper work.
           InstallVerificationFailed supplies SAME verification refusal and ORIGINAL DurableChange;
@@ -1363,6 +1382,12 @@ model {
         '
         native_dependencies 'Use exact.paths, SAME invocation/runner, and observe_integration(..., before: ..., target: ...) on applicable exact recorded scopes. Preserve the original active scope through restoration and safe publication; fold actual child effects over it. No historical preimages as expected current state. Preserve original observer Error/FF and known effects. Retained wrapper/Generation/record verification is independently native-free; receipt-only needs no installed/native proof.'
         native_effects 'OmpConfig supplies OmpSettingOutcome only AFTER its scoped runner exits and terminal completion is checked. Failed initial get before a setter is NotPerformed(observed_before=Unavailable); checked mismatch or POSITIVELY proven setter NotInvoked is NotPerformed with actual pre-read. Setter could have started plus failure with readback is ChangedUnconfirmed(ExpectedBefore | ExpectedAfter | actual OtherArray), and unavailable readback is OutcomeUnknown. Only successful setter terminal evidence plus exact semantic readback is Confirmed. Preserve durable InFlight/count and reobserve the exact saved resource; never downgrade possible effect to untouched because readback equals before.'
+        native_finalization '
+          Consume the classified OmpSettingOutcome even if it carries a finalisation vector.
+          Project its actual cause/observation into OperationFailure and the execution result;
+          attach the same later failures once around that result. Never persist the wrapper,
+          advance the native frontier on teardown refusal or undo an already known effect.
+        '
         native_state_evidence 'Failed initial get with no setter is NotPerformed(Unavailable) only as a no-setting-write classification. It supplies NO ExactBefore resource fingerprint: retain unknown/read-unavailable evidence and the existing durable frontier until actual checked reobservation establishes saved before/after or drift. If reobservation remains unavailable, report unknown state rather than substitute the expected array, claim restoration or advance completion.'
         effect_preservation 'Once an initial journal/mutation could be visible, operational/native/cleanup failures preserve the exact known effect evidence: InitialJournalUnsettled with NO checkpoint OR the genuine last-durable checkpoint/frontier plus any installed Generation/current Publication effect. ResourceLifetimeTransfers governs exception-preserving teardown; terminal+receipt durability governs later cleanup. Receipt-only execution uses the SAME live identity-ready guard and exact terminal/receipt lineage without current/native/Review/observation/configuration/Source health.'
         finalization 'Before return retain the exact ExecutionResult or pre-effect LoadoutError; finalise ALL Applier-owned wrapper/runtime/native-parent stages once and append complete owned close vectors in actual order through pure attach. Never reclassify known effects, durable journal state or cleanup authority. Caller-owned GenerationStage remains with Application, whose semantic owner closes BOTH stage operands once and adds only those failures. _catalog_phase alone consumes catalogue completion after the complete guarded callback; preserve actual ordering across owners without duplicates. No live resource or internal Inputs reaches public failure output; original exceptions/cancellation preserve protection and propagate unchanged after teardown.'

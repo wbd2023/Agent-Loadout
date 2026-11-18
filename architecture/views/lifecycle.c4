@@ -304,7 +304,7 @@ views {
                                 agent_loadout.application -> agent_loadout.harness_integration.observe_integration 'SAME guard/paths/invocation/runner: current recorded before and reduced recorded target topology; no readiness or Source'
                               }
                               when 'Safe Recovery uses the original attempted scopes' {
-                                agent_loadout.application -> agent_loadout.harness_integration.integration_observation 'Correlate Inspector’s SAME bare folded union to the recorded safe intent; neither discard the original attempted scope nor perform a second read'
+                                agent_loadout.application -> agent_loadout.application 'Keep the original folded union from Inspector. Separately match the saved safe topology to the recorded before topology; no second read'
                               }
                             }
                             alt {
@@ -432,9 +432,10 @@ views {
                   navigateTo process_execution
                 }
                 alt {
-                  when 'A required Source acquisition refused' {
+                  when 'A required Source acquisition returns Error or failure-only FF' {
                     agent_loadout.application -> agent_loadout.source_acquisition.acquire_git '
-              Exit only acquired scopes; preserve original refusal and terminal evidence
+              Preserve refused entry and its ordered shutdown prefix. Exit only successfully
+              acquired scopes; never query completion on the refused entry
             '
                     agent_loadout.application -> agent_loadout.generation_management.retained_material '
               Close only a successfully owned input lease if present; no stage or attempt
@@ -609,7 +610,8 @@ views {
                                               }
                                               when 'Exact RevalidatedPlan and sealed stage match' {
                                                 agent_loadout.application -> agent_loadout.applier.apply 'Same live guard/exact stage + SAME invocation/runner + UTC clock'
-                                                agent_loadout.applier.apply -> agent_loadout.applier.attempt_facts 'FIRST freeze AttemptFacts + exact ORIGINAL restart-resource/container/candidate path, device/inode and destination-store bindings; derive finite Program'
+                                                agent_loadout.applier.apply -> agent_loadout.applier.apply 'Before attempt: Generations proves the exact staged destination absent, or use checked Initialize runtime absence. Refusal keeps stage CallerOwned; no late reuse'
+                                                agent_loadout.applier.apply -> agent_loadout.applier.attempt_facts 'Only after admission: freeze exact original restart-resource and destination bindings, then derive the finite Program'
                                                 agent_loadout.applier.apply -> agent_loadout.applier.resource_lifetime_transfers 'BEFORE possibly effectful journal call: SAME semantic lifetime disables caller disposal; GenerationStage -> Protected' {
                                                   description 'Protected can begin before any journal exists and grants no effect permission. Protect only exact frozen restart material, not Source caches/unrelated temporary files. All aliases share ONE disposition; lower OwnedStage has no disposal state and Consumed still means an actual candidate move.'
                                                 }
