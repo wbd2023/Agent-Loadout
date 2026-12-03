@@ -86,7 +86,7 @@ def main(
     """Parse CLI arguments, dispatch the command, and return an exit status."""
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
-    ask = input if prompt is None else prompt
+    ask = _default_prompt(err) if prompt is None else prompt
 
     parser = _build_parser()
     try:
@@ -109,6 +109,19 @@ def main(
         _print_human(args.command, outcome, out)
 
     return 0
+
+
+def _default_prompt(err: TextIO) -> PromptFn:
+    def ask(message: str) -> str:
+        err.write(message)
+        err.flush()
+        try:
+            line = sys.stdin.readline()
+        except OSError:
+            return ""
+        return line.rstrip("\r\n")
+
+    return ask
 
 
 def _build_parser() -> argparse.ArgumentParser:

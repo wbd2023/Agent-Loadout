@@ -2,6 +2,9 @@
 
 import io
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -131,3 +134,33 @@ class CliWorkflowTests(unittest.TestCase):
 
         code, pruned, _ = self._run("prune", "--keep", "1", "--confirm")
         self.assertEqual(code, 0, pruned)
+
+    def test_subprocess_json_interactive_prompt_stays_off_stdout(self) -> None:
+        code, prepared, _ = self._run("prepare", "local")
+        self.assertEqual(code, 0, prepared)
+        prep_id = str(cast(dict[str, object], prepared["result"])["preparation_id"])
+        code, approved, _ = self._run(
+            "review", prep_id, "--approve", "alpha", "--confirm", prep_id, "--write-desired"
+        )
+        self.assertEqual(code, 0, approved)
+        desired = json.loads((self.cfg / "desired.json").read_bytes())
+        desired["loadout"]["shared"] = ["alpha"]
+        (self.cfg / "desired.json").write_bytes(json.dumps(desired).encode("utf-8"))
+
+        sub_env = {
+            **self.env,
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+        }
+        proc = subprocess.run(
+            [sys.executable, "-m", "agent_loadout", "--json", "apply"],
+            env=sub_env,
+            input="y\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        parsed = json.loads(proc.stdout)
+        self.assertEqual(parsed["result"]["kind"], "published")
+        self.assertIn("Apply this Plan?", proc.stderr)
