@@ -9,7 +9,7 @@ from pathlib import Path
 from agent_loadout.core.errors import ErrorCode, LoadoutError
 from agent_loadout.core.integrity import DirectoryHashConsumer, FileHashConsumer
 from agent_loadout.core.paths import ResolvedPaths, resolve_paths
-from agent_loadout.sources.filesystem import (
+from agent_loadout.storage.filesystem import (
     UnsafeTreeError,
     copy_tree,
     inspect_tree,
@@ -20,7 +20,7 @@ from agent_loadout.sources.filesystem import (
     scan_directory_skills,
     write_bytes_atomic,
 )
-from agent_loadout.sources.locks import LockGuard, hold_locks, parse_installation
+from agent_loadout.storage.locks import LockGuard, hold_locks, parse_installation
 
 
 class PathsTests(unittest.TestCase):

@@ -1,1 +1,1 @@
-"""Safe OS traversal, two-lock exclusion, and Directory/Git Source readers."""
+"""Untrusted Directory and hardened bare-mirror Git Source readers."""

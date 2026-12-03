@@ -28,7 +28,8 @@ storage layout, schemas, and CLI workflow,
 src/agent_loadout/
   cli.py           # interactive & saved-ID CLI entrypoint
   core/            # pure domain models, schema-2 codecs, tree-hash v2, XDG paths
-  sources/         # pinned O_NOFOLLOW traversal, two-lock flock, Directory & Git readers
+  storage/         # pinned O_NOFOLLOW traversal, atomic writes/swaps, two-lock flock
+  sources/         # untrusted Directory & hardened bare-mirror Git readers
   review/          # soak observations, approvals/revocations, diffs, preparations
   lifecycle/       # layout-4 generations, harness links, plans, atomic publish, recovery
 ```
@@ -50,7 +51,8 @@ Day-to-day workflow:
 agent-loadout review william --approve <skill> --write-desired
 agent-loadout apply
 
-# Upstream Git commit (starts soak & displays diffs immediately)
+# Upstream Git updates (check HEAD, start soak & inspect diffs, approve after soak)
+agent-loadout check
 agent-loadout prepare <provider> --revision <40-hex-sha>
 agent-loadout review <prep-id> --approve <skill> --confirm <prep-id> --write-desired
 agent-loadout apply

@@ -10,6 +10,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
+from unittest.mock import patch
 
 from agent_loadout.cli import main
 from agent_loadout.core.config import parse_desired, parse_locations
@@ -43,7 +44,6 @@ from agent_loadout.review.preparations import (
     prepare_git,
 )
 from agent_loadout.review.reviews import RevocationFact, append_revocation
-from agent_loadout.sources.filesystem import open_directory_root
 from agent_loadout.sources.git import (
     build_hardened_git_env,
     extract_git_skill,
@@ -51,8 +51,9 @@ from agent_loadout.sources.git import (
     repo_cache_path,
     scan_git_skills,
 )
-from agent_loadout.sources.locks import LockGuard, hold_locks
 from agent_loadout.sources.reader import inspect_skill, observe_directory_skill
+from agent_loadout.storage.filesystem import open_directory_root
+from agent_loadout.storage.locks import LockGuard, hold_locks
 
 _REPO_URL = "https://github.com/example/skills.git"
 _TREE_V2_REVIEWER = "ea1cbc8442a03209bf8428c3ad534b26f9ff46fd6c666b474defb9524d6d984a"
@@ -587,3 +588,28 @@ class GitLifecycleTests(unittest.TestCase):
             b"Git v1",
             (self.home / ".agents" / "skills" / "helper" / "SKILL.md").read_bytes(),
         )
+
+        # Once active in desired.json, raising minimum_soak does not flag the active commit.
+        cfg_doc["sources"]["upstream"]["minimum_soak_seconds"] = 3600
+        (self.cfg / "desired.json").write_bytes(json.dumps(cfg_doc).encode("utf-8"))
+        code, status_active = run_cli("status")
+        self.assertEqual(code, 0, status_active)
+        self.assertEqual(cast(dict[str, object], status_active["result"])["pending_soaks"], [])
+
+        # `check` reports up-to-date when remote HEAD matches pinned revision, and update otherwise.
+        with patch("agent_loadout.cli.resolve_remote_head", return_value=rev):
+            code, checked_same = run_cli("check")
+        self.assertEqual(code, 0, checked_same)
+        items = cast(
+            list[dict[str, object]], cast(dict[str, object], checked_same["result"])["providers"]
+        )
+        self.assertEqual(len(items), 1)
+        self.assertFalse(items[0]["update_available"])
+
+        newer = "f" * 40
+        with patch("agent_loadout.cli.resolve_remote_head", return_value=newer):
+            out_human = io.StringIO()
+            code = main(["check", "upstream"], env=self.env, stdout=out_human, stderr=io.StringIO())
+        self.assertEqual(code, 0)
+        self.assertIn("update", out_human.getvalue())
+        self.assertIn(newer, out_human.getvalue())

@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    name: Python 3.14 (tests, ruff, strict pyright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - name: Run unit tests
+        run: uv run --no-sync python -m unittest discover -s tests -v
+        env:
+          PYTHONPATH: src
+      - name: Run ruff
+        run: uvx ruff check .
+      - name: Run strict pyright
+        run: uvx pyright
+
+  architecture-and-docs:
+    name: LikeC4 & Markdown lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Enable corepack
+        run: corepack enable
+      - name: Install architecture & lint toolchain
+        run: corepack pnpm install --frozen-lockfile
+      - name: Validate and check LikeC4 formatting
+        run: corepack pnpm run architecture:check
+      - name: Lint Markdown documentation
+        run: corepack pnpm run lint:md

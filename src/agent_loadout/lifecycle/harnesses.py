@@ -9,7 +9,7 @@ from pathlib import Path
 from ..core.errors import ErrorCode, LoadoutError
 from ..core.model import HarnessBinding
 from ..core.paths import ResolvedPaths
-from ..sources.filesystem import replace_symlink_atomic
+from ..storage.filesystem import replace_symlink_atomic
 from .generations import view_relative_path
 
 _CONFLICTING_VIEW = "conflicting Views bound to destination {path!a}"

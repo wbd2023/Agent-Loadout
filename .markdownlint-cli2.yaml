@@ -8,5 +8,7 @@ config:
     heading_line_length: 100
     code_block_line_length: 100
     strict: true
+  MD024:
+    siblings_only: true
   MD060:
     style: aligned

@@ -1,11 +1,12 @@
 """Interactive-first and saved-ID CLI for Agent Loadout."""
 
 import argparse
+import importlib.metadata
 import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import TextIO, assert_never
+from typing import TextIO, assert_never, cast
 
 from .core.config import encode_desired, parse_desired, parse_locations
 from .core.errors import ErrorCode, LoadoutError
@@ -58,15 +59,18 @@ from .review.preparations import (
     resolve_selection,
 )
 from .review.reviews import RevocationFact, append_revocation
-from .sources.filesystem import read_bytes_no_follow
-from .sources.locks import LockGuard, hold_locks
+from .sources.git import resolve_remote_head
+from .storage.filesystem import read_bytes_no_follow
+from .storage.locks import LockGuard, hold_locks
 
 type PromptFn = Callable[[str], str]
 
 _HEX_CHARS = frozenset("0123456789abcdef")
+_FALLBACK_VERSION = "0.5.1"
 
 _UNKNOWN_COMMAND = "unknown command {command!a}"
 _UNKNOWN_PROVIDER = "Provider is not configured in sources"
+_GIT_PROVIDER_REQUIRED = "expected a configured Git Provider"
 _REVISION_FOR_DIRECTORY = "--revision is only valid for Git Providers"
 _REVISION_REQUIRED_FOR_GIT = "Git Provider requires --revision <40-hex commit>"
 _CONFIRM_PREPARATION_REQUIRED = "non-interactive review requires --confirm <exact preparation_id>"
@@ -124,15 +128,26 @@ def _default_prompt(err: TextIO) -> PromptFn:
     return ask
 
 
+def _package_version() -> str:
+    try:
+        return importlib.metadata.version("agent-loadout")
+    except importlib.metadata.PackageNotFoundError:
+        return _FALLBACK_VERSION
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agent-loadout",
         description="Manage a reviewed personal Skill Library and cross-Harness symlink Loadout.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {_package_version()}")
     parser.add_argument("--json", dest="as_json", action="store_true", help="emit canonical JSON")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("status", help="show active Generation, bindings, or pending Recovery")
+
+    chk = sub.add_parser("check", help="check upstream Git Providers for newer commits")
+    chk.add_argument("provider", nargs="?", default=None, help="specific Git Provider name")
 
     prep = sub.add_parser("prepare", help="snapshot candidate Skills and save a Preparation ID")
     prep.add_argument("provider", help="configured Directory or Git Provider name")
@@ -189,6 +204,8 @@ def _dispatch(
     cmd = args.command
     if cmd == "status":
         return _cmd_status(paths)
+    if cmd == "check":
+        return _cmd_check(paths, args.provider)
     if cmd == "prepare":
         return _cmd_prepare(paths, args.provider, args.revision, tuple(args.path))
     if cmd == "review":
@@ -272,6 +289,64 @@ def _cmd_status(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
         "publication_count": len(pubs),
         "pending_soaks": pending_soaks,
     }
+
+
+def _cmd_check(
+    paths: ResolvedPaths, provider_filter: str | None
+) -> dict[str, object] | LoadoutError:
+    config = _load_config(paths)
+    if isinstance(config, LoadoutError):
+        return config
+    desired, _ = config
+    ledger = load_observations(paths.observations_path)
+    if isinstance(ledger, LoadoutError):
+        return ledger
+
+    targets: list[tuple[str, GitPolicy]] = []
+    if provider_filter is not None:
+        policy = desired.providers.get(provider_filter)
+        if policy is None:
+            return LoadoutError(
+                ErrorCode.INVALID_POLICY, f"sources.{provider_filter}", _UNKNOWN_PROVIDER
+            )
+        if not isinstance(policy, GitPolicy):
+            return LoadoutError(
+                ErrorCode.INVALID_POLICY, f"sources.{provider_filter}", _GIT_PROVIDER_REQUIRED
+            )
+        targets.append((provider_filter, policy))
+    else:
+        for name, policy in sorted(desired.providers.items()):
+            if isinstance(policy, GitPolicy):
+                targets.append((name, policy))
+
+    now = datetime.now(UTC)
+    checked: list[dict[str, object]] = []
+    for name, policy in targets:
+        upstream_head = resolve_remote_head(policy.repository, diagnostic_path=f"sources.{name}")
+        if isinstance(upstream_head, LoadoutError):
+            return upstream_head
+        pinned = sorted({entry.selection.revision for entry in policy.entries.values()})
+        obs = ledger.get(policy.repository, upstream_head)
+        rem_secs: int | None = None
+        if obs is not None:
+            rem = remaining_soak(
+                ledger, policy.repository, upstream_head, policy.minimum_soak, now=now
+            )
+            if isinstance(rem, timedelta):
+                rem_secs = int(rem.total_seconds())
+        checked.append(
+            {
+                "provider": name,
+                "repository": policy.repository,
+                "pinned_revisions": pinned,
+                "upstream_head": upstream_head,
+                "update_available": upstream_head not in pinned,
+                "observed_at": None if obs is None else obs.first_observed_at,
+                "remaining_soak_seconds": rem_secs,
+            }
+        )
+
+    return {"kind": "checked", "providers": checked}
 
 
 def _cmd_prepare(
@@ -625,8 +700,9 @@ def _collect_pending_soaks(paths: ResolvedPaths) -> list[dict[str, object]]:
     for provider, policy in sorted(desired.providers.items()):
         if not isinstance(policy, GitPolicy) or policy.minimum_soak <= timedelta(0):
             continue
+        active_revisions = {entry.selection.revision for entry in policy.entries.values()}
         for obs in ledger.observations.values():
-            if obs.repository != policy.repository:
+            if obs.repository != policy.repository or obs.revision in active_revisions:
                 continue
             rem = remaining_soak(ledger, obs.repository, obs.revision, policy.minimum_soak, now=now)
             if isinstance(rem, timedelta) and rem > timedelta(0):
@@ -661,20 +737,37 @@ def _preparation_payload(
         case _:
             assert_never(prep.source)
 
+    current_gen = observed_current_generation(paths)
+    installed_names: set[str] = set()
+    if isinstance(current_gen, str):
+        lib_dir = paths.generations_dir / current_gen / "library"
+        if lib_dir.is_dir():
+            installed_names = {entry.name for entry in lib_dir.iterdir()}
+
+    skills_list: list[dict[str, object]] = []
+    for skill in prep.skills:
+        if skill.subject.name not in installed_names:
+            status = "new"
+        elif skill.changes:
+            status = "changed"
+        else:
+            status = "unchanged"
+        skills_list.append(
+            {
+                "name": skill.subject.name,
+                "path": skill.path,
+                "status": status,
+                "tree_sha256": skill.subject.tree.sha256,
+                "changed_files": [change.path for change in skill.changes],
+            }
+        )
+
     payload: dict[str, object] = {
         "kind": "prepared",
         "preparation_id": prep.preparation_id,
         "provider": prep.provider,
         "source": source_obj,
-        "skills": [
-            {
-                "name": skill.subject.name,
-                "path": skill.path,
-                "tree_sha256": skill.subject.tree.sha256,
-                "changed_files": [change.path for change in skill.changes],
-            }
-            for skill in prep.skills
-        ],
+        "skills": skills_list,
     }
     if soak_remaining is not None:
         payload["remaining_soak_seconds"] = soak_remaining
@@ -744,8 +837,13 @@ def _emit_error(
 
 
 def _print_preparation(prep: Preparation, out: TextIO) -> None:
-    out.write(f"Preparation {prep.preparation_id[:12]} ({prep.provider}):\n")
-    for skill in prep.skills:
+    changed = [skill for skill in prep.skills if skill.changes]
+    unchanged = len(prep.skills) - len(changed)
+    out.write(
+        f"Preparation {prep.preparation_id[:12]} ({prep.provider}): "
+        f"{len(changed)} changed, {unchanged} unchanged\n"
+    )
+    for skill in changed:
         out.write(f"  - {skill.subject.name} ({skill.path}) [{skill.subject.tree.sha256[:12]}]\n")
         for change in skill.changes:
             if change.text_diff:
@@ -768,4 +866,172 @@ def _print_plan_summary(paths: ResolvedPaths, plan: Plan, out: TextIO) -> None:
 
 
 def _print_human(command: str, payload: dict[str, object], out: TextIO) -> None:
-    out.write(f"{command}: {json.dumps(payload, sort_keys=True)}\n")
+    if command == "status":
+        _print_status(payload, out)
+    elif command == "check":
+        _print_check(payload, out)
+    elif command == "prepare":
+        _print_prepared_payload(payload, out)
+    elif command == "verify":
+        gen = str(payload["generation_id"])[:12]
+        out.write(
+            f"Verified generation {gen} "
+            f"({payload['skill_count']} skills, {payload['binding_count']} bindings)\n"
+        )
+    elif payload.get("kind") == "approved":
+        approvals = cast(list[dict[str, object]], payload["approvals"])
+        names = ", ".join(str(item["skill"]) for item in approvals)
+        suffix = " (updated desired.json)" if payload.get("wrote_desired") else ""
+        out.write(f"Approved {len(approvals)} skill(s): {names}{suffix}\n")
+    elif payload.get("kind") == "saved_plan":
+        _print_saved_plan(payload, out)
+    elif payload.get("kind") == "published":
+        gen = str(payload["generation_id"])[:12]
+        pub = str(payload["publication_id"])[:12]
+        reused = " (reused)" if payload.get("reused_generation") else ""
+        out.write(f"Published generation {gen}{reused} [publication {pub}]\n")
+    elif payload.get("kind") in ("recovered_committed", "recovered_restored"):
+        action = str(payload["kind"]).removeprefix("recovered_")
+        gen = payload.get("generation_id")
+        target = "none" if gen is None else str(gen)[:12]
+        out.write(f"Recovered attempt {str(payload['attempt_id'])[:12]}: {action} ({target})\n")
+    elif payload.get("kind") == "revoked":
+        sha = str(payload["tree_sha256"])[:12]
+        out.write(f"Revoked tree {sha} ({payload['reason']})\n")
+    elif payload.get("kind") in ("prune_preview", "pruned"):
+        _print_prune(payload, out)
+    elif payload.get("kind") == "no_op":
+        out.write(f"Already up to date (generation {str(payload['generation_id'])[:12]})\n")
+    elif payload.get("kind") == "declined":
+        out.write("Aborted.\n")
+    elif payload.get("kind") == "proposed":
+        out.write(json.dumps(payload["desired"], indent=2, sort_keys=True) + "\n")
+    else:
+        out.write(f"{command}: {json.dumps(payload, sort_keys=True)}\n")
+
+
+def _print_status(payload: dict[str, object], out: TextIO) -> None:
+    state = str(payload["state"])
+    if state == "recovery_required":
+        out.write(
+            f"Recovery required: attempt {str(payload['attempt_id'])[:12]} "
+            f"(target {str(payload['target_generation_id'])[:12]})\n"
+        )
+        out.write("Run `agent-loadout recover` to finish or restore cleanly.\n")
+        return
+
+    if state == "uninitialized":
+        out.write("Status: uninitialized (no Publication applied yet)\n")
+    else:
+        gen = str(payload["generation_id"])[:12]
+        pub = str(payload["publication_id"])[:12]
+        out.write(
+            f"Status: {state} | generation {gen} | publication {pub} "
+            f"({payload['binding_count']} bindings, {payload['publication_count']} total)\n"
+        )
+
+    pending = cast(list[dict[str, object]], payload.get("pending_soaks", []))
+    if pending:
+        out.write("Pending Git soaks:\n")
+        for item in pending:
+            rem = _format_seconds(cast(int, item["remaining_seconds"]))
+            out.write(
+                f"  - {item['provider']} @ {str(item['revision'])[:12]} "
+                f"({rem} remaining, first observed {item['first_observed_at']})\n"
+            )
+
+
+def _print_check(payload: dict[str, object], out: TextIO) -> None:
+    providers = cast(list[dict[str, object]], payload["providers"])
+    if not providers:
+        out.write("No Git Providers configured.\n")
+        return
+    for item in providers:
+        name = str(item["provider"])
+        head = str(item["upstream_head"])
+        if not item["update_available"]:
+            out.write(f"  ok      {name:20} {head[:12]} (up to date)\n")
+            continue
+        rem = item.get("remaining_soak_seconds")
+        note = ""
+        if isinstance(rem, int):
+            note = " (soak ready)" if rem == 0 else f" (soaking: {_format_seconds(rem)} left)"
+        out.write(f"  update  {name:20} -> {head[:12]}{note}\n")
+        out.write(f"          run: agent-loadout prepare {name} --revision {head}\n")
+
+
+def _print_prepared_payload(payload: dict[str, object], out: TextIO) -> None:
+    prep_id = str(payload["preparation_id"])
+    skills = cast(list[dict[str, object]], payload["skills"])
+    changed = [item for item in skills if item["status"] != "unchanged"]
+    unchanged = len(skills) - len(changed)
+    out.write(
+        f"Prepared {payload['provider']} [{prep_id[:12]}]: "
+        f"{len(changed)} new/changed, {unchanged} unchanged\n"
+    )
+    for item in changed:
+        out.write(
+            f"  [{item['status']:7}] {item['name']} ({item['path']}) "
+            f"[{str(item['tree_sha256'])[:12]}]\n"
+        )
+    rem = payload.get("remaining_soak_seconds")
+    if isinstance(rem, int) and rem > 0:
+        out.write(f"  soak: {_format_seconds(rem)} remaining before approval\n")
+    out.write(f"Preparation ID: {prep_id}\n")
+
+
+def _print_saved_plan(payload: dict[str, object], out: TextIO) -> None:
+    plan_id = str(payload["plan_id"])
+    gen = str(payload["target_generation_id"])[:12]
+    if payload["is_noop"]:
+        out.write(f"Plan {plan_id[:12]} ({payload['intent']}): no changes (generation {gen})\n")
+        return
+    out.write(f"Saved {payload['intent']} plan {plan_id[:12]} -> generation {gen}\n")
+    for name in cast(list[str], payload["added_skills"]):
+        out.write(f"  + {name}\n")
+    for name in cast(list[str], payload["removed_skills"]):
+        out.write(f"  - {name}\n")
+    for name in cast(list[str], payload["changed_skills"]):
+        out.write(f"  ~ {name}\n")
+    if payload["bindings_changed"]:
+        out.write("  ~ harness bindings updated\n")
+    out.write(f"Apply with: agent-loadout apply --plan {plan_id} --confirm {plan_id}\n")
+
+
+def _print_prune(payload: dict[str, object], out: TextIO) -> None:
+    if payload["kind"] == "prune_preview":
+        gens = cast(list[str], payload["generations"])
+        preps = cast(list[str], payload["preparations"])
+        staging = cast(list[str], payload["staging"])
+        total = len(gens) + len(preps) + len(staging)
+        if total == 0:
+            out.write("Nothing to prune.\n")
+            return
+        out.write(
+            f"Would prune {len(gens)} generation(s), {len(preps)} preparation(s), "
+            f"{len(staging)} staging dir(s). Re-run with --confirm to delete.\n"
+        )
+        return
+    gens = cast(list[str], payload["removed_generations"])
+    preps = cast(list[str], payload["removed_preparations"])
+    staging = cast(list[str], payload["removed_staging"])
+    out.write(
+        f"Pruned {len(gens)} generation(s), {len(preps)} preparation(s), "
+        f"{len(staging)} staging dir(s).\n"
+    )
+
+
+def _format_seconds(total: int) -> str:
+    days, rem = divmod(max(total, 0), 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, seconds = divmod(rem, 60)
+    parts: list[str] = []
+    if days:
+        parts.append(f"{days}d")
+    if hours:
+        parts.append(f"{hours}h")
+    if minutes:
+        parts.append(f"{minutes}m")
+    if seconds or not parts:
+        parts.append(f"{seconds}s")
+    return " ".join(parts)

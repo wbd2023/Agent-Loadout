@@ -26,7 +26,7 @@ from ..core.model import (
 )
 from ..core.paths import ResolvedPaths
 from ..core.schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry, Source
-from .filesystem import (
+from ..storage.filesystem import (
     ChangedTreeError,
     FileConsumer,
     UnsafeTreeError,

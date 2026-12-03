@@ -15,7 +15,7 @@ from ..core.model import TreeIdentity
 from ..core.path_syntax import parse_relative
 from ..core.paths import ResolvedPaths
 from ..core.records import record_id
-from .filesystem import ensure_directory
+from ..storage.filesystem import ensure_directory
 
 _REPO_CACHE_DOMAIN = b"agent-loadout-git-cache-v1"
 _GIT_REVISION_WIDTH: Final = 40
@@ -53,6 +53,8 @@ _INVALID_RELATIVE_PATH = "expected normalised relative Skill path"
 _GIT_NOT_AVAILABLE = "git executable is not available: {cause}"
 _GIT_CACHE_IO_ERROR = "cannot prepare Git cache directory: {cause}"
 _GIT_FETCH_FAILED = "cannot fetch commit {revision} from {repository}: {cause}"
+_GIT_LS_REMOTE_FAILED = "cannot query remote HEAD for {repository}: {cause}"
+_GIT_HEAD_UNAVAILABLE = "remote repository {repository} did not advertise a HEAD commit"
 _COMMIT_NOT_FOUND = "Git revision {revision} is not a commit in cache"
 _TREE_NOT_FOUND = "Skill path {path!a} is not a directory in commit {revision}"
 _GIT_LS_TREE_FAILED = "cannot read Git tree {spec!a}: {cause}"
@@ -103,6 +105,33 @@ def build_hardened_git_env() -> dict[str, str]:
     env["GIT_ALLOW_PROTOCOL"] = "https"
     env["GIT_ASKPASS"] = ""
     return env
+
+
+def resolve_remote_head(
+    repository: str, *, diagnostic_path: str = "git"
+) -> str | LoadoutError:
+    """Query the remote repository's HEAD commit SHA over hardened HTTPS without fetching."""
+    result = _run_git(("ls-remote", repository, "HEAD"), diagnostic_path)
+    if isinstance(result, LoadoutError):
+        return result
+    if result.returncode != 0:
+        cause = result.stderr.decode("utf-8", "replace").strip() or f"exit {result.returncode}"
+        return LoadoutError(
+            ErrorCode.IO_FAILURE,
+            diagnostic_path,
+            _GIT_LS_REMOTE_FAILED.format(repository=repository, cause=cause),
+        )
+
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
+        parts = line.split("\t")
+        if len(parts) == 2 and parts[1] == "HEAD" and _is_commit_sha(parts[0]):
+            return parts[0]
+
+    return LoadoutError(
+        ErrorCode.SOURCE_MISMATCH,
+        diagnostic_path,
+        _GIT_HEAD_UNAVAILABLE.format(repository=repository),
+    )
 
 
 def ensure_commit(

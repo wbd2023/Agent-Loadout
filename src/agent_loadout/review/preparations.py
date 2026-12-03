@@ -48,7 +48,9 @@ from ..core.records import (
     parse_subject,
     record_id,
 )
-from ..sources.filesystem import (
+from ..sources.git import ensure_commit, extract_git_skill, path_within_skill_roots, scan_git_skills
+from ..sources.reader import copy_directory_skill
+from ..storage.filesystem import (
     ChangedTreeError,
     UnsafeTreeError,
     UnsupportedRuntimeError,
@@ -59,9 +61,7 @@ from ..sources.filesystem import (
     scan_directory_skills,
     write_bytes_atomic,
 )
-from ..sources.git import ensure_commit, extract_git_skill, path_within_skill_roots, scan_git_skills
-from ..sources.locks import LockGuard
-from ..sources.reader import copy_directory_skill
+from ..storage.locks import LockGuard
 from .diff import FileDiff, diff_skill_trees
 from .observations import check_soak, load_observations, record_observation
 from .reviews import ApprovalFact, ReviewAuthority, append_approvals

@@ -35,7 +35,7 @@ from agent_loadout.review.reviews import (
     load_reviews,
     parse_reviews,
 )
-from agent_loadout.sources.locks import LockGuard, hold_locks
+from agent_loadout.storage.locks import LockGuard, hold_locks
 
 
 def _isolated_paths(root: Path) -> ResolvedPaths:

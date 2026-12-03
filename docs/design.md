@@ -140,7 +140,8 @@ OMP simply configures `skills.customDirectories` once to point at
 src/agent_loadout/
   cli.py           # interactive & saved-ID CLI entrypoint
   core/            # pure domain models, schema-2 codecs, tree-hash v2, XDG paths
-  sources/         # pinned O_NOFOLLOW traversal, two-lock flock, Directory & Git readers
+  storage/         # pinned O_NOFOLLOW traversal, atomic writes/swaps, two-lock flock
+  sources/         # untrusted Directory & hardened bare-mirror Git readers
   review/          # soak observations, approvals/revocations, diffs, preparations
   lifecycle/       # layout-4 generations, harness links, plans, atomic publish, recovery
 ```
@@ -152,8 +153,8 @@ src/agent_loadout/
   `encode_*` encoders, and `LoadoutError` return values with grouped private message constants.
 - **No mutating noun functions:** Follow `docs/python-function-naming.md` (`parse_*`, `encode_*`,
   `load_*`, `write_*`, `copy_*`, `apply_*`).
-- **Clean layering:** `core/` never imports `sources/`, `review/`, or `lifecycle/`;
-  `sources/reader.py` delegates OS traversal to `sources/filesystem.py` and Git streaming to
+- **Clean layering:** `core/` never imports `storage/`, `sources/`, `review/`, or `lifecycle/`;
+  `sources/reader.py` delegates OS traversal to `storage/filesystem.py` and Git streaming to
   `sources/git.py`.
 
 ## CLI workflow
@@ -163,6 +164,8 @@ commands for async or agent-assisted handoffs:
 
 - `status`: Active generation, harness link health, pending soak timers, or any `in_progress`
   journal.
+- `check [provider]`: Query upstream Git `HEAD` over hardened HTTPS and compare against pinned
+  revisions without fetching or mutating state.
 - `prepare <provider> [--revision <sha>] [--path ...]`: Snapshot candidate Skill(s), compute diffs
   against the installed Generation, and save `<prep-id>`.
 - `review <provider> [--revision <sha>]`: Interactive prepare, print diff, prompt to approve (by

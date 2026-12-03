@@ -37,14 +37,14 @@ from agent_loadout.review.preparations import (
     prepare_directory,
 )
 from agent_loadout.review.reviews import RevocationFact, append_revocation
-from agent_loadout.sources.locks import LockGuard, hold_locks
+from agent_loadout.storage.locks import LockGuard, hold_locks
 
 _FAULT_HARNESS = """
 import json, os, signal, sys
 from pathlib import Path
 
 from agent_loadout.core.config import parse_desired, parse_locations
-from agent_loadout.sources.locks import LockGuard, hold_locks
+from agent_loadout.storage.locks import LockGuard, hold_locks
 from agent_loadout.core.paths import ResolvedPaths, resolve_paths
 from agent_loadout.lifecycle.plans import Plan, load_plan
 from agent_loadout.lifecycle.publish import execute_plan

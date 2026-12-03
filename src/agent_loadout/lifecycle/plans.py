@@ -37,8 +37,8 @@ from ..core.records import (
 )
 from ..core.schema import Binding
 from ..review.reviews import load_reviews
-from ..sources.filesystem import ensure_directory, read_bytes_no_follow, write_bytes_atomic
-from ..sources.locks import LockGuard
+from ..storage.filesystem import ensure_directory, read_bytes_no_follow, write_bytes_atomic
+from ..storage.locks import LockGuard
 from .generations import (
     GenerationDescriptor,
     encode_generation,

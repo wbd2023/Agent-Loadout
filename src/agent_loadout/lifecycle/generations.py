@@ -37,7 +37,9 @@ from ..core.records import (
     parse_subject,
     record_id,
 )
-from ..sources.filesystem import (
+from ..sources.git import ensure_commit, extract_git_skill
+from ..sources.reader import copy_directory_skill, inspect_skill, observe_directory_skill
+from ..storage.filesystem import (
     ChangedTreeError,
     UnsafeTreeError,
     UnsupportedRuntimeError,
@@ -47,9 +49,7 @@ from ..sources.filesystem import (
     remove_tree_no_follow,
     write_bytes_atomic,
 )
-from ..sources.git import ensure_commit, extract_git_skill
-from ..sources.locks import LockGuard
-from ..sources.reader import copy_directory_skill, inspect_skill, observe_directory_skill
+from ..storage.locks import LockGuard
 
 _GEN_SCHEMA_VERSION: Final = 1
 _LAYOUT_VERSION: Final = 4

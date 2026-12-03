@@ -24,8 +24,8 @@ from agent_loadout.lifecycle.harnesses import (
     lower_bindings,
     verify_links,
 )
-from agent_loadout.sources.filesystem import inspect_tree, open_directory_root
-from agent_loadout.sources.locks import LockGuard, hold_locks
+from agent_loadout.storage.filesystem import inspect_tree, open_directory_root
+from agent_loadout.storage.locks import LockGuard, hold_locks
 
 
 def _paths(root: Path) -> ResolvedPaths:

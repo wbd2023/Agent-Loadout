@@ -117,7 +117,8 @@ Catalog/bootstrap factory construction remains inert; operational effects/refusa
 and failed-entry cleanup finishes before yielding an error. Application explicitly selects the
 context, then its private `_catalog_phase` alone performs enter, named whole-phase callback, exit
 and guard completion attachment. Installation still owns acquisition and physical closure.
-The [canonical phase contract](../rewrite-plan.md#private-application-catalog-phases) defines the
+The [current design document](../design.md) supersedes the historical private-catalog phase
+contract below.
 mechanics and concrete-owner projections, including Preparation's install evidence before required
 Source completion and complete report assembly. It changes no public return type or CLI union.
 Sources retain semantic completion; existing owners retain disposition/deletion. No resource
@@ -138,7 +139,7 @@ This remains planned design, not implementation or new behavioural proof.
 The later single-user changeover remains manual: stop the old publisher, preserve verified backups
 and detach conflicting old integration before ordinary fresh bootstrap. There is no migration
 guard, old-inode promotion, imported approval privilege or legacy normal-startup branch. Detailed
-ordering and uncertainty belong to the [rewrite plan](../rewrite-plan.md#location-ownership) and
+ordering and uncertainty belong to the [design document](../design.md) and
 `program_bootstrap_binding` / `bootstrap_binding` model views. Native probes establish the
 specific lock/election behavior, not implementation completeness or power-loss durability.
 
@@ -169,7 +170,7 @@ phase helper combines later guard errors without losing effects or claiming comp
 Shared bootstrap NonceStage, Git-object/cache stages, installed/borrowed roots, record siblings and
 unknown names are excluded. No orphan ledger, automatic cleanup, plugin cleanup or resume command
 is introduced. See `program_orphan_reclamation`, `orphan_reclamation` and the
-[owning plan section](../rewrite-plan.md#built-in-orphan-reclamation) for outcomes, partial-removal
+[design document](../design.md) for outcomes, partial-removal
 truth and why later stable absence cannot settle historical sync uncertainty.
 
 Directory approvals and Generation provenance retain the exact resolved `{root, path, tree}`

@@ -23,13 +23,13 @@ from ..core.records import (
 )
 from ..core.schema import Binding
 from ..review.reviews import load_reviews
-from ..sources.filesystem import (
+from ..storage.filesystem import (
     ensure_directory,
     read_bytes_no_follow,
     replace_symlink_atomic,
     write_bytes_atomic,
 )
-from ..sources.locks import LockGuard
+from ..storage.locks import LockGuard
 from .generations import build_or_reuse_generation
 from .harnesses import ResolvedLink, apply_link_delta, check_link_readiness, lower_bindings
 from .plans import (

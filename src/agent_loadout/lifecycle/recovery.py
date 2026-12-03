@@ -10,8 +10,8 @@ from ..core.errors import ErrorCode, LoadoutError
 from ..core.paths import ResolvedPaths
 from ..core.records import format_utc
 from ..review.reviews import load_reviews
-from ..sources.filesystem import remove_tree_no_follow
-from ..sources.locks import LockGuard
+from ..storage.filesystem import remove_tree_no_follow
+from ..storage.locks import LockGuard
 from .generations import GenerationDescriptor, verify_generation
 from .harnesses import ResolvedLink, apply_link_delta, lower_bindings, verify_links
 from .plans import (

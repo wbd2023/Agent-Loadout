@@ -48,7 +48,7 @@ class IntegrityTests(unittest.TestCase):
         script = textwrap.dedent(
             """
             import sys
-            from agent_loadout.sources.filesystem import inspect_tree, open_directory_root
+            from agent_loadout.storage.filesystem import inspect_tree, open_directory_root
             from agent_loadout.core.integrity import FileHashConsumer, DirectoryHashConsumer
 
             assert sys.flags.utf8_mode == 0

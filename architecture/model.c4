@@ -67,7 +67,7 @@ model {
 
     // --- Storage, placement & source acquisition ---
 
-    filesystem_mod = module 'sources/filesystem.py' {
+    filesystem_mod = module 'storage/filesystem.py' {
       #implemented
       description 'Pinned O_NOFOLLOW tree inspection and copying, atomic file/symlink replacement, and safe tree removal.'
     }
@@ -77,7 +77,7 @@ model {
       description 'Standard XDG placement resolution for config, state, cache, and data roots.'
     }
 
-    locks_mod = module 'sources/locks.py' {
+    locks_mod = module 'storage/locks.py' {
       #implemented
       description 'Lightweight two-lock exclusion: sorted flock on state_root and data_root locks plus (data_root, state_root) verification.'
     }

@@ -20,8 +20,8 @@ from ..core.records import (
     format_utc,
     parse_utc,
 )
-from ..sources.filesystem import read_bytes_no_follow, write_bytes_atomic
-from ..sources.locks import LockGuard
+from ..storage.filesystem import read_bytes_no_follow, write_bytes_atomic
+from ..storage.locks import LockGuard
 
 _OBSERVATIONS_VERSION: Final = 1
 _OBSERVATIONS_MODE = 0o600

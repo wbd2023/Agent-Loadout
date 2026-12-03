@@ -164,3 +164,52 @@ class CliWorkflowTests(unittest.TestCase):
         parsed = json.loads(proc.stdout)
         self.assertEqual(parsed["result"]["kind"], "published")
         self.assertIn("Apply this Plan?", proc.stderr)
+
+    def test_human_output_version_and_changed_unchanged_summary(self) -> None:
+        # Prepare while uninstalled -> alpha is "new".
+        out = io.StringIO()
+        err = io.StringIO()
+        code = main(["prepare", "local"], env=self.env, stdout=out, stderr=err)
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("1 new/changed, 0 unchanged", out.getvalue())
+        self.assertIn("[new    ] alpha", out.getvalue())
+
+        # Approve and publish alpha.
+        code, prepared, _ = self._run("prepare", "local")
+        prep_id = str(cast(dict[str, object], prepared["result"])["preparation_id"])
+        self._run("review", prep_id, "--approve", "alpha", "--confirm", prep_id, "--write-desired")
+        desired = json.loads((self.cfg / "desired.json").read_bytes())
+        desired["loadout"]["shared"] = ["alpha"]
+        (self.cfg / "desired.json").write_bytes(json.dumps(desired).encode("utf-8"))
+        self._run("apply", answer="y")
+
+        # Re-prepare with no edits -> 0 new/changed, 1 unchanged.
+        out = io.StringIO()
+        code = main(["prepare", "local"], env=self.env, stdout=out, stderr=io.StringIO())
+        self.assertEqual(code, 0)
+        self.assertIn("0 new/changed, 1 unchanged", out.getvalue())
+
+        # Human status and verify output are clean prose, not raw JSON.
+        out_status = io.StringIO()
+        self.assertEqual(main(["status"], env=self.env, stdout=out_status, stderr=io.StringIO()), 0)
+        self.assertIn("Status: active", out_status.getvalue())
+
+        out_verify = io.StringIO()
+        self.assertEqual(main(["verify"], env=self.env, stdout=out_verify, stderr=io.StringIO()), 0)
+        self.assertIn("Verified generation", out_verify.getvalue())
+
+        # --version exits 0 and prints prog + version.
+        sub_env = {
+            **self.env,
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+        }
+        ver_proc = subprocess.run(
+            [sys.executable, "-m", "agent_loadout", "--version"],
+            env=sub_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ver_proc.returncode, 0)
+        self.assertTrue(ver_proc.stdout.startswith("agent-loadout "))

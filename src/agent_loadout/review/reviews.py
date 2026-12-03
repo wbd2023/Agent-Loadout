@@ -25,8 +25,8 @@ from ..core.records import (
     parse_tree_identity,
     record_id,
 )
-from ..sources.filesystem import read_bytes_no_follow, write_bytes_atomic
-from ..sources.locks import LockGuard
+from ..storage.filesystem import read_bytes_no_follow, write_bytes_atomic
+from ..storage.locks import LockGuard
 
 _REVIEWS_VERSION: Final = 1
 _REVIEWS_MODE = 0o600
