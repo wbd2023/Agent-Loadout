@@ -142,7 +142,7 @@ class DiffAndPreparationTests(unittest.TestCase):
             (source / "alpha").mkdir(parents=True)
             (source / "alpha" / "SKILL.md").write_bytes(b"---\nname: alpha\n---\nHello\n")
 
-            desired_doc = {
+            desired_doc: dict[str, object] = {
                 "schema_version": 2,
                 "sources": {"local": {"kind": "directory"}},
                 "library": {},

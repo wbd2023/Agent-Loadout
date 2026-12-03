@@ -3,9 +3,10 @@
 import os
 import subprocess
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import IO, Final
 
 from .errors import ErrorCode, LoadoutError
 from .filesystem import ensure_directory
@@ -70,6 +71,9 @@ class _BlobEntry:
     rel_path: str
     mode: int
     oid: str
+
+
+type _TreeNode = dict[str, bytes | _TreeNode]
 
 
 def repo_cache_path(paths: ResolvedPaths, repository: str) -> Path:
@@ -436,10 +440,8 @@ def _read_blobs_and_hash(
         )
     finally:
         for stream in (proc.stdin, proc.stdout, proc.stderr):
-            try:
+            with suppress(OSError):
                 stream.close()
-            except OSError:
-                pass
         if proc.poll() is None:
             proc.kill()
             proc.wait()
@@ -448,7 +450,7 @@ def _read_blobs_and_hash(
 
 
 def _consume_blob_stream(
-    stdout: object,
+    stdout: IO[bytes],
     size: int,
     entry: _BlobEntry,
     metadata: SkillMetadataConsumer,
@@ -465,9 +467,8 @@ def _consume_blob_stream(
             out_fd = _open_extract_file(destination, entry.rel_path, entry.mode, created_dirs)
 
         remaining = size
-        read_fn = getattr(stdout, "read")
         while remaining > 0:
-            chunk = read_fn(min(_STREAM_CHUNK_BYTES, remaining))
+            chunk = stdout.read(min(_STREAM_CHUNK_BYTES, remaining))
             if not chunk:
                 return LoadoutError(
                     ErrorCode.IO_FAILURE,
@@ -530,8 +531,7 @@ def _open_extract_file(
 
 
 def _hash_directory_tree(file_digests: dict[str, bytes]) -> bytes:
-    type TreeNode = dict[str, bytes | TreeNode]
-    root: TreeNode = {}
+    root: _TreeNode = {}
     for rel_path, digest in file_digests.items():
         parts = rel_path.split("/")
         cursor = root
@@ -543,7 +543,7 @@ def _hash_directory_tree(file_digests: dict[str, bytes]) -> bytes:
             cursor = existing
         cursor[parts[-1]] = digest
 
-    def hash_node(node: TreeNode) -> bytes:
+    def hash_node(node: _TreeNode) -> bytes:
         consumer = DirectoryHashConsumer(_DIR_MODE)
         for name, value in node.items():
             if isinstance(value, bytes):

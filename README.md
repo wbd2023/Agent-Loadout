@@ -4,8 +4,9 @@ Agent Loadout maintains a reviewed personal Library of agent Skills and publishe
 Loadout through immutable generations and pure symlinks.
 
 See [`CONTEXT.md`](CONTEXT.md) for domain vocabulary, [`docs/rewrite-plan.md`](docs/rewrite-plan.md)
-for the target design and milestones, [`docs/python-function-naming.md`](docs/python-function-naming.md)
-for Python conventions, and [`architecture/`](architecture/) for the LikeC4 model.
+for the target design and milestones,
+[`docs/python-function-naming.md`](docs/python-function-naming.md) for Python conventions, and
+[`architecture/`](architecture/) for the LikeC4 model.
 
 ## Status
 
@@ -27,7 +28,7 @@ The live v0.4 tool remains untouched in the sibling `../current/` worktree.
 `views.c4`) with 5 views:
 
 - `context` — actors, untrusted Sources, Agent Loadout, and Harness consumers
-- `modules` — module layering and implementation status (green implemented, amber partial, muted planned)
+- `modules` — module layering and status (green implemented, amber partial, muted planned)
 - `storage_and_discovery` — on-disk stores, layout-4 generations, `current`, and `HarnessBindings`
 - `review_flow` — prepare, soak, diff, approve, and opt-in `--write-desired`
 - `publish_and_recovery` — plan, two-lock apply, atomic `current` swap, rollback, and recovery

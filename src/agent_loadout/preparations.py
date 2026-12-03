@@ -3,6 +3,7 @@
 import os
 import secrets
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -705,10 +706,8 @@ def _finalize_preparation(
 
 def _cleanup_stage(stage_dir: Path) -> None:
     if stage_dir.exists():
-        try:
+        with suppress(OSError):
             remove_tree_no_follow(stage_dir)
-        except OSError:
-            pass
 
 
 def _capture_directory_skills(

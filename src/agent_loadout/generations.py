@@ -3,6 +3,7 @@
 import os
 import secrets
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -273,10 +274,8 @@ def build_or_reuse_generation(
         return final_dir
     except (OSError, UnsafeTreeError, ChangedTreeError, UnsupportedRuntimeError) as exc:
         if stage_dir.exists():
-            try:
+            with suppress(OSError):
                 remove_tree_no_follow(stage_dir)
-            except OSError:
-                pass
         return _map_generation_error(exc, stage_dir)
 
 

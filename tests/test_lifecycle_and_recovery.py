@@ -208,7 +208,6 @@ class LifecycleAndRecoveryTests(unittest.TestCase):
         # Revoking Version 2 permanently prevents rolling back to it.
         v2_hash = second.publication.generation_id
         self.assertTrue((self.paths.generations_dir / v2_hash).is_dir())
-        desired, _ = self._load_config()
         v2_desc = json.loads(
             (self.paths.generations_dir / v2_hash / "generation.json").read_bytes()
         )

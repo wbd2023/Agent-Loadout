@@ -35,7 +35,7 @@ from .model import (
     TreeIdentity,
 )
 from .paths import ResolvedPaths
-from .schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry
+from .schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry, Source
 
 _UNKNOWN_PROVIDER = "Provider is not configured in sources"
 _GIT_CACHE_REQUIRED = "Git Source inspection requires resolved cache paths"
@@ -225,7 +225,7 @@ class _GitTree:
     paths: ResolvedPaths
     repository: str
     selection: GitSelection
-    source_address: Address[ValueNode]
+    source_address: Address[Source]
     skill_address: Address[ValueNode]
 
     def observe(self) -> _Observation | LoadoutError:

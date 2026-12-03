@@ -11,7 +11,7 @@ import stat
 import sys
 from abc import abstractmethod
 from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Protocol
 
@@ -239,10 +239,8 @@ def write_bytes_atomic(path: Path, data: bytes, *, mode: int = 0o600) -> None:
         os.fsync(parent_fd)
     except BaseException:
         if created:
-            try:
+            with suppress(OSError):
                 os.unlink(temp_name, dir_fd=parent_fd)
-            except OSError:
-                pass
         raise
     finally:
         os.close(parent_fd)
@@ -262,10 +260,8 @@ def replace_symlink_atomic(link_path: Path, target: str) -> None:
         os.fsync(parent_fd)
     except BaseException:
         if created:
-            try:
+            with suppress(OSError):
                 os.unlink(temp_name, dir_fd=parent_fd)
-            except OSError:
-                pass
         raise
     finally:
         os.close(parent_fd)
@@ -530,10 +526,8 @@ def _remove_directory_at(root_parent_fd: int, root_name: str) -> None:
                 os.unlink(child, dir_fd=dir_fd)
     except BaseException:
         for _, _, dir_fd, _ in reversed(stack):
-            try:
+            with suppress(OSError):
                 os.close(dir_fd)
-            except OSError:
-                pass
         raise
 
 

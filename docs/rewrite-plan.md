@@ -19,6 +19,7 @@ desired.json + locations.json ---+-> plan -> apply -> immutable generations/<id>
 ## Threat model and guarantees
 
 **Guaranteed:**
+
 - Untrusted Skill trees are read and copied through pinned `O_NOFOLLOW` descriptors (no symlink
   escapes, special mode bits, or in-read mutation) and verified with canonical tree-hash v2 and
   `SKILL.md` frontmatter name agreement.
@@ -34,6 +35,7 @@ desired.json + locations.json ---+-> plan -> apply -> immutable generations/<id>
   `first_observed_at` (with a monotonic `clock_floor`), never Git committer timestamps.
 
 **Explicitly out of scope:**
+
 - Defending against the same user or root deliberately tampering with private state.
 - Kernel mount-table / `FS_IOC_GETFLAGS` ioctl casefold proofs or multi-close-vector wrappers.
 - Managing external harness configuration files via subprocesses (e.g. OMP CLI). Harnesses either
@@ -147,20 +149,31 @@ OMP simply configures `skills.customDirectories` once to point at
 Dual-mode over one engine—fast interactive commands for a human at a terminal, plus exact saved-ID
 commands for async or agent-assisted handoffs:
 
-| Command | Behavior |
-|---|---|
-| `status` | Active generation, harness link health, pending soak timers, or any `in_progress` journal. |
-| `prepare <provider> [--path ...]` | Snapshot candidate Skill(s), compute diffs against installed Generation, save `<prep-id>`. |
-| `review <provider>` | Interactive: prepare + print diff + prompt to approve (by clean name or key) + optional `--write-desired`. |
-| `review <prep-id> --approve <name\|key> ... --confirm <prep-id> [--write-desired]` | Non-interactive approval of a saved Preparation; `--propose` prints updated `desired.json` read-only. |
-| `revoke <tree-sha256> --reason "..."` | Append sticky revocation to `reviews.json` (blocks future publish and rollback). |
-| `plan` / `plan rollback [pub-id]` | Compute and save a content-addressed `<plan-id>` without mutating runtime. |
-| `apply` | Interactive: compute Plan, print exact diff, prompt `y/N`, execute under two-lock guard. |
-| `apply --plan <id> --confirm <id>` | Non-interactive execution of an exact saved Plan (refuses drift). |
-| `rollback [pub-id]` | Interactive: show Rollback diff (default immediate predecessor), prompt `y/N`, execute. |
-| `recover [--confirm <attempt-id>]` | Idempotent resolution of an `in_progress` journal: restore before `current` swap or finish after swap. Refuses restoring revoked content. |
-| `verify` | Offline audit of `current` generation hashes, `SKILL.md` names, view links, harness links, and current `reviews.json`. |
-| `prune [--confirm]` | Explicitly delete unreferenced old generations, old preparations, and leftover `.staging/` directories. |
+- `status`: Active generation, harness link health, pending soak timers, or any `in_progress`
+  journal.
+- `prepare <provider> [--revision <sha>] [--path ...]`: Snapshot candidate Skill(s), compute diffs
+  against the installed Generation, and save `<prep-id>`.
+- `review <provider> [--revision <sha>]`: Interactive prepare, print diff, prompt to approve (by
+  clean name or relative path), with optional `--write-desired`.
+- `review <prep-id> --approve <name|path> ... --confirm <prep-id> [--write-desired]`:
+  Non-interactive approval of a saved Preparation; `--propose` prints updated `desired.json`
+  read-only.
+- `revoke <tree-sha256> --reason "..."`: Append sticky revocation to `reviews.json` (blocks future
+  publish and rollback).
+- `plan` / `plan rollback [pub-id]`: Compute and save a content-addressed `<plan-id>` without
+  mutating runtime state.
+- `apply`: Interactive publish—compute Plan, print exact diff, prompt `y/N`, execute under the
+  two-lock guard.
+- `apply --plan <id> --confirm <id>`: Non-interactive execution of an exact saved Plan (refuses
+  drift).
+- `rollback [pub-id]`: Interactive rollback to a retained Publication (defaults to immediate
+  predecessor).
+- `recover [--confirm <attempt-id>]`: Idempotent resolution of an `in_progress` journal (restores
+  before `current` swap or finishes after swap; refuses restoring revoked content).
+- `verify`: Offline audit of `current` generation hashes, `SKILL.md` names, view links, harness
+  links, and current `reviews.json`.
+- `prune [--confirm]`: Explicitly delete unreferenced old generations, old preparations, and
+  leftover `.staging/` directories.
 
 ## Lifecycle and crash recovery
 

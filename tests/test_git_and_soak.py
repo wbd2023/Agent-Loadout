@@ -374,7 +374,7 @@ class GitLifecycleTests(unittest.TestCase):
         self.work_dir = self.root / "git-work"
 
     def _write_configs(self, minimum_soak_seconds: int) -> tuple[DesiredPolicy, MachineBindings]:
-        desired_doc = {
+        desired_doc: dict[str, object] = {
             "schema_version": 2,
             "sources": {
                 "local": {"kind": "directory"},

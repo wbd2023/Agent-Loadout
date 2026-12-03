@@ -329,7 +329,7 @@ def _review_saved_preparation(
     if args.confirm != prep.preparation_id:
         return LoadoutError(ErrorCode.STALE_PLAN, "confirm", _CONFIRM_PREPARATION_REQUIRED)
 
-    selectors = args.approve or []
+    selectors: list[str] = list(args.approve) if args.approve else []
     result = approve_preparation(
         guard,
         desired,

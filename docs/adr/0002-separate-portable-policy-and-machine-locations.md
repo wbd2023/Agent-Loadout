@@ -1,6 +1,7 @@
 # Separate portable policy from machine-local bindings
 
-- **Status:** partially superseded by [ADR 0003](0003-simplify-lifecycle-storage-and-harness-bindings.md)
+- **Status:** partially superseded by
+  [ADR 0003](0003-simplify-lifecycle-storage-and-harness-bindings.md)
 - **Date:** 2026-09-18
 - **Target scope updated:** 2026-11-01, schema 2 and configurable Harness bindings
 

@@ -465,7 +465,9 @@ def build_publish_plan(
     if isinstance(baseline, LoadoutError):
         return baseline
     latest_pub, before_gen_id = baseline
-    before_bindings = MappingProxyType({}) if latest_pub is None else latest_pub.bindings
+    before_bindings: Mapping[str, HarnessBinding] = (
+        MappingProxyType({}) if latest_pub is None else latest_pub.bindings
+    )
 
     descriptor = measure_generation(desired, locations, paths=paths)
     if isinstance(descriptor, LoadoutError):
