@@ -22,8 +22,10 @@ from .filesystem import (
     remove_tree_no_follow,
     write_bytes_atomic,
 )
+from .git_source import ensure_commit, extract_git_skill
 from .integrity import TREE_HASH_VERSION
 from .locks import LockGuard
+from .paths import ResolvedPaths
 from .records import (
     SubjectRecord,
     check_fields,
@@ -49,7 +51,6 @@ _SHARED_DIR = "shared"
 _ADDITIONS_DIR = "additions"
 _EFFECTIVE_DIR = "effective"
 
-_GIT_UNSUPPORTED = "Generation materialisation currently supports Directory Skills only"
 _DUPLICATE_SKILL = "Skill is selected for more than one Provider"
 _STATE_INVALID = "unknown Library state"
 _ARCHIVE_REASON_FORBIDDEN = "available Skill has no archive reason"
@@ -203,25 +204,20 @@ def parse_generation(data: bytes | str) -> GenerationDescriptor | LoadoutError:
 
 
 def measure_generation(
-    desired: model.DesiredPolicy, locations: model.MachineBindings
+    desired: model.DesiredPolicy,
+    locations: model.MachineBindings,
+    *,
+    paths: ResolvedPaths | None = None,
 ) -> GenerationDescriptor | LoadoutError:
     """Inspect every selected Skill against policy and assemble its GenerationDescriptor."""
-    for provider, policy in desired.providers.items():
-        if isinstance(policy, model.GitPolicy) and policy.entries:
-            return LoadoutError.at(
-                ErrorCode.UNSUPPORTED_RUNTIME, schema.SOURCES[provider], _GIT_UNSUPPORTED
-            )
-
     library: dict[str, GenerationSkill] = {}
     for provider, policy in desired.providers.items():
-        if not isinstance(policy, model.DirectoryPolicy):
-            continue
         for name, entry in policy.entries.items():
             if name in library:
                 return LoadoutError.at(
                     ErrorCode.INVALID_POLICY, schema.LIBRARY[name], _DUPLICATE_SKILL
                 )
-            inspected = inspect_skill(desired, locations, provider, name)
+            inspected = inspect_skill(desired, locations, provider, name, paths=paths)
             if isinstance(inspected, LoadoutError):
                 return inspected
             library[name] = GenerationSkill(
@@ -257,7 +253,7 @@ def build_or_reuse_generation(
 
     stage_dir = paths.staging_dir / f"{gen_id}-{secrets.token_hex(6)}"
     try:
-        error = _populate_stage(stage_dir, descriptor)
+        error = _populate_stage(stage_dir, descriptor, paths=paths)
         if error is not None:
             if stage_dir.exists():
                 remove_tree_no_follow(stage_dir)
@@ -353,25 +349,41 @@ def verify_generation(
     return descriptor
 
 
-def _populate_stage(stage_dir: Path, descriptor: GenerationDescriptor) -> LoadoutError | None:
+def _populate_stage(
+    stage_dir: Path, descriptor: GenerationDescriptor, *, paths: ResolvedPaths
+) -> LoadoutError | None:
     ensure_directory(stage_dir, mode=0o755)
     library_dir = stage_dir / _LIBRARY_DIR
     ensure_directory(library_dir, mode=0o755)
 
     for name, skill in descriptor.library.items():
         provenance = skill.subject.provenance
-        if not isinstance(provenance, model.DirectoryProvenance):
-            return LoadoutError(
-                ErrorCode.UNSUPPORTED_RUNTIME, f"library.{name}", _GIT_UNSUPPORTED
-            )
+        copied: tuple[str, model.TreeIdentity] | LoadoutError
+        match provenance:
+            case model.DirectoryProvenance(root=root, path=rel_path):
+                with open_directory_root(root) as root_fd:
+                    copied = copy_directory_skill(
+                        root_fd,
+                        rel_path,
+                        library_dir / name,
+                        diagnostic_path=f"library.{name}",
+                    )
+            case model.GitProvenance(repository=repository, revision=revision, path=rel_path):
+                cache_dir = ensure_commit(
+                    paths, repository, revision, diagnostic_path=f"library.{name}"
+                )
+                if isinstance(cache_dir, LoadoutError):
+                    return cache_dir
+                copied = extract_git_skill(
+                    cache_dir,
+                    revision,
+                    rel_path,
+                    library_dir / name,
+                    diagnostic_path=f"library.{name}",
+                )
+            case _:
+                assert_never(provenance)
 
-        with open_directory_root(provenance.root) as root_fd:
-            copied = copy_directory_skill(
-                root_fd,
-                provenance.path,
-                library_dir / name,
-                diagnostic_path=f"library.{name}",
-            )
         if isinstance(copied, LoadoutError):
             return copied
         declared, tree = copied

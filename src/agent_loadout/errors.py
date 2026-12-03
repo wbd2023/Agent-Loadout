@@ -19,6 +19,7 @@ class ErrorCode(StrEnum):
     INSTALLATION_CONFLICT = "installation-conflict"
     UNAPPROVED = "unapproved"
     REVOKED = "revoked"
+    SOAK_NOT_MET = "soak-not-met"
     STALE_PLAN = "stale-plan"
     RECOVERY_REQUIRED = "recovery-required"
     TOPOLOGY_CONFLICT = "topology-conflict"

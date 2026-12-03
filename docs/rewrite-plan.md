@@ -179,13 +179,14 @@ commands for async or agent-assisted handoffs:
 
 ## Delivery milestones
 
-1. **Phase 0 (current):** Clean `next` branch, pure-`HarnessBinding` schema-2 core, lean LikeC4
+1. **Phase 0 (done):** Clean `next` branch, pure-`HarnessBinding` schema-2 core, lean LikeC4
    model, and concise plan.
-2. **Milestone 1 (Directory lifecycle end-to-end):** `paths.py`, `locks.py`, extended
+2. **Milestone 1 (done — Directory lifecycle end-to-end):** `paths.py`, `locks.py`, extended
    `filesystem.py`, `reviews.py`, `diff.py`, `preparations.py`, `generations.py`, `harnesses.py`,
    `plans.py`, `publish.py`, `recovery.py`, `cli.py` + fast unit tests and targeted `SIGKILL`
    crash-recovery tests.
-3. **Milestone 2 (Git Sources & soak):** `observations.py` + `git_source.py` (bare cache + commit
-   object streaming into `integrity.py`/`metadata.py`) plugged into `sources.py`.
-4. **Cutover:** Verify end-to-end in isolated `$HOME`, back up `~/.agents/`, cut over from v0.4
-   (`current/`), verify every harness in fresh sessions, and retire `current/`.
+3. **Milestone 2 (done — Git Sources & soak):** `observations.py` + `git_source.py` (bare cache +
+   commit object streaming into `integrity.py`/`metadata.py`) plugged into `sources.py`,
+   `preparations.py`, `generations.py`, and `cli.py`.
+4. **Cutover (next):** Verify end-to-end in isolated `$HOME`, back up `~/.agents/`, cut over from
+   v0.4 (`current/`), verify every harness in fresh sessions, and retire `current/`.

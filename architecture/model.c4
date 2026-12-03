@@ -83,13 +83,13 @@ model {
     }
 
     sources_mod = module 'sources.py' {
-      #partial
-      description 'Bound Source readers composing filesystem, integrity, and metadata; Directory implemented, Git in Milestone 2.'
+      #implemented
+      description 'Bound Source readers composing filesystem, git_source, integrity, and metadata for Directory and Git Sources.'
     }
 
     git_source_mod = module 'git_source.py' {
-      #planned
-      description 'Milestone 2: hardened bare-mirror Git cache and commit object streaming into integrity and metadata consumers.'
+      #implemented
+      description 'Hardened bare-mirror Git cache and commit object streaming into integrity and metadata consumers without checkouts.'
     }
 
     // --- Trust, Preparation & Review ---
@@ -100,8 +100,8 @@ model {
     }
 
     observations_mod = module 'observations.py' {
-      #planned
-      description 'Milestone 2: first-observed Git commit timestamps, monotonic clock_floor, and minimum soak enforcement.'
+      #implemented
+      description 'First-observed Git commit timestamps, monotonic clock_floor, and minimum soak enforcement.'
     }
 
     diff_mod = module 'diff.py' {
@@ -167,7 +167,7 @@ model {
     }
 
     observations_store = store 'observations.json' {
-      description 'Milestone 2: first-observed Git revisions and clock_floor ($XDG_STATE_HOME/agent-loadout/observations.json, 0600).'
+      description 'First-observed Git revisions and monotonic clock_floor ($XDG_STATE_HOME/agent-loadout/observations.json, 0600).'
     }
 
     publications_store = store 'publications.json' {
@@ -187,7 +187,7 @@ model {
     }
 
     git_cache = store 'Git Bare Cache' {
-      description 'Milestone 2: re-fetchable bare Git mirrors ($XDG_CACHE_HOME/agent-loadout/sources/, never discovered).'
+      description 'Re-fetchable bare Git mirrors ($XDG_CACHE_HOME/agent-loadout/sources/, never discovered).'
     }
 
     generations_dir = store 'generations/<id>/' {
@@ -234,7 +234,7 @@ model {
   agent_loadout.sources_mod -> agent_loadout.filesystem_mod 'traverses Directory roots'
   agent_loadout.sources_mod -> agent_loadout.integrity_mod 'hashes Skill trees'
   agent_loadout.sources_mod -> agent_loadout.metadata_mod 'extracts SKILL.md name'
-  agent_loadout.sources_mod -> agent_loadout.git_source_mod 'delegates Git commits (M2)'
+  agent_loadout.sources_mod -> agent_loadout.git_source_mod 'delegates Git commits'
   agent_loadout.sources_mod -[acquires]-> directory_sources 'reads untrusted Skills'
   agent_loadout.git_source_mod -[acquires]-> git_repositories 'fetches bare mirrors'
   agent_loadout.git_source_mod -[writes]-> agent_loadout.git_cache 'caches Git objects'
@@ -248,7 +248,7 @@ model {
   agent_loadout.preparations_mod -> agent_loadout.sources_mod 'snapshots candidates'
   agent_loadout.preparations_mod -> agent_loadout.diff_mod 'computes file/mode diffs'
   agent_loadout.preparations_mod -> agent_loadout.reviews_mod 'records approvals'
-  agent_loadout.preparations_mod -> agent_loadout.observations_mod 'checks Git soak (M2)'
+  agent_loadout.preparations_mod -> agent_loadout.observations_mod 'records observations & checks Git soak'
   agent_loadout.preparations_mod -[writes]-> agent_loadout.preparations_store 'retains snapshots'
   agent_loadout.preparations_mod -[writes]-> agent_loadout.desired_doc 'opt-in --write-desired'
 

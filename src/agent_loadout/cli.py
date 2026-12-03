@@ -4,14 +4,21 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
-from typing import TextIO
+from datetime import UTC, datetime, timedelta
+from typing import TextIO, assert_never
 
 from .config import encode_desired, parse_desired, parse_locations
 from .errors import ErrorCode, LoadoutError
 from .filesystem import read_bytes_no_follow
 from .locks import LockGuard, hold_locks
-from .model import DesiredPolicy, MachineBindings, TreeIdentity
+from .model import (
+    DesiredPolicy,
+    DirectoryPolicy,
+    GitPolicy,
+    MachineBindings,
+    TreeIdentity,
+)
+from .observations import load_observations, remaining_soak
 from .paths import ResolvedPaths, resolve_paths
 from .plans import (
     Plan,
@@ -25,10 +32,13 @@ from .plans import (
 )
 from .preparations import (
     ApprovalResult,
+    DirectoryPreparationSource,
+    GitPreparationSource,
     Preparation,
     approve_preparation,
     load_preparation,
     prepare_directory,
+    prepare_git,
     propose_desired,
     resolve_selection,
 )
@@ -56,6 +66,9 @@ type PromptFn = Callable[[str], str]
 _HEX_CHARS = frozenset("0123456789abcdef")
 
 _UNKNOWN_COMMAND = "unknown command {command!a}"
+_UNKNOWN_PROVIDER = "Provider is not configured in sources"
+_REVISION_FOR_DIRECTORY = "--revision is only valid for Git Providers"
+_REVISION_REQUIRED_FOR_GIT = "Git Provider requires --revision <40-hex commit>"
 _CONFIRM_PREPARATION_REQUIRED = "non-interactive review requires --confirm <exact preparation_id>"
 _CONFIRM_PLAN_REQUIRED = "applying a saved Plan requires --confirm <exact plan_id>"
 _INVALID_TREE_HASH = "expected 64-character lowercase hex"
@@ -109,11 +122,13 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="show active Generation, bindings, or pending Recovery")
 
     prep = sub.add_parser("prepare", help="snapshot candidate Skills and save a Preparation ID")
-    prep.add_argument("provider", help="configured Directory Provider name")
+    prep.add_argument("provider", help="configured Directory or Git Provider name")
+    prep.add_argument("--revision", default=None, help="40-hex commit SHA for Git Providers")
     prep.add_argument("--path", action="append", default=[], help="explicit relative Skill path")
 
     rev = sub.add_parser("review", help="inspect diffs and approve candidate Skills")
     rev.add_argument("target", help="Provider name (interactive) or 64-hex Preparation ID")
+    rev.add_argument("--revision", default=None, help="40-hex commit SHA for Git Providers")
     rev.add_argument("--path", action="append", default=[], help="explicit relative Skill path")
     rev.add_argument("--propose", action="store_true", help="print proposed desired.json only")
     rev.add_argument("--approve", nargs="+", default=None, help="Skill names or paths to approve")
@@ -162,7 +177,7 @@ def _dispatch(
     if cmd == "status":
         return _cmd_status(paths)
     if cmd == "prepare":
-        return _cmd_prepare(paths, args.provider, tuple(args.path))
+        return _cmd_prepare(paths, args.provider, args.revision, tuple(args.path))
     if cmd == "review":
         return _cmd_review(args, paths, out, prompt)
     if cmd == "revoke":
@@ -219,6 +234,8 @@ def _cmd_status(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
             "target_generation_id": pending.target_generation_id,
         }
 
+    pending_soaks = _collect_pending_soaks(paths)
+
     pubs = load_publications(paths)
     if isinstance(pubs, LoadoutError):
         return pubs
@@ -226,7 +243,11 @@ def _cmd_status(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
     if isinstance(current, LoadoutError):
         return current
     if not pubs:
-        return {"state": "uninitialized", "current_generation_id": current}
+        return {
+            "state": "uninitialized",
+            "current_generation_id": current,
+            "pending_soaks": pending_soaks,
+        }
 
     latest = pubs[-1]
     return {
@@ -236,11 +257,15 @@ def _cmd_status(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
         "current_generation_id": current,
         "binding_count": len(latest.bindings),
         "publication_count": len(pubs),
+        "pending_soaks": pending_soaks,
     }
 
 
 def _cmd_prepare(
-    paths: ResolvedPaths, provider: str, explicit_paths: tuple[str, ...]
+    paths: ResolvedPaths,
+    provider: str,
+    revision: str | None,
+    explicit_paths: tuple[str, ...],
 ) -> dict[str, object] | LoadoutError:
     config = _load_config(paths)
     if isinstance(config, LoadoutError):
@@ -250,11 +275,11 @@ def _cmd_prepare(
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
-        prep = prepare_directory(guard, desired, locations, provider, explicit_paths=explicit_paths)
+        prep = _prepare_provider(guard, desired, locations, provider, revision, explicit_paths)
         if isinstance(prep, LoadoutError):
             return prep
 
-    return _preparation_payload(prep)
+    return _preparation_payload(prep, paths=paths, desired=desired)
 
 
 def _cmd_review(
@@ -305,6 +330,35 @@ def _review_saved_preparation(
     return _approval_payload(result)
 
 
+def _prepare_provider(
+    guard: LockGuard,
+    desired: DesiredPolicy,
+    locations: MachineBindings,
+    provider: str,
+    revision: str | None,
+    explicit_paths: tuple[str, ...],
+) -> Preparation | LoadoutError:
+    policy = desired.providers.get(provider)
+    if policy is None:
+        return LoadoutError(ErrorCode.INVALID_POLICY, f"sources.{provider}", _UNKNOWN_PROVIDER)
+
+    match policy:
+        case DirectoryPolicy():
+            if revision is not None:
+                return LoadoutError(ErrorCode.INVALID_POLICY, "revision", _REVISION_FOR_DIRECTORY)
+            return prepare_directory(
+                guard, desired, locations, provider, explicit_paths=explicit_paths
+            )
+        case GitPolicy():
+            if revision is None:
+                return LoadoutError(
+                    ErrorCode.INVALID_POLICY, "revision", _REVISION_REQUIRED_FOR_GIT
+                )
+            return prepare_git(guard, desired, provider, revision, explicit_paths=explicit_paths)
+        case _:
+            assert_never(policy)
+
+
 def _review_provider_interactive(
     guard: LockGuard,
     desired: DesiredPolicy,
@@ -313,8 +367,8 @@ def _review_provider_interactive(
     out: TextIO,
     prompt: PromptFn,
 ) -> dict[str, object] | LoadoutError:
-    prep = prepare_directory(
-        guard, desired, locations, args.target, explicit_paths=tuple(args.path)
+    prep = _prepare_provider(
+        guard, desired, locations, args.target, args.revision, tuple(args.path)
     )
     if isinstance(prep, LoadoutError):
         return prep
@@ -539,12 +593,66 @@ def _cmd_prune(
     }
 
 
-def _preparation_payload(prep: Preparation) -> dict[str, object]:
-    return {
+def _collect_pending_soaks(paths: ResolvedPaths) -> list[dict[str, object]]:
+    if not paths.desired_path.exists():
+        return []
+    try:
+        desired_bytes = read_bytes_no_follow(paths.desired_path)
+    except OSError:
+        return []
+    desired = parse_desired(desired_bytes)
+    if isinstance(desired, LoadoutError):
+        return []
+    ledger = load_observations(paths.observations_path)
+    if isinstance(ledger, LoadoutError):
+        return []
+
+    pending: list[dict[str, object]] = []
+    now = datetime.now(UTC)
+    for provider, policy in sorted(desired.providers.items()):
+        if not isinstance(policy, GitPolicy) or policy.minimum_soak <= timedelta(0):
+            continue
+        for obs in ledger.observations.values():
+            if obs.repository != policy.repository:
+                continue
+            rem = remaining_soak(ledger, obs.repository, obs.revision, policy.minimum_soak, now=now)
+            if isinstance(rem, timedelta) and rem > timedelta(0):
+                pending.append(
+                    {
+                        "provider": provider,
+                        "repository": obs.repository,
+                        "revision": obs.revision,
+                        "first_observed_at": obs.first_observed_at,
+                        "remaining_seconds": int(rem.total_seconds()),
+                    }
+                )
+    return pending
+
+
+def _preparation_payload(
+    prep: Preparation, *, paths: ResolvedPaths, desired: DesiredPolicy
+) -> dict[str, object]:
+    source_obj: dict[str, object]
+    soak_remaining: int | None = None
+    match prep.source:
+        case DirectoryPreparationSource(root=root):
+            source_obj = {"kind": "directory", "root": root}
+        case GitPreparationSource(repository=repository, revision=revision):
+            source_obj = {"kind": "git", "repository": repository, "revision": revision}
+            policy = desired.providers.get(prep.provider)
+            ledger = load_observations(paths.observations_path)
+            if isinstance(policy, GitPolicy) and not isinstance(ledger, LoadoutError):
+                rem = remaining_soak(ledger, repository, revision, policy.minimum_soak)
+                if isinstance(rem, timedelta):
+                    soak_remaining = int(rem.total_seconds())
+        case _:
+            assert_never(prep.source)
+
+    payload: dict[str, object] = {
         "kind": "prepared",
         "preparation_id": prep.preparation_id,
         "provider": prep.provider,
-        "root": prep.root,
+        "source": source_obj,
         "skills": [
             {
                 "name": skill.subject.name,
@@ -555,6 +663,9 @@ def _preparation_payload(prep: Preparation) -> dict[str, object]:
             for skill in prep.skills
         ],
     }
+    if soak_remaining is not None:
+        payload["remaining_soak_seconds"] = soak_remaining
+    return payload
 
 
 def _approval_payload(result: ApprovalResult) -> dict[str, object]:

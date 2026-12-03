@@ -9,13 +9,15 @@ for Python conventions, and [`architecture/`](architecture/) for the LikeC4 mode
 
 ## Status
 
-- **Implemented (Milestone 1 — complete Directory lifecycle):** 100% XDG-pure placement
-  (`config`, `state`, `cache`, `data`), schema-2 portable `desired.json` and pure-`HarnessBinding`
-  `locations.json`, two-lock exclusion (`locks.py`), `reviews.json` approvals & sticky revocations,
-  display-safe tree diffs, immutable layout-4 generations, interactive + saved-ID
+- **Implemented (Milestone 1 + Milestone 2 — full Directory and Git lifecycle):** 100% XDG-pure
+  placement (`config`, `state`, `cache`, `data`), schema-2 portable `desired.json` and
+  pure-`HarnessBinding` `locations.json`, two-lock exclusion (`locks.py`), hardened bare-mirror Git
+  object streaming (`git_source.py`), local `observations.json` soak enforcement with monotonic
+  `clock_floor` (`observations.py`), `reviews.json` approvals & sticky revocations, display-safe
+  tree diffs, immutable layout-4 generations, interactive + saved-ID
   `prepare`/`review`/`plan`/`apply`/`rollback`, idempotent `recover`, `verify`, and `prune`.
-- **Planned (Milestone 2):** Hardened bare-cache Git Source streaming (`git_source.py`) and
-  `observations.json` soak enforcement (`observations.py`).
+- **Next (Cutover):** End-to-end verification in an isolated `$HOME`, backup of `~/.agents/`,
+  cutover from v0.4 (`../current/`), and fresh-session verification across every local Harness.
 
 The live v0.4 tool remains untouched in the sibling `../current/` worktree.
 

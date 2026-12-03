@@ -17,6 +17,7 @@ from .filesystem import (
     inspect_tree,
     open_directory_root,
 )
+from .git_source import ensure_commit, observe_git_skill, path_within_skill_roots
 from .integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsumer
 from .metadata import SkillMetadataConsumer
 from .model import (
@@ -24,20 +25,26 @@ from .model import (
     DirectoryPolicy,
     DirectoryProvenance,
     DirectorySelection,
+    GitPolicy,
+    GitProvenance,
+    GitSelection,
     MachineBindings,
     SkillInspection,
     SkillSubject,
     SourceProvenance,
     TreeIdentity,
 )
+from .paths import ResolvedPaths
 from .schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry
 
-_DIRECTORY_SOURCE_REQUIRED = "expected a configured Directory Source"
+_UNKNOWN_PROVIDER = "Provider is not configured in sources"
+_GIT_CACHE_REQUIRED = "Git Source inspection requires resolved cache paths"
 _SKILL_NOT_SELECTED = "Skill is not selected for this Provider"
 _MISSING_DIRECTORY_ROOT = "missing Directory Provider root"
+_OUTSIDE_SKILL_ROOTS = "Git Skill path is outside configured skill_roots"
 
 _SKILL_NAME_MISMATCH = "SKILL.md name differs from Library"
-_SKILL_TREE_MISMATCH = "Directory Skill tree differs from selected hash"
+_SKILL_TREE_MISMATCH = "Skill tree differs from selected hash"
 
 _SKILL_NOT_UTF8 = "SKILL.md is not UTF-8: {cause}"
 _TREE_TOO_DEEP = "Skill tree exceeds supported nesting depth"
@@ -62,10 +69,15 @@ class _Tree(Protocol):
 
 
 def inspect_skill(
-    desired: DesiredPolicy, locations: MachineBindings, provider: str, name: str
+    desired: DesiredPolicy,
+    locations: MachineBindings,
+    provider: str,
+    name: str,
+    *,
+    paths: ResolvedPaths | None = None,
 ) -> SkillInspection | LoadoutError:
-    """Check one selected Skill's content and provenance; currently supports Directory Sources."""
-    resolved = _selected_tree(desired, locations, provider, name)
+    """Check one selected Skill's content and provenance across Directory or Git Sources."""
+    resolved = _selected_tree(desired, locations, provider, name, paths=paths)
     if isinstance(resolved, LoadoutError):
         return resolved
 
@@ -154,30 +166,97 @@ def copy_directory_skill(
 
 
 def _selected_tree(
-    desired: DesiredPolicy, locations: MachineBindings, provider: str, name: str
+    desired: DesiredPolicy,
+    locations: MachineBindings,
+    provider: str,
+    name: str,
+    *,
+    paths: ResolvedPaths | None = None,
 ) -> tuple[_Tree, str] | LoadoutError:
     """Bind a typed selection after preserving Provider, entry and root refusal order."""
     provider_policy = desired.providers.get(provider)
-    if not isinstance(provider_policy, DirectoryPolicy):
-        return _policy_error(SOURCES[provider], _DIRECTORY_SOURCE_REQUIRED)
+    if provider_policy is None:
+        return _policy_error(SOURCES[provider], _UNKNOWN_PROVIDER)
 
-    entry = provider_policy.entries.get(name)
-    if entry is None:
+    if isinstance(provider_policy, DirectoryPolicy):
+        entry = provider_policy.entries.get(name)
+        if entry is None:
+            return _policy_error(LIBRARY[name], _SKILL_NOT_SELECTED)
+
+        root = locations.directory_roots.get(provider)
+        if root is None:
+            return _policy_error(DIRECTORY_ROOTS[provider], _MISSING_DIRECTORY_ROOT)
+
+        return (
+            _DirectoryTree(
+                root=root,
+                selection=entry.selection,
+                root_address=DIRECTORY_ROOTS[provider],
+                skill_address=LIBRARY[name][LibraryEntry.path],
+            ),
+            entry.tree_sha256,
+        )
+
+    assert isinstance(provider_policy, GitPolicy)
+    if paths is None:
+        return _policy_error(SOURCES[provider], _GIT_CACHE_REQUIRED)
+
+    git_entry = provider_policy.entries.get(name)
+    if git_entry is None:
         return _policy_error(LIBRARY[name], _SKILL_NOT_SELECTED)
 
-    root = locations.directory_roots.get(provider)
-    if root is None:
-        return _policy_error(DIRECTORY_ROOTS[provider], _MISSING_DIRECTORY_ROOT)
+    if not path_within_skill_roots(git_entry.selection.path, provider_policy.skill_roots):
+        return _policy_error(LIBRARY[name][LibraryEntry.path], _OUTSIDE_SKILL_ROOTS)
 
     return (
-        _DirectoryTree(
-            root=root,
-            selection=entry.selection,
-            root_address=DIRECTORY_ROOTS[provider],
+        _GitTree(
+            paths=paths,
+            repository=provider_policy.repository,
+            selection=git_entry.selection,
+            source_address=SOURCES[provider],
             skill_address=LIBRARY[name][LibraryEntry.path],
         ),
-        entry.tree_sha256,
+        git_entry.tree_sha256,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _GitTree:
+    paths: ResolvedPaths
+    repository: str
+    selection: GitSelection
+    source_address: Address[ValueNode]
+    skill_address: Address[ValueNode]
+
+    def observe(self) -> _Observation | LoadoutError:
+        cache_dir = ensure_commit(
+            self.paths,
+            self.repository,
+            self.selection.revision,
+            diagnostic_path=self.source_address.render(),
+        )
+        if isinstance(cache_dir, LoadoutError):
+            return cache_dir
+
+        observed = observe_git_skill(
+            cache_dir,
+            self.selection.revision,
+            self.selection.path,
+            diagnostic_path=self.skill_address.render(),
+        )
+        if isinstance(observed, LoadoutError):
+            return observed
+        declared_name, tree = observed
+
+        return _Observation(
+            provenance=GitProvenance(
+                repository=self.repository,
+                revision=self.selection.revision,
+                path=self.selection.path,
+            ),
+            declared_name=declared_name,
+            tree=tree,
+        )
 
 
 @dataclass(frozen=True, slots=True)

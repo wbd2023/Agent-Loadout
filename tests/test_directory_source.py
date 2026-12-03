@@ -201,7 +201,7 @@ class DirectorySourceTests(unittest.TestCase):
                 (ErrorCode.SOURCE_MISMATCH, "library.reviewer.tree_sha256"),
             )
 
-    def test_git_acquisition_remains_unsupported(self) -> None:
+    def test_git_inspection_requires_cache_paths(self) -> None:
         record: dict[str, object] = {
             "schema_version": 2,
             "sources": {

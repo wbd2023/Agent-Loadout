@@ -158,6 +158,15 @@ def format_utc(instant: datetime) -> str:
     return instant.astimezone(UTC).isoformat().removesuffix("+00:00") + "Z"
 
 
+def parse_utc(value: str) -> datetime:
+    """Parse a validated canonical UTC ISO-8601 Z timestamp into an aware UTC datetime."""
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None or format_utc(parsed) != value:
+        raise ValueError(_UTC_TIMESTAMP_REQUIRED)
+
+    return parsed.astimezone(UTC)
+
+
 def check_utc(value: object, address: Address[ValueNode]) -> str | LoadoutError:
     """Require a canonical UTC timestamp string matching format_utc()."""
     if not isinstance(value, str):
