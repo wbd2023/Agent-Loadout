@@ -15,9 +15,11 @@ from agent_loadout.config import encode_desired, encode_locations, parse_desired
 from agent_loadout.errors import ErrorCode, LoadoutError
 from agent_loadout.model import (
     DesiredPolicy,
-    DirectoryLocations,
     DirectoryProvenance,
+    MachineBindings,
     SkillInspection,
+    SkillSubject,
+    TreeIdentity,
 )
 from agent_loadout.sources import inspect_skill
 
@@ -48,9 +50,9 @@ def write_skill_tree(parent: Path) -> tuple[Path, Path]:
 
 def selected_directory_config(
     root: Path, expected: str = _TREE_V2, *, relative_path: str = "skills/reviewer"
-) -> tuple[DesiredPolicy, DirectoryLocations]:
+) -> tuple[DesiredPolicy, MachineBindings]:
     desired_record: dict[str, object] = {
-        "schema_version": 1,
+        "schema_version": 2,
         "sources": {"local": {"kind": "directory"}},
         "library": {
             "reviewer": {
@@ -60,14 +62,21 @@ def selected_directory_config(
                 "state": "available",
             }
         },
-        "loadout": {"shared": ["reviewer"], "additions": {"omp": [], "claude": []}},
+        "loadout": {"shared": ["reviewer"], "additions": {}},
     }
     desired = parse_desired(json.dumps(desired_record))
     assert isinstance(desired, DesiredPolicy), desired
     locations = parse_locations(
-        json.dumps({"schema_version": 1, "directory_roots": {"local": str(root)}}), desired
+        json.dumps(
+            {
+                "schema_version": 2,
+                "directory_roots": {"local": str(root)},
+                "harness_bindings": {},
+            }
+        ),
+        desired,
     )
-    assert isinstance(locations, DirectoryLocations), locations
+    assert isinstance(locations, MachineBindings), locations
     return desired, locations
 
 
@@ -80,11 +89,15 @@ class DirectorySourceTests(unittest.TestCase):
             result = inspect_skill(desired, locations, "local", "reviewer")
 
             assert isinstance(result, SkillInspection), result
-            self.assertEqual(result.provider, "local")
-            self.assertEqual(result.name, "reviewer")
-            self.assertEqual(result.provenance, DirectoryProvenance(str(root), "skills/reviewer"))
-            self.assertEqual(result.tree_hash_version, 2)
-            self.assertEqual(result.tree_sha256, _TREE_V2)
+            self.assertEqual(
+                result.subject,
+                SkillSubject(
+                    name="reviewer",
+                    provider="local",
+                    provenance=DirectoryProvenance(str(root), "skills/reviewer"),
+                    tree=TreeIdentity(2, _TREE_V2),
+                ),
+            )
             self.assertEqual((skill / "docs" / "guide.txt").read_bytes(), b"Guide\n")
 
     def test_root_skill_selection_is_supported(self) -> None:
@@ -100,7 +113,7 @@ class DirectorySourceTests(unittest.TestCase):
 
             assert isinstance(result, SkillInspection), result
             self.assertEqual(
-                (result.provenance, result.tree_sha256),
+                (result.subject.provenance, result.subject.tree.sha256),
                 (DirectoryProvenance(str(root), "."), _ROOT_TREE_V2),
             )
 
@@ -116,7 +129,7 @@ class DirectorySourceTests(unittest.TestCase):
             result = inspect_skill(desired, locations, "local", "reviewer")
             assert isinstance(result, SkillInspection), result
             self.assertEqual(
-                (result.provenance, result.tree_sha256),
+                (result.subject.provenance, result.subject.tree.sha256),
                 (DirectoryProvenance(str(root), "."), _ROOT_TREE_V2),
             )
 
@@ -157,7 +170,8 @@ class DirectorySourceTests(unittest.TestCase):
             result = inspect_skill(desired, locations, "local", "reviewer")
             assert isinstance(result, SkillInspection), result
             self.assertEqual(
-                (result.name, result.tree_sha256), ("reviewer", _NESTED_BINARY_TREE_V2)
+                (result.subject.name, result.subject.tree.sha256),
+                ("reviewer", _NESTED_BINARY_TREE_V2),
             )
 
     def test_root_markdown_hashes_suffix_and_decodes_across_chunk_boundary(self) -> None:
@@ -177,7 +191,7 @@ class DirectorySourceTests(unittest.TestCase):
 
             result = inspect_skill(desired, locations, "local", "reviewer")
             assert isinstance(result, SkillInspection), result
-            self.assertEqual(result.tree_sha256, _SPLIT_UTF8_TREE_V2)
+            self.assertEqual(result.subject.tree.sha256, _SPLIT_UTF8_TREE_V2)
 
             _ = (root / "SKILL.md").write_bytes(payload[:-1] + b"Z")
             changed = inspect_skill(desired, locations, "local", "reviewer")
@@ -189,7 +203,7 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_git_acquisition_remains_unsupported(self) -> None:
         record: dict[str, object] = {
-            "schema_version": 1,
+            "schema_version": 2,
             "sources": {
                 "upstream": {
                     "kind": "git",
@@ -199,12 +213,12 @@ class DirectorySourceTests(unittest.TestCase):
                 }
             },
             "library": {},
-            "loadout": {"shared": [], "additions": {"omp": [], "claude": []}},
+            "loadout": {"shared": [], "additions": {}},
         }
         desired = parse_desired(json.dumps(record))
         assert isinstance(desired, DesiredPolicy)
         locations = parse_locations(None, desired)
-        assert isinstance(locations, DirectoryLocations)
+        assert isinstance(locations, MachineBindings)
 
         result = inspect_skill(desired, locations, "upstream", "reviewer")
 
@@ -214,7 +228,7 @@ class DirectorySourceTests(unittest.TestCase):
     def test_unselected_name_precedes_missing_machine_binding(self) -> None:
         desired, _ = selected_directory_config(Path("/not-opened"))
 
-        result = inspect_skill(desired, DirectoryLocations({}), "local", "absent")
+        result = inspect_skill(desired, MachineBindings({}, {}), "local", "absent")
 
         assert isinstance(result, LoadoutError), result
         self.assertEqual((result.code, result.path), (ErrorCode.INVALID_POLICY, "library.absent"))
@@ -281,13 +295,13 @@ class DirectorySourceTests(unittest.TestCase):
             import sys
             from agent_loadout.config import parse_desired, parse_locations
             from agent_loadout.errors import LoadoutError
-            from agent_loadout.model import DesiredPolicy, DirectoryLocations
+            from agent_loadout.model import DesiredPolicy, MachineBindings
             from agent_loadout.sources import inspect_skill
 
             desired = parse_desired(sys.argv[1])
             assert isinstance(desired, DesiredPolicy), desired
             locations = parse_locations(sys.argv[2], desired)
-            assert isinstance(locations, DirectoryLocations), locations
+            assert isinstance(locations, MachineBindings), locations
             assert sys.getfilesystemencoding() == "ascii"
             result = inspect_skill(desired, locations, "local", "reviewer")
             assert isinstance(result, LoadoutError), result
@@ -465,7 +479,7 @@ class DirectorySourceTests(unittest.TestCase):
 
             accepted = inspect_skill(desired, locations, "local", "reviewer")
             assert isinstance(accepted, SkillInspection), accepted
-            self.assertEqual(accepted.tree_sha256, _MULTIBYTE_PREFIX_TREE_V2)
+            self.assertEqual(accepted.subject.tree.sha256, _MULTIBYTE_PREFIX_TREE_V2)
 
             _ = markdown.write_bytes((header + padding + "\u00e9\u00e9" + tail).encode("utf-8"))
             refused = inspect_skill(desired, locations, "local", "reviewer")
@@ -535,7 +549,7 @@ class DirectorySourceTests(unittest.TestCase):
 
                         if accepted:
                             assert isinstance(result, SkillInspection), result
-                            self.assertEqual(result.tree_sha256, expected)
+                            self.assertEqual(result.subject.tree.sha256, expected)
                         else:
                             assert isinstance(result, LoadoutError), result
                             self.assertEqual(
@@ -698,13 +712,13 @@ class DirectorySourceTests(unittest.TestCase):
             from unittest.mock import patch
             from agent_loadout.config import parse_desired, parse_locations
             from agent_loadout.errors import ErrorCode, LoadoutError
-            from agent_loadout.model import DesiredPolicy, DirectoryLocations, SkillInspection
+            from agent_loadout.model import DesiredPolicy, MachineBindings, SkillInspection
             from agent_loadout.sources import inspect_skill
 
             desired = parse_desired(sys.argv[1])
             assert isinstance(desired, DesiredPolicy), desired
             locations = parse_locations(sys.argv[2], desired)
-            assert isinstance(locations, DirectoryLocations), locations
+            assert isinstance(locations, MachineBindings), locations
             root = Path(locations.directory_roots["local"])
             markdown = root / "skills/reviewer/SKILL.md"
             original = markdown.read_bytes()
@@ -737,7 +751,7 @@ class DirectorySourceTests(unittest.TestCase):
                 assert isinstance(refused, LoadoutError) and refused.code is ErrorCode.IO_FAILURE
                 accepted = inspect()
                 assert isinstance(accepted, SkillInspection), accepted
-                assert accepted.tree_sha256 == (
+                assert accepted.subject.tree.sha256 == (
                     desired.providers["local"].entries["reviewer"].tree_sha256
                 )
             """

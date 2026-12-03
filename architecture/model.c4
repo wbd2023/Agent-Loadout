@@ -1,0 +1,288 @@
+model {
+  operator = actor 'Operator' {
+    description 'Human owner authoring policy, reviewing Skill diffs, and confirming Plans, Rollback, or Recovery.'
+  }
+
+  directory_sources = external 'Directory Sources' {
+    description 'Machine-local Skill directories referenced by locations.json.'
+  }
+
+  git_repositories = external 'Git Repositories' {
+    description 'Third-party HTTPS Git repositories fetched into bare local caches at pinned commits.'
+  }
+
+  harnesses = external 'Local Harnesses' {
+    description 'AI coding tools (Codex, Claude Code, Gemini, OpenCode, OMP) discovering Skills through stable paths.'
+  }
+
+  agent_loadout = system 'Agent Loadout' {
+    description 'Personal reviewed Skill Library and cross-Harness symlink Loadout publisher.'
+
+    // --- Pure core (implemented) ---
+
+    model_mod = module 'model.py' {
+      #implemented #pure
+      description 'Immutable schema-2 domain values: DesiredPolicy, MachineBindings, HarnessBinding, SkillSubject, SkillInspection.'
+    }
+
+    fields_mod = module 'fields.py' {
+      #implemented #pure
+      description 'Owner-checked Record fields, RecordSpec structural checks, and statically typed Address diagnostics.'
+    }
+
+    schema_mod = module 'schema.py' {
+      #implemented #pure
+      description 'Schema-2 wire field vocabularies and specs for desired.json and locations.json.'
+    }
+
+    errors_mod = module 'errors.py' {
+      #implemented #pure
+      description 'Structured ErrorCode and LoadoutError refusal values returned across policy and record boundaries.'
+    }
+
+    path_syntax_mod = module 'path_syntax.py' {
+      #implemented #pure
+      description 'Lexical canonical POSIX absolute and relative path syntax validation.'
+    }
+
+    records_mod = module 'records.py' {
+      #implemented #pure
+      description 'Strict UTF-8 JSON decoding, canonical JSON encoding, domain-separated SHA-256 IDs, and shared record checks.'
+    }
+
+    config_mod = module 'config.py' {
+      #implemented #pure
+      description 'Strict schema-2 parsers, encoders, and identities for desired.json and locations.json.'
+    }
+
+    integrity_mod = module 'integrity.py' {
+      #implemented #pure
+      description 'Single-use FileHashConsumer and DirectoryHashConsumer implementing canonical tree-hash v2 framing.'
+    }
+
+    metadata_mod = module 'metadata.py' {
+      #implemented #pure
+      description 'Incremental UTF-8 SKILL.md frontmatter consumer and literal name extractor.'
+    }
+
+    // --- Storage, placement & source acquisition ---
+
+    filesystem_mod = module 'filesystem.py' {
+      #partial
+      description 'Pinned O_NOFOLLOW tree inspection and copying, atomic file/symlink replacement, and safe tree removal.'
+    }
+
+    paths_mod = module 'paths.py' {
+      #planned #pure
+      description 'Standard XDG and HOME placement resolution for config, state, cache, and runtime roots.'
+    }
+
+    locks_mod = module 'locks.py' {
+      #planned
+      description 'Lightweight two-lock exclusion: sorted flock on state_root and HOME locks plus (runtime_root, state_root) verification.'
+    }
+
+    sources_mod = module 'sources.py' {
+      #partial
+      description 'Bound Source readers composing filesystem, integrity, and metadata; Directory implemented, Git in Milestone 2.'
+    }
+
+    git_source_mod = module 'git_source.py' {
+      #planned
+      description 'Milestone 2: hardened bare-mirror Git cache and commit object streaming into integrity and metadata consumers.'
+    }
+
+    // --- Trust, Preparation & Review ---
+
+    reviews_mod = module 'reviews.py' {
+      #planned
+      description 'Immutable exact approvals and sticky tree revocations in reviews.json; checks witnesses without reselection.'
+    }
+
+    observations_mod = module 'observations.py' {
+      #planned
+      description 'Milestone 2: first-observed Git commit timestamps, monotonic clock_floor, and minimum soak enforcement.'
+    }
+
+    diff_mod = module 'diff.py' {
+      #planned
+      description 'Display-safe file and mode diffs between installed and candidate Skill trees.'
+    }
+
+    preparations_mod = module 'preparations.py' {
+      #planned
+      description 'Candidate Preparation snapshots, diff assembly, Review approval orchestration, and opt-in desired.json updates.'
+    }
+
+    // --- Lifecycle, views & CLI ---
+
+    generations_mod = module 'generations.py' {
+      #planned
+      description 'Immutable layout-4 Generation construction, view symlink materialisation, and offline verification.'
+    }
+
+    harnesses_mod = module 'harnesses.py' {
+      #planned
+      description 'Pure HarnessBinding lowering, overlap/conflict checks, and discovery link verification.'
+    }
+
+    plans_mod = module 'plans.py' {
+      #planned
+      description 'Pure transition diffing, saved Plans, and offline Rollback selection against publications.json and reviews.json.'
+    }
+
+    publish_mod = module 'publish.py' {
+      #planned
+      description 'Locked Plan execution: build/reuse Generation, write Attempt journal, update links if changed, atomic current swap.'
+    }
+
+    recovery_mod = module 'recovery.py' {
+      #planned
+      description 'Idempotent Recovery for an in-progress Attempt journal (restore before current swap or finish after swap) and Prune.'
+    }
+
+    cli_mod = module 'cli.py' {
+      #planned
+      description 'Interactive-first CLI (review, apply, rollback) plus saved-ID prepare/plan, status, revoke, recover, verify, and prune.'
+    }
+
+    // --- On-disk stores & runtime geometry ---
+
+    desired_doc = store 'desired.json' {
+      #human_owned
+      description 'Portable schema-2 Sources, Library selections, and named-group Loadout ($XDG_CONFIG_HOME/agent-loadout/desired.json).'
+    }
+
+    locations_doc = store 'locations.json' {
+      #human_owned
+      description 'Machine-local Directory roots and pure HarnessBindings ($XDG_CONFIG_HOME/agent-loadout/locations.json).'
+    }
+
+    installation_locks = store 'Installation Locks' {
+      description 'Sorted flock on state_root/catalog.lock and HOME runtime lock plus recorded (runtime_root, state_root) in installation.json.'
+    }
+
+    reviews_store = store 'reviews.json' {
+      description 'Append-only exact approvals and sticky tree revocations ($XDG_STATE_HOME/agent-loadout/reviews.json, 0600).'
+    }
+
+    observations_store = store 'observations.json' {
+      description 'Milestone 2: first-observed Git revisions and clock_floor ($XDG_STATE_HOME/agent-loadout/observations.json, 0600).'
+    }
+
+    publications_store = store 'publications.json' {
+      description 'Append-only Publication history (generation_id, bindings, approvals, timestamp) supporting Rollback.'
+    }
+
+    journals_store = store 'journals/' {
+      description 'Per-attempt journals (in_progress -> committed | restored) for crash detection and idempotent Recovery.'
+    }
+
+    plans_store = store 'plans/' {
+      description 'Saved content-addressed Plans for non-interactive and agent-assisted confirmation.'
+    }
+
+    preparations_store = store 'preparations/' {
+      description 'Retained candidate snapshots and diffs awaiting Review.'
+    }
+
+    git_cache = store 'Git Bare Cache' {
+      description 'Milestone 2: re-fetchable bare Git mirrors ($XDG_CACHE_HOME/agent-loadout/sources/, never discovered).'
+    }
+
+    generations_dir = store 'generations/<id>/' {
+      #immutable
+      description 'Immutable layout-4 Generations: generation.json, read-only library/<skill>/, and views/{shared,additions,effective}/.'
+    }
+
+    current_link = path 'current' {
+      #commit_point
+      description 'Single atomic symlink (~/.agents/agent-loadout/current -> generations/<id>); commit point for Publication and Rollback.'
+    }
+
+    discovery_links = path 'Harness View Links' {
+      description 'Machine-local HarnessBinding symlinks (e.g. ~/.agents/skills, ~/.claude/skills) pointing into current/views/...; OMP points customDirectories at current/views/additions/<group>.'
+    }
+  }
+
+  // --- External actors & trust boundaries ---
+  operator -> agent_loadout.desired_doc 'authors'
+  operator -> agent_loadout.locations_doc 'authors'
+  operator -> agent_loadout.cli_mod 'runs review, apply, rollback, recover, verify, prune'
+  harnesses -> agent_loadout.discovery_links 'discovers Skills via'
+  harnesses -> agent_loadout.current_link 'reads stable additions path (OMP)'
+
+  // --- Runtime symlink resolution ---
+  agent_loadout.discovery_links -[resolves_to]-> agent_loadout.current_link 'points into views/'
+  agent_loadout.current_link -[selects]-> agent_loadout.generations_dir 'atomically selects'
+
+  // --- Pure core dependencies ---
+  agent_loadout.config_mod -> agent_loadout.model_mod 'constructs'
+  agent_loadout.config_mod -> agent_loadout.schema_mod 'uses field specs'
+  agent_loadout.config_mod -> agent_loadout.fields_mod 'uses Record & Address'
+  agent_loadout.config_mod -> agent_loadout.records_mod 'decodes & encodes canonical JSON'
+  agent_loadout.config_mod -> agent_loadout.path_syntax_mod 'validates POSIX paths'
+  agent_loadout.config_mod -> agent_loadout.errors_mod 'returns LoadoutError'
+  agent_loadout.schema_mod -> agent_loadout.fields_mod 'defines typed Fields'
+  agent_loadout.records_mod -> agent_loadout.fields_mod 'renders raw JSON addresses'
+  agent_loadout.records_mod -> agent_loadout.errors_mod 'returns LoadoutError'
+
+  // --- Storage & Source layer ---
+  agent_loadout.filesystem_mod -> agent_loadout.path_syntax_mod 'checks canonical paths'
+  agent_loadout.locks_mod -> agent_loadout.filesystem_mod 'acquires sorted locks'
+  agent_loadout.locks_mod -[writes]-> agent_loadout.installation_locks 'locks & checks installation.json'
+  agent_loadout.sources_mod -> agent_loadout.filesystem_mod 'traverses Directory roots'
+  agent_loadout.sources_mod -> agent_loadout.integrity_mod 'hashes Skill trees'
+  agent_loadout.sources_mod -> agent_loadout.metadata_mod 'extracts SKILL.md name'
+  agent_loadout.sources_mod -> agent_loadout.git_source_mod 'delegates Git commits (M2)'
+  agent_loadout.sources_mod -[acquires]-> directory_sources 'reads untrusted Skills'
+  agent_loadout.git_source_mod -[acquires]-> git_repositories 'fetches bare mirrors'
+  agent_loadout.git_source_mod -[writes]-> agent_loadout.git_cache 'caches Git objects'
+  agent_loadout.git_source_mod -> agent_loadout.observations_mod 'records first_observed_at'
+
+  // --- Trust, Preparation & Review layer ---
+  agent_loadout.reviews_mod -> agent_loadout.fields_mod 'uses typed record specs'
+  agent_loadout.reviews_mod -> agent_loadout.records_mod 'canonical JSON & IDs'
+  agent_loadout.reviews_mod -[writes]-> agent_loadout.reviews_store 'reads & appends'
+  agent_loadout.observations_mod -[writes]-> agent_loadout.observations_store 'reads & appends'
+  agent_loadout.preparations_mod -> agent_loadout.sources_mod 'snapshots candidates'
+  agent_loadout.preparations_mod -> agent_loadout.diff_mod 'computes file/mode diffs'
+  agent_loadout.preparations_mod -> agent_loadout.reviews_mod 'records approvals'
+  agent_loadout.preparations_mod -> agent_loadout.observations_mod 'checks Git soak (M2)'
+  agent_loadout.preparations_mod -[writes]-> agent_loadout.preparations_store 'retains snapshots'
+  agent_loadout.preparations_mod -[writes]-> agent_loadout.desired_doc 'opt-in --write-desired'
+
+  // --- Lifecycle & CLI layer ---
+  agent_loadout.generations_mod -> agent_loadout.filesystem_mod 'copies & verifies trees'
+  agent_loadout.generations_mod -> agent_loadout.integrity_mod 'verifies v2 hashes'
+  agent_loadout.generations_mod -> agent_loadout.metadata_mod 'verifies SKILL.md'
+  agent_loadout.generations_mod -[writes]-> agent_loadout.generations_dir 'stages & installs'
+  agent_loadout.harnesses_mod -> agent_loadout.model_mod 'lowers HarnessBindings'
+  agent_loadout.harnesses_mod -[reads]-> agent_loadout.discovery_links 'checks preimages'
+  agent_loadout.plans_mod -> agent_loadout.config_mod 'loads desired & locations'
+  agent_loadout.plans_mod -> agent_loadout.reviews_mod 'checks approvals & revocations'
+  agent_loadout.plans_mod -> agent_loadout.harnesses_mod 'plans link delta'
+  agent_loadout.plans_mod -[reads]-> agent_loadout.publications_store 'reads Rollback history'
+  agent_loadout.plans_mod -[writes]-> agent_loadout.plans_store 'saves Plan'
+  agent_loadout.publish_mod -> agent_loadout.locks_mod 'holds two-lock guard'
+  agent_loadout.publish_mod -> agent_loadout.generations_mod 'builds or reuses Generation'
+  agent_loadout.publish_mod -> agent_loadout.reviews_mod 'rechecks witnesses under lock'
+  agent_loadout.publish_mod -[writes]-> agent_loadout.journals_store 'records in_progress -> committed'
+  agent_loadout.publish_mod -[writes]-> agent_loadout.discovery_links 'updates links on topology change'
+  agent_loadout.publish_mod -[writes]-> agent_loadout.current_link 'atomically swaps current'
+  agent_loadout.publish_mod -[writes]-> agent_loadout.publications_store 'appends Publication'
+  agent_loadout.recovery_mod -> agent_loadout.locks_mod 'holds two-lock guard'
+  agent_loadout.recovery_mod -> agent_loadout.reviews_mod 'refuses revoked predecessor'
+  agent_loadout.recovery_mod -[writes]-> agent_loadout.journals_store 'resolves in_progress journal'
+  agent_loadout.recovery_mod -[writes]-> agent_loadout.discovery_links 'restores or finishes links'
+  agent_loadout.recovery_mod -[writes]-> agent_loadout.generations_dir 'prunes unreferenced Generations'
+  agent_loadout.cli_mod -> agent_loadout.paths_mod 'resolves XDG/HOME roots'
+  agent_loadout.cli_mod -> agent_loadout.config_mod 'loads desired & locations'
+  agent_loadout.cli_mod -> agent_loadout.preparations_mod 'runs prepare & review'
+  agent_loadout.cli_mod -> agent_loadout.plans_mod 'runs plan & rollback planning'
+  agent_loadout.cli_mod -> agent_loadout.publish_mod 'runs confirmed apply & rollback'
+  agent_loadout.cli_mod -> agent_loadout.recovery_mod 'runs recover & prune'
+  agent_loadout.cli_mod -> agent_loadout.generations_mod 'runs offline verify'
+  agent_loadout.cli_mod -[reads]-> agent_loadout.desired_doc 'reads policy'
+  agent_loadout.cli_mod -[reads]-> agent_loadout.locations_doc 'reads machine bindings'
+}

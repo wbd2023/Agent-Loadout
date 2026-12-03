@@ -1,58 +1,37 @@
 specification {
-  element actor
-  element system
+  element actor {
+    style {
+      shape person
+    }
+  }
   element external
+  element system
   element module
-  element type
-  element contract
-  element operation
-  element store
+  element store {
+    style {
+      shape storage
+    }
+  }
   element path
-  element setting
 
   relationship calls
   relationship reads
   relationship writes
-  // Logical/type association, not a runtime import unless the fact explicitly says so.
-  relationship references
-  relationship discovers
-  relationship selects
   relationship acquires
-  relationship located_at
+  relationship selects
   relationship resolves_to
-  relationship pins
-  relationship contains
-  relationship variant_of
-  relationship conforms_to
-  relationship creates
-  relationship supplies
+  relationship discovers
 
-  tag human_owned
-  tag current_authority
-  tag immutable
-  tag mutable
-  tag generated
-  tag non_authoritative
-  tag pure
-  tag human_gate
-  tag commit_point
-  tag portable
-  tag machine_local
-  tag standard_path
-  tag integration_contract
   tag implemented
-  tag planned
   tag partial
-  tag internal
+  tag planned
+  tag pure
+  tag human_owned
+  tag immutable
+  tag commit_point
 }
 
 global {
-  predicateGroup coarse_projection {
-    // Native owner projection retains detailed calls, callbacks, storage and logical references.
-    // Structural membership, variants and conformance are not collaboration.
-    exclude
-      * -> * where kind is contains or kind is variant_of or kind is conforms_to
-  }
   styleGroup implementation_status {
     style element.tag == #implemented {
       color green

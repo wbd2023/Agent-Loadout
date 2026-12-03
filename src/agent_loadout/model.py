@@ -1,8 +1,21 @@
-"""Immutable values for portable policy and machine-local Directory roots."""
+"""Immutable values for portable policy and machine-local bindings."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
+
+_NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
+
+
+def is_clean_name(value: str) -> bool:
+    """Check the common ASCII name grammar for portable and machine-local keys."""
+    return (
+        bool(value)
+        and value[0] != "-"
+        and value[-1] != "-"
+        and "--" not in value
+        and all(char in _NAME_CHARS for char in value)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,11 +83,10 @@ type ProviderPolicy = DirectoryPolicy | GitPolicy
 
 @dataclass(frozen=True, slots=True)
 class Loadout:
-    """Shared Skill names plus fixed OMP and Claude additions."""
+    """The shared Skill set and named portable addition sets."""
 
     shared: tuple[str, ...]
-    omp_additions: tuple[str, ...]
-    claude_additions: tuple[str, ...]
+    additions: Mapping[str, tuple[str, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,10 +98,41 @@ class DesiredPolicy:
 
 
 @dataclass(frozen=True, slots=True)
-class DirectoryLocations:
-    """Machine-local roots keyed by Directory Provider."""
+class Shared:
+    """Select the shared Loadout."""
+
+
+@dataclass(frozen=True, slots=True)
+class Additions:
+    """Select only one named addition set."""
+
+    addition_set: str
+
+
+@dataclass(frozen=True, slots=True)
+class Effective:
+    """Select the shared Loadout and one named addition set."""
+
+    addition_set: str
+
+
+type ViewSelection = Shared | Additions | Effective
+
+
+@dataclass(frozen=True, slots=True)
+class HarnessBinding:
+    """Select a View at an explicit machine-local symlink path."""
+
+    path: str
+    view: ViewSelection
+
+
+@dataclass(frozen=True, slots=True)
+class MachineBindings:
+    """Machine-local Directory Source roots and Harness discovery links."""
 
     directory_roots: Mapping[str, str]
+    harness_bindings: Mapping[str, HarnessBinding]
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,11 +156,25 @@ type SourceProvenance = DirectoryProvenance | GitProvenance
 
 
 @dataclass(frozen=True, slots=True)
+class TreeIdentity:
+    """The identity of Skill content under one tree hash version."""
+
+    version: int
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class SkillSubject:
+    """One exact Skill identity and resolved Source provenance."""
+
+    name: str
+    provider: str
+    provenance: SourceProvenance
+    tree: TreeIdentity
+
+
+@dataclass(frozen=True, slots=True)
 class SkillInspection:
     """Observed Skill identity and provenance that match the selected policy."""
 
-    provider: str
-    name: str
-    provenance: SourceProvenance
-    tree_hash_version: int
-    tree_sha256: str
+    subject: SkillSubject

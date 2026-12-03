@@ -1,4 +1,4 @@
-"""Parse portable desired policy and machine-local Directory locations."""
+"""Parse and encode portable desired policy and machine-local bindings."""
 
 import ipaddress
 from collections.abc import Mapping
@@ -13,25 +13,29 @@ from . import model, schema
 from .errors import ErrorCode, LoadoutError
 from .fields import Address, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
 from .model import (
+    Additions,
     Archived,
     Available,
     DesiredPolicy,
-    DirectoryLocations,
     DirectoryPolicy,
     DirectorySelection,
+    Effective,
     GitPolicy,
     GitSelection,
+    HarnessBinding,
     LibraryState,
+    MachineBindings,
     ProviderPolicy,
+    Shared,
+    ViewSelection,
 )
 from .path_syntax import parse_absolute, parse_relative
 from .records import decode_json, encode_canonical_json, record_id
-from .schema import Additions, Desired, LibraryEntry, Loadout, Locations, Source
+from .schema import Binding, Desired, LibraryEntry, Loadout, Locations, Source, View
 
-_DESIRED_ID_DOMAIN = b"agent-loadout-desired-v1"
-_LOCATIONS_ID_DOMAIN = b"agent-loadout-locations-v1"
+_DESIRED_ID_DOMAIN = b"agent-loadout-desired-v2"
+_LOCATIONS_ID_DOMAIN = b"agent-loadout-locations-v2"
 
-_NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 _HEX = "0123456789abcdef"
 
 _HOST_LABEL_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
@@ -47,6 +51,10 @@ _UNSUPPORTED_VERSION = "unsupported version"
 
 _MISSING_DIRECTORY_ROOT = "missing Directory Provider root"
 _NON_DIRECTORY_ROOT = "root is not for a Directory Provider"
+
+_VIEW_KIND_STRING_REQUIRED = "expected View kind string"
+_UNKNOWN_VIEW_KIND = "unknown View kind"
+_UNKNOWN_ADDITION_SET = "unknown addition set"
 
 _MISSING_SOURCE_KIND = "missing Source kind"
 _SOURCE_KIND_STRING_REQUIRED = "expected Source kind string"
@@ -74,8 +82,7 @@ _AVAILABLE_ARCHIVE_REASON_FORBIDDEN = "available Skill has no archive reason"
 _UNKNOWN_LIBRARY_STATE = "unknown Library state"
 _ARCHIVE_REASON_REQUIRED = "archived Skill requires a reason"
 
-_SHARED_OMP_OVERLAP = "shared and OMP additions overlap"
-_SHARED_CLAUDE_OVERLAP = "shared and Claude additions overlap"
+_SHARED_ADDITION_SET_OVERLAP = "shared and addition set overlap"
 _SKILL_ABSENT_FROM_LIBRARY = "Skill {name} is absent from Library"
 _SKILL_ARCHIVED = "Skill {name} is archived"
 _SORTED_LOADOUT_REQUIRED = "Loadout names must be sorted"
@@ -83,6 +90,7 @@ _SORTED_LOADOUT_REQUIRED = "Loadout names must be sorted"
 _NAME_ARRAY_REQUIRED = "expected name array"
 _UNIQUE_NAMES_REQUIRED = "names must be unique"
 _OBJECT_REQUIRED = "expected object"
+_STRING_OBJECT_KEYS_REQUIRED = "expected string object keys"
 _MISSING_REQUIRED_FIELD = "missing required field"
 _UNKNOWN_FIELD = "unknown field"
 _CLEAN_NAME_REQUIRED = "expected clean ASCII name"
@@ -146,7 +154,7 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     if isinstance(states, LoadoutError):
         return states
 
-    loadout = _parse_loadout(record[Desired.loadout], states)
+    loadout = parse_loadout(record[Desired.loadout], states)
     if isinstance(loadout, LoadoutError):
         return loadout
 
@@ -163,20 +171,20 @@ def encode_desired(policy: DesiredPolicy) -> bytes:
     for provider, source in policy.providers.items():
         _add_provider_records(provider, source, sources, library)
 
-    additions = Record[Additions]()
-    additions[Additions.omp] = policy.loadout.omp_additions
-    additions[Additions.claude] = policy.loadout.claude_additions
-
-    loadout = Record[Loadout]()
-    loadout[Loadout.shared] = policy.loadout.shared
-    loadout[Loadout.additions] = additions.value
-
     record = Record[Desired]()
     record[Desired.schema_version] = schema.DESIRED_VERSION
     record[Desired.sources] = sources
     record[Desired.library] = library
-    record[Desired.loadout] = loadout.value
+    record[Desired.loadout] = encode_loadout(policy.loadout)
     return encode_canonical_json(record.value)
+
+
+def encode_loadout(loadout: model.Loadout) -> dict[str, object]:
+    """Project a validated Loadout into its canonical wire record."""
+    record = Record[Loadout]()
+    record[Loadout.shared] = loadout.shared
+    record[Loadout.additions] = dict(loadout.additions)
+    return record.value
 
 
 def desired_id(policy: DesiredPolicy) -> str:
@@ -186,9 +194,10 @@ def desired_id(policy: DesiredPolicy) -> str:
 
 def parse_locations(
     data: bytes | str | None, desired: DesiredPolicy
-) -> DirectoryLocations | LoadoutError:
-    """Parse locations.json and bind its roots to the desired Directory Providers."""
-    bindings: dict[str, object] | LoadoutError = {}
+) -> MachineBindings | LoadoutError:
+    """Parse locations.json and bind roots and Harness links to desired policy."""
+    raw_roots: dict[str, object] | LoadoutError = {}
+    raw_bindings: dict[str, object] | LoadoutError = {}
 
     if data is not None:
         decoded = decode_json(data)
@@ -209,12 +218,16 @@ def parse_locations(
                 schema.LOCATIONS_ROOT[Locations.schema_version], _UNSUPPORTED_VERSION
             )
 
-        bindings = _check_object(record[Locations.directory_roots], schema.DIRECTORY_ROOTS)
-        if isinstance(bindings, LoadoutError):
-            return bindings
+        raw_roots = _check_object(record[Locations.directory_roots], schema.DIRECTORY_ROOTS)
+        if isinstance(raw_roots, LoadoutError):
+            return raw_roots
+
+        raw_bindings = _check_object(record[Locations.harness_bindings], schema.HARNESS_BINDINGS)
+        if isinstance(raw_bindings, LoadoutError):
+            return raw_bindings
 
     roots: dict[str, str] = {}
-    for provider, raw_root in bindings.items():
+    for provider, raw_root in raw_roots.items():
         address = schema.DIRECTORY_ROOTS[provider]
         name = _check_name(provider, address)
         if isinstance(name, LoadoutError):
@@ -241,20 +254,137 @@ def parse_locations(
         provider = min(extra)
         return _policy_error(schema.DIRECTORY_ROOTS[provider], _NON_DIRECTORY_ROOT)
 
-    return DirectoryLocations(MappingProxyType(roots))
+    bindings: dict[str, HarnessBinding] = {}
+    for binding_name, raw_binding in raw_bindings.items():
+        address = schema.HARNESS_BINDINGS[binding_name]
+        name = _check_name(binding_name, address)
+        if isinstance(name, LoadoutError):
+            return name
+
+        binding = _parse_harness_binding(raw_binding, address, desired.loadout)
+        if isinstance(binding, LoadoutError):
+            return binding
+
+        bindings[name] = binding
+
+    return MachineBindings(MappingProxyType(roots), MappingProxyType(bindings))
 
 
-def encode_locations(locations: DirectoryLocations) -> bytes:
-    """Encode parser-validated machine-local roots without a trailing newline."""
+def encode_locations(locations: MachineBindings) -> bytes:
+    """Encode parser-validated machine-local bindings without a trailing newline."""
+    bindings = {
+        name: _binding_record(binding).value
+        for name, binding in locations.harness_bindings.items()
+    }
+
     record = Record[Locations]()
     record[Locations.schema_version] = schema.LOCATIONS_VERSION
     record[Locations.directory_roots] = dict(locations.directory_roots)
+    record[Locations.harness_bindings] = bindings
     return encode_canonical_json(record.value)
 
 
-def locations_id(locations: DirectoryLocations) -> str:
-    """Identify canonical machine-local Directory bindings."""
+def locations_id(locations: MachineBindings) -> str:
+    """Identify canonical machine-local bindings."""
     return record_id(_LOCATIONS_ID_DOMAIN, encode_locations(locations))
+
+
+def parse_view(
+    value: object, loadout: model.Loadout, *, address: Address[View] = schema.VIEW_CONTEXT
+) -> ViewSelection | LoadoutError:
+    """Validate a View selector against the portable Loadout addition sets."""
+    fields = _check_object(value, address)
+    if isinstance(fields, LoadoutError):
+        return fields
+
+    candidate = Record[View](fields)
+    if not candidate.has(View.kind):
+        return _record_error(address[View.kind], _MISSING_REQUIRED_FIELD)
+
+    kind = candidate[View.kind]
+    if not isinstance(kind, str):
+        return _record_error(address[View.kind], _VIEW_KIND_STRING_REQUIRED)
+
+    if kind == schema.SHARED_VIEW_KIND:
+        record = _check_record(candidate, address, spec=schema.SHARED_VIEW_SPEC)
+        if isinstance(record, LoadoutError):
+            return record
+
+        return Shared()
+
+    if kind not in (schema.ADDITIONS_VIEW_KIND, schema.EFFECTIVE_VIEW_KIND):
+        return _unsupported_error(address[View.kind], _UNKNOWN_VIEW_KIND)
+
+    record = _check_record(candidate, address, spec=schema.ADDITION_SET_VIEW_SPEC)
+    if isinstance(record, LoadoutError):
+        return record
+
+    group = _check_addition_set(
+        record[View.addition_set], address[View.addition_set], loadout
+    )
+    if isinstance(group, LoadoutError):
+        return group
+
+    if kind == schema.ADDITIONS_VIEW_KIND:
+        return Additions(group)
+
+    return Effective(group)
+
+
+def encode_view(selection: ViewSelection) -> dict[str, object]:
+    """Project a validated View selector into its canonical wire record."""
+    record = Record[View]()
+    match selection:
+        case Shared():
+            record[View.kind] = schema.SHARED_VIEW_KIND
+        case Additions(addition_set=group):
+            record[View.kind] = schema.ADDITIONS_VIEW_KIND
+            record[View.addition_set] = group
+        case Effective(addition_set=group):
+            record[View.kind] = schema.EFFECTIVE_VIEW_KIND
+            record[View.addition_set] = group
+        case _:
+            assert_never(selection)
+
+    return record.value
+
+
+def _parse_harness_binding(
+    value: object, address: Address[Binding], loadout: model.Loadout
+) -> HarnessBinding | LoadoutError:
+    record = _check_fields(value, address, spec=schema.BINDING_SPEC)
+    if isinstance(record, LoadoutError):
+        return record
+
+    path = _check_absolute_path(record[Binding.path], address[Binding.path])
+    if isinstance(path, LoadoutError):
+        return path
+
+    view = parse_view(record[Binding.view], loadout, address=address[Binding.view])
+    if isinstance(view, LoadoutError):
+        return view
+
+    return HarnessBinding(path, view)
+
+
+def _binding_record(binding: HarnessBinding) -> Record[Binding]:
+    record = Record[Binding]()
+    record[Binding.path] = binding.path
+    record[Binding.view] = encode_view(binding.view)
+    return record
+
+
+def _check_addition_set(
+    value: object, address: Address[ValueNode], loadout: model.Loadout
+) -> str | LoadoutError:
+    name = _check_name(value, address)
+    if isinstance(name, LoadoutError):
+        return name
+
+    if name not in loadout.additions:
+        return _policy_error(address, _UNKNOWN_ADDITION_SET)
+
+    return name
 
 
 def _parse_sources(value: object) -> dict[str, _ProviderDraft] | LoadoutError:
@@ -420,9 +550,14 @@ def _parse_git_repository(value: object, address: Address[ValueNode]) -> str | L
 
     if url.netloc.startswith("["):
         try:
-            host = f"[{ipaddress.IPv6Address(host).compressed}]"
+            literal = ipaddress.IPv6Address(host)
         except ValueError:
             return _record_error(address, _INVALID_REPOSITORY_HOST)
+
+        if literal.scope_id is not None:
+            return _record_error(address, _INVALID_REPOSITORY_HOST)
+
+        host = f"[{literal.compressed}]"
 
     elif any(
         not label
@@ -587,38 +722,41 @@ def _parse_library_state(
     return Archived(reason)
 
 
-def _parse_loadout(
+def parse_loadout(
     value: object, states: Mapping[str, LibraryState]
 ) -> model.Loadout | LoadoutError:
+    """Validate the portable Loadout against the complete Library states."""
     record = _check_fields(value, schema.LOADOUT, spec=schema.LOADOUT_SPEC)
     if isinstance(record, LoadoutError):
         return record
 
-    additions = _check_fields(
-        record[Loadout.additions], schema.ADDITIONS, spec=schema.ADDITIONS_SPEC
-    )
-    if isinstance(additions, LoadoutError):
-        return additions
+    records = _check_object(record[Loadout.additions], schema.ADDITIONS)
+    if isinstance(records, LoadoutError):
+        return records
 
     shared = _parse_loadout_names(record[Loadout.shared], schema.LOADOUT[Loadout.shared])
     if isinstance(shared, LoadoutError):
         return shared
 
-    omp = _parse_loadout_names(additions[Additions.omp], schema.ADDITIONS[Additions.omp])
-    if isinstance(omp, LoadoutError):
-        return omp
+    additions: dict[str, tuple[str, ...]] = {}
+    for group, raw_names in records.items():
+        address = schema.ADDITIONS[group]
+        name = _check_name(group, address)
+        if isinstance(name, LoadoutError):
+            return name
 
-    claude = _parse_loadout_names(additions[Additions.claude], schema.ADDITIONS[Additions.claude])
-    if isinstance(claude, LoadoutError):
-        return claude
+        names = _parse_loadout_names(raw_names, address)
+        if isinstance(names, LoadoutError):
+            return names
+
+        additions[name] = names
 
     shared_names = set(shared)
-    if not shared_names.isdisjoint(omp):
-        return _policy_error(schema.ADDITIONS[Additions.omp], _SHARED_OMP_OVERLAP)
-    if not shared_names.isdisjoint(claude):
-        return _policy_error(schema.ADDITIONS[Additions.claude], _SHARED_CLAUDE_OVERLAP)
+    for group, names in additions.items():
+        if not shared_names.isdisjoint(names):
+            return _policy_error(schema.ADDITIONS[group], _SHARED_ADDITION_SET_OVERLAP)
 
-    for name in chain(shared, omp, claude):
+    for name in chain(shared, chain.from_iterable(additions.values())):
         state = states.get(name)
         if state is None:
             return _policy_error(schema.LOADOUT, _SKILL_ABSENT_FROM_LIBRARY.format(name=name))
@@ -631,7 +769,7 @@ def _parse_loadout(
             case _:
                 assert_never(state)
 
-    return model.Loadout(shared, omp, claude)
+    return model.Loadout(shared, MappingProxyType(additions))
 
 
 def _parse_loadout_names(
@@ -735,7 +873,15 @@ def _check_fields[Owner: RecordNode](
     if isinstance(fields, LoadoutError):
         return fields
 
-    record = Record[Owner](fields)
+    return _check_record(Record[Owner](fields), address, spec=spec)
+
+
+def _check_record[Owner: RecordNode](
+    record: Record[Owner],
+    address: Address[Owner],
+    *,
+    spec: RecordSpec[Owner],
+) -> Record[Owner] | LoadoutError:
     for field in spec.required:
         if not record.has(field):
             return _record_error(address[field], _MISSING_REQUIRED_FIELD)
@@ -752,18 +898,14 @@ def _check_object[Node](value: object, address: Address[Node]) -> dict[str, obje
     if not isinstance(value, dict):
         return _record_error(address, _OBJECT_REQUIRED)
 
+    if any(not isinstance(key, str) for key in cast(dict[object, object], value)):
+        return _record_error(address, _STRING_OBJECT_KEYS_REQUIRED)
+
     return cast(dict[str, object], value)
 
 
 def _check_name[Node](value: object, address: Address[Node]) -> str | LoadoutError:
-    if (
-        not isinstance(value, str)
-        or not value
-        or value[0] == "-"
-        or value[-1] == "-"
-        or "--" in value
-        or any(char not in _NAME_CHARS for char in value)
-    ):
+    if not isinstance(value, str) or not model.is_clean_name(value):
         return _record_error(address, _CLEAN_NAME_REQUIRED)
 
     return value

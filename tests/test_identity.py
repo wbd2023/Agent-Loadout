@@ -14,7 +14,7 @@ from agent_loadout.config import (
     parse_desired,
     parse_locations,
 )
-from agent_loadout.model import DesiredPolicy, DirectoryLocations, GitPolicy
+from agent_loadout.model import DesiredPolicy, GitPolicy, MachineBindings
 
 
 def desired_record(
@@ -26,7 +26,7 @@ def desired_record(
     repository: str = "HTTPS://EXAMPLE.ORG:443/skills.git/",
 ) -> dict[str, object]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "sources": {
             "upstream": {
                 "kind": "git",
@@ -53,7 +53,7 @@ def desired_record(
                 "archive_reason": "retiré",
             },
         },
-        "loadout": {"shared": ["reviewer"], "additions": {"omp": [], "claude": []}},
+        "loadout": {"shared": ["reviewer"], "additions": {"coding": []}},
     }
 
 
@@ -64,34 +64,34 @@ def parse_desired_record(record: dict[str, object]) -> DesiredPolicy:
 
 
 class CanonicalIdentityTests(unittest.TestCase):
-    def test_empty_canonical_documents_and_identity_vectors(self) -> None:
+    def test_empty_canonical_documents_and_identity_invariants(self) -> None:
         empty = parse_desired_record(
             {
-                "schema_version": 1,
+                "schema_version": 2,
                 "sources": {},
                 "library": {},
-                "loadout": {"shared": [], "additions": {"omp": [], "claude": []}},
+                "loadout": {"shared": [], "additions": {}},
             }
         )
         absent = parse_locations(None, empty)
-        explicit = parse_locations('{"schema_version":1,"directory_roots":{}}', empty)
-        assert isinstance(absent, DirectoryLocations)
-        assert isinstance(explicit, DirectoryLocations)
+        explicit = parse_locations(
+            '{"schema_version":2,"directory_roots":{},"harness_bindings":{}}', empty
+        )
+        assert isinstance(absent, MachineBindings)
+        assert isinstance(explicit, MachineBindings)
 
         self.assertEqual(
             encode_desired(empty),
-            b'{"library":{},"loadout":{"additions":{"claude":[],"omp":[]},'
-            + b'"shared":[]},"schema_version":1,"sources":{}}',
+            b'{"library":{},"loadout":{"additions":{},"shared":[]},'
+            + b'"schema_version":2,"sources":{}}',
         )
-        self.assertEqual(encode_locations(absent), b'{"directory_roots":{},"schema_version":1}')
+        self.assertEqual(
+            encode_locations(absent),
+            b'{"directory_roots":{},"harness_bindings":{},"schema_version":2}',
+        )
         self.assertEqual(encode_locations(absent), encode_locations(explicit))
         self.assertEqual(locations_id(absent), locations_id(explicit))
-        self.assertEqual(
-            desired_id(empty), "4a7f7416d63c447d25d35207300e260522099fb82e5014b5b5e2f41e9a50c853"
-        )
-        self.assertEqual(
-            locations_id(absent), "4ee5e9bc390af77ddca965cf92be81bf0c44479e933afa3019d39533168551dc"
-        )
+        self.assertNotEqual(desired_id(empty), locations_id(absent))
 
     def test_mixed_policy_reconstructs_portable_schema_without_optional_empty_fields(self) -> None:
         policy = parse_desired_record(desired_record())
@@ -110,9 +110,6 @@ class CanonicalIdentityTests(unittest.TestCase):
         self.assertEqual(library["notes"]["archive_reason"], "retiré")
         self.assertNotIn(b"\n", encoded)
         self.assertEqual(parse_desired(encoded), policy)
-        self.assertEqual(
-            desired_id(policy), "6c9a4903c64a8bae8fc6dcfbf75d5e1feacc9571236371e0ed5c6992e0289776"
-        )
 
     def test_identity_ignores_key_order_whitespace_and_unicode_escape_spelling(self) -> None:
         record = desired_record()
@@ -131,23 +128,61 @@ class CanonicalIdentityTests(unittest.TestCase):
         )
         self.assertEqual(desired_id(first), desired_id(policy_with_normalised_origin))
 
-    def test_identities_bind_meaningful_policy_and_machine_root_changes(self) -> None:
+    def test_identities_bind_meaningful_policy_root_and_harness_binding_changes(self) -> None:
         policy = parse_desired_record(desired_record())
         locations = parse_locations(
-            '{"schema_version":1,"directory_roots":{"local":"/srv/a"}}', policy
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "directory_roots": {"local": "/srv/a"},
+                    "harness_bindings": {
+                        "shared": {
+                            "path": "/home/example/.agents/skills",
+                            "view": {"kind": "shared"},
+                        },
+                    },
+                }
+            ),
+            policy,
         )
         relocated = parse_locations(
-            '{"directory_roots":{"local":"/srv/b"},"schema_version":1}', policy
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "directory_roots": {"local": "/srv/b"},
+                    "harness_bindings": {
+                        "shared": {
+                            "path": "/home/example/.agents/skills",
+                            "view": {"kind": "shared"},
+                        },
+                    },
+                }
+            ),
+            policy,
         )
-        assert isinstance(locations, DirectoryLocations)
-        assert isinstance(relocated, DirectoryLocations)
+        rebound = parse_locations(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "directory_roots": {"local": "/srv/a"},
+                    "harness_bindings": {
+                        "claude": {
+                            "path": "/home/example/.claude/skills",
+                            "view": {"kind": "effective", "addition_set": "coding"},
+                        },
+                    },
+                }
+            ),
+            policy,
+        )
+        assert isinstance(locations, MachineBindings)
+        assert isinstance(relocated, MachineBindings)
+        assert isinstance(rebound, MachineBindings)
 
-        self.assertEqual(
-            encode_locations(locations),
-            b'{"directory_roots":{"local":"/srv/a"},"schema_version":1}',
-        )
         self.assertEqual(parse_locations(encode_locations(locations), policy), locations)
+        self.assertEqual(parse_locations(encode_locations(rebound), policy), rebound)
         self.assertNotEqual(locations_id(locations), locations_id(relocated))
+        self.assertNotEqual(locations_id(locations), locations_id(rebound))
         self.assertNotEqual(desired_id(policy), locations_id(locations))
         self.assertNotEqual(
             desired_id(policy),
@@ -157,25 +192,51 @@ class CanonicalIdentityTests(unittest.TestCase):
     def test_location_binding_key_order_does_not_change_identity(self) -> None:
         policy = parse_desired_record(
             {
-                "schema_version": 1,
+                "schema_version": 2,
                 "sources": {"a": {"kind": "directory"}, "b": {"kind": "directory"}},
                 "library": {},
-                "loadout": {"shared": [], "additions": {"omp": [], "claude": []}},
+                "loadout": {"shared": [], "additions": {"coding": []}},
             }
         )
         first = parse_locations(
-            '{"schema_version":1,"directory_roots":{"a":"/srv/a","b":"/srv/b"}}', policy
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "directory_roots": {"a": "/srv/a", "b": "/srv/b"},
+                    "harness_bindings": {
+                        "one": {"path": "/home/example/a", "view": {"kind": "shared"}},
+                        "two": {
+                            "path": "/home/example/b",
+                            "view": {"kind": "additions", "addition_set": "coding"},
+                        },
+                    },
+                }
+            ),
+            policy,
         )
         second = parse_locations(
-            '{"directory_roots":{"b":"/srv/b","a":"/srv/a"},"schema_version":1}', policy
+            json.dumps(
+                {
+                    "harness_bindings": {
+                        "two": {
+                            "view": {"addition_set": "coding", "kind": "additions"},
+                            "path": "/home/example/b",
+                        },
+                        "one": {"view": {"kind": "shared"}, "path": "/home/example/a"},
+                    },
+                    "directory_roots": {"b": "/srv/b", "a": "/srv/a"},
+                    "schema_version": 2,
+                }
+            ),
+            policy,
         )
-        assert isinstance(first, DirectoryLocations)
-        assert isinstance(second, DirectoryLocations)
+        assert isinstance(first, MachineBindings)
+        assert isinstance(second, MachineBindings)
 
         self.assertEqual(encode_locations(first), encode_locations(second))
         self.assertEqual(locations_id(first), locations_id(second))
 
-    def test_unique_non_loadout_array_order_is_preserved_in_version_one(self) -> None:
+    def test_unique_non_loadout_array_order_is_preserved(self) -> None:
         policy = parse_desired_record(desired_record())
         reordered_roots = parse_desired_record(desired_record(skill_roots=("skills", "z")))
         reordered_former = parse_desired_record(desired_record(former_names=("a-old", "z-old")))

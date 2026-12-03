@@ -19,12 +19,14 @@ from .integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsume
 from .metadata import SkillMetadataConsumer
 from .model import (
     DesiredPolicy,
-    DirectoryLocations,
     DirectoryPolicy,
     DirectoryProvenance,
     DirectorySelection,
+    MachineBindings,
     SkillInspection,
+    SkillSubject,
     SourceProvenance,
+    TreeIdentity,
 )
 from .schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry
 
@@ -46,8 +48,7 @@ _CANNOT_INSPECT_DIRECTORY_ROOT = "cannot inspect Directory root: {cause}"
 class _Observation:
     provenance: SourceProvenance
     declared_name: str
-    tree_hash_version: int
-    tree_sha256: str
+    tree: TreeIdentity
 
 
 class _Tree(Protocol):
@@ -59,7 +60,7 @@ class _Tree(Protocol):
 
 
 def inspect_skill(
-    desired: DesiredPolicy, locations: DirectoryLocations, provider: str, name: str
+    desired: DesiredPolicy, locations: MachineBindings, provider: str, name: str
 ) -> SkillInspection | LoadoutError:
     """Check one selected Skill's content and provenance; currently supports Directory Sources."""
     resolved = _selected_tree(desired, locations, provider, name)
@@ -74,20 +75,21 @@ def inspect_skill(
     if observed.declared_name != name:
         return _mismatch_error(LIBRARY[name][LibraryEntry.path], _SKILL_NAME_MISMATCH)
 
-    if observed.tree_sha256 != expected_hash:
+    if observed.tree.sha256 != expected_hash:
         return _mismatch_error(LIBRARY[name][LibraryEntry.tree_sha256], _SKILL_TREE_MISMATCH)
 
     return SkillInspection(
-        provider=provider,
-        name=name,
-        provenance=observed.provenance,
-        tree_hash_version=observed.tree_hash_version,
-        tree_sha256=observed.tree_sha256,
+        SkillSubject(
+            name=name,
+            provider=provider,
+            provenance=observed.provenance,
+            tree=observed.tree,
+        )
     )
 
 
 def _selected_tree(
-    desired: DesiredPolicy, locations: DirectoryLocations, provider: str, name: str
+    desired: DesiredPolicy, locations: MachineBindings, provider: str, name: str
 ) -> tuple[_Tree, str] | LoadoutError:
     """Bind a typed selection after preserving Provider, entry and root refusal order."""
     provider_policy = desired.providers.get(provider)
@@ -128,26 +130,37 @@ class _DirectoryTree:
         )
 
     def _read(self, metadata: FileConsumer[None]) -> bytes | LoadoutError:
+        inspecting_skill = False
         try:
             with open_directory_root(self.root) as root_fd:
                 initial_state = os.fstat(root_fd)
-                digest = _inspect_skill_tree(
-                    root_fd, self.selection.path, metadata, error_address=self.skill_address
-                )
-                if isinstance(digest, LoadoutError):
-                    return digest
+                # Preserve the primary exception and its attribution through root cleanup.
+                inspecting_skill = True
+                digest = _inspect_skill_tree(root_fd, self.selection.path, metadata)
+                inspecting_skill = False
 
                 with open_directory_root(self.root) as reopened_fd:
-                    current_state = os.fstat(reopened_fd)
-
-                if not os.path.samestat(initial_state, current_state):
-                    return _mismatch_error(self.root_address, _DIRECTORY_ROOT_CHANGED)
+                    if not os.path.samestat(initial_state, os.fstat(reopened_fd)):
+                        raise ChangedTreeError(_DIRECTORY_ROOT_CHANGED)
         except UnsupportedRuntimeError as exc:
             return LoadoutError.at(ErrorCode.UNSUPPORTED_RUNTIME, JSON_ROOT, str(exc))
-        except UnsafeTreeError as exc:
-            return _unsafe_tree_error(self.root_address, str(exc))
-        except OSError as exc:
-            return _io_error(self.root_address, _CANNOT_INSPECT_DIRECTORY_ROOT.format(cause=exc))
+        except (UnsafeTreeError, ChangedTreeError, OSError) as exc:
+            address = self.skill_address if inspecting_skill else self.root_address
+            if isinstance(exc, UnsafeTreeError):
+                return _unsafe_tree_error(address, str(exc))
+            if isinstance(exc, ChangedTreeError):
+                return _mismatch_error(address, str(exc))
+
+            message = _CANNOT_INSPECT_SKILL if inspecting_skill else _CANNOT_INSPECT_DIRECTORY_ROOT
+            return _io_error(address, message.format(cause=exc))
+        except RecursionError:  # Only traversal recurses; these consumers do not.
+            if not inspecting_skill:
+                raise
+            return _unsafe_tree_error(self.skill_address, _TREE_TOO_DEEP)
+        except UnicodeDecodeError as exc:
+            if not inspecting_skill:
+                raise
+            return _mismatch_error(self.skill_address, _SKILL_NOT_UTF8.format(cause=exc))
 
         return digest
 
@@ -163,23 +176,23 @@ def _observe_tree(
     if isinstance(digest, LoadoutError):
         return digest
 
-    # Keep tree and root-binding refusals ahead of frontmatter errors.
+    # Keep tree and binding refusals ahead of frontmatter errors.
     try:
         declared_name = metadata.parse_name()
     except ValueError as exc:
         return _mismatch_error(error_address, str(exc))
 
-    return _Observation(provenance, declared_name, TREE_HASH_VERSION, digest.hex())
+    return _Observation(
+        provenance, declared_name, TreeIdentity(TREE_HASH_VERSION, digest.hex())
+    )
 
 
 def _inspect_skill_tree(
     root_fd: int,
     relative_path: str,
     metadata: FileConsumer[None],
-    *,
-    error_address: Address[ValueNode],
-) -> bytes | LoadoutError:
-    """Return the checked tree digest, collecting metadata and attributing Skill failures."""
+) -> bytes:
+    """Return the checked tree digest, collecting Skill metadata during traversal."""
 
     def file_consumer_factory(name: str, mode: int, is_root_entry: bool) -> FileConsumer[bytes]:
         primary = FileHashConsumer(mode)
@@ -188,23 +201,12 @@ def _inspect_skill_tree(
 
         return primary
 
-    try:
-        return inspect_tree(
-            root_fd,
-            relative_path,
-            file_consumer_factory=file_consumer_factory,
-            directory_consumer_factory=DirectoryHashConsumer,
-        )
-    except UnsafeTreeError as exc:
-        return _unsafe_tree_error(error_address, str(exc))
-    except RecursionError:  # Only traversal recurses; these consumers do not.
-        return _unsafe_tree_error(error_address, _TREE_TOO_DEEP)
-    except ChangedTreeError as exc:
-        return _mismatch_error(error_address, str(exc))
-    except UnicodeDecodeError as exc:
-        return _mismatch_error(error_address, _SKILL_NOT_UTF8.format(cause=exc))
-    except OSError as exc:
-        return _io_error(error_address, _CANNOT_INSPECT_SKILL.format(cause=exc))
+    return inspect_tree(
+        root_fd,
+        relative_path,
+        file_consumer_factory=file_consumer_factory,
+        directory_consumer_factory=DirectoryHashConsumer,
+    )
 
 
 @final

@@ -11,17 +11,17 @@ from agent_loadout.model import Archived, DesiredPolicy, GitPolicy
 
 def empty_desired_record() -> dict[str, object]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "sources": {},
         "library": {},
-        "loadout": {"shared": [], "additions": {"omp": [], "claude": []}},
+        "loadout": {"shared": [], "additions": {}},
     }
 
 
 class DesiredRecordTests(unittest.TestCase):
     def test_valid_record_groups_skills_by_provider(self) -> None:
         record: dict[str, object] = {
-            "schema_version": 1,
+            "schema_version": 2,
             "sources": {
                 "alice": {
                     "kind": "git",
@@ -69,16 +69,16 @@ class DesiredRecordTests(unittest.TestCase):
 
     def test_duplicate_and_nonfinite_json_are_record_errors(self) -> None:
         for data, path in (
-            ('{"schema_version":1,"schema_version":1}', "schema_version"),
+            ('{"schema_version":2,"schema_version":2}', "schema_version"),
             ('{"sources":{"local":{"kind":"directory","kind":"directory"}}}', "sources.local.kind"),
             (
-                '{"schema_version":1,"sources":{},"library":{},'
-                + '"loadout":{"shared":[],"additions":{"omp":[NaN],"claude":[]}}}',
-                "loadout.additions.omp.0",
+                '{"schema_version":2,"sources":{},"library":{},'
+                + '"loadout":{"shared":[],"additions":{"coding":[NaN]}}}',
+                "loadout.additions.coding.0",
             ),
             (
-                '{"schema_version":1,"sources":{},"library":{},'
-                + '"loadout":{"shared":[],"additions":{"omp":[],"claude":[]}},'
+                '{"schema_version":2,"sources":{},"library":{},'
+                + '"loadout":{"shared":[],"additions":{}},'
                 + '"unknown":1e999}',
                 "unknown",
             ),
@@ -122,15 +122,17 @@ class DesiredRecordTests(unittest.TestCase):
                 self.assertFalse(any(char in result.path for char in "\r\n\x1b"))
 
     def test_unsupported_version_and_unknown_fields_are_refused(self) -> None:
-        record = empty_desired_record()
-        record["schema_version"] = 2
+        for version in (1, 3):
+            with self.subTest(version=version):
+                record = empty_desired_record()
+                record["schema_version"] = version
 
-        result = parse_desired(json.dumps(record))
+                result = parse_desired(json.dumps(record))
 
-        assert isinstance(result, LoadoutError)
-        self.assertEqual(
-            (result.code, result.path), (ErrorCode.UNSUPPORTED_RECORD, "schema_version")
-        )
+                assert isinstance(result, LoadoutError)
+                self.assertEqual(
+                    (result.code, result.path), (ErrorCode.UNSUPPORTED_RECORD, "schema_version")
+                )
 
         record = empty_desired_record()
         record["sources"] = {"local": {"kind": "directory", "priority": 1}}
@@ -196,23 +198,29 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.INVALID_POLICY, "library.reviewer.path")
         )
 
-    def test_non_ipv6_literal_cannot_become_a_dns_origin(self) -> None:
-        record = empty_desired_record()
-        record["sources"] = {
-            "alice": {
-                "kind": "git",
-                "repository": "https://[v1.example]/skills.git",
-                "skill_roots": ["skills"],
-                "minimum_soak_seconds": 0,
-            }
-        }
+    def test_non_ipv6_literal_and_scoped_ipv6_cannot_become_origins(self) -> None:
+        for repository in (
+            "https://[v1.example]/skills.git",
+            "https://[fe80::1%eth0]/skills.git",
+        ):
+            with self.subTest(repository=repository):
+                record = empty_desired_record()
+                record["sources"] = {
+                    "alice": {
+                        "kind": "git",
+                        "repository": repository,
+                        "skill_roots": ["skills"],
+                        "minimum_soak_seconds": 0,
+                    }
+                }
 
-        result = parse_desired(json.dumps(record))
+                result = parse_desired(json.dumps(record))
 
-        assert isinstance(result, LoadoutError), result
-        self.assertEqual(
-            (result.code, result.path), (ErrorCode.INVALID_RECORD, "sources.alice.repository")
-        )
+                assert isinstance(result, LoadoutError), result
+                self.assertEqual(
+                    (result.code, result.path),
+                    (ErrorCode.INVALID_RECORD, "sources.alice.repository"),
+                )
 
     def test_invalid_git_origins_boolean_soak_and_overlapping_roots_are_refused(self) -> None:
         record = empty_desired_record()
@@ -442,9 +450,10 @@ class DesiredRecordTests(unittest.TestCase):
         assert isinstance(result, LoadoutError)
         self.assertEqual(result.path, "loadout.additions.omp")
 
-        record["loadout"] = {"shared": ["a"], "additions": {"omp": ["b"], "claude": ["b"]}}
+        record["loadout"] = {"shared": ["a"], "additions": {"coding": ["b"], "research": ["b"]}}
         policy = parse_desired(json.dumps(record))
 
         assert isinstance(policy, DesiredPolicy)
-        self.assertEqual(policy.loadout.omp_additions, ("b",))
-        self.assertEqual(policy.loadout.claude_additions, ("b",))
+        self.assertEqual(
+            dict(policy.loadout.additions), {"coding": ("b",), "research": ("b",)}
+        )

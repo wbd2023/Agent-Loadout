@@ -1,0 +1,94 @@
+views {
+  view context {
+    title 'System context and trust boundaries'
+    description 'Actors, untrusted Skill sources, Agent Loadout, and Harness discovery consumers.'
+    include operator
+    include directory_sources
+    include git_repositories
+    include agent_loadout
+    include harnesses
+  }
+
+  view modules of agent_loadout {
+    title 'Module architecture and implementation status'
+    description 'Clean layering from pure schema-2 core to storage, sources, trust, and lifecycle. Green = implemented, amber = partial, muted = planned.'
+    global style implementation_status
+    include agent_loadout.cli_mod
+    include agent_loadout.paths_mod
+    include agent_loadout.locks_mod
+    include agent_loadout.model_mod
+    include agent_loadout.fields_mod
+    include agent_loadout.schema_mod
+    include agent_loadout.errors_mod
+    include agent_loadout.path_syntax_mod
+    include agent_loadout.records_mod
+    include agent_loadout.config_mod
+    include agent_loadout.integrity_mod
+    include agent_loadout.metadata_mod
+    include agent_loadout.filesystem_mod
+    include agent_loadout.sources_mod
+    include agent_loadout.git_source_mod
+    include agent_loadout.reviews_mod
+    include agent_loadout.observations_mod
+    include agent_loadout.diff_mod
+    include agent_loadout.preparations_mod
+    include agent_loadout.generations_mod
+    include agent_loadout.harnesses_mod
+    include agent_loadout.plans_mod
+    include agent_loadout.publish_mod
+    include agent_loadout.recovery_mod
+  }
+
+  view storage_and_discovery of agent_loadout {
+    title 'On-disk stores and Harness symlink geometry'
+    description 'Human-owned config, private XDG state, immutable layout-4 Generations, single atomic current symlink, and pure HarnessBindings.'
+    include operator
+    include harnesses
+    include agent_loadout.desired_doc
+    include agent_loadout.locations_doc
+    include agent_loadout.installation_locks
+    include agent_loadout.reviews_store
+    include agent_loadout.observations_store
+    include agent_loadout.publications_store
+    include agent_loadout.journals_store
+    include agent_loadout.plans_store
+    include agent_loadout.preparations_store
+    include agent_loadout.git_cache
+    include agent_loadout.generations_dir
+    include agent_loadout.current_link
+    include agent_loadout.discovery_links
+  }
+
+  dynamic view review_flow {
+    title 'Prepare, soak, diff, and Review flow'
+    description 'How untrusted Directory or Git Skill changes are snapshotted, soaked (Git), diffed, and explicitly approved without publishing.'
+    global style implementation_status
+    operator -> agent_loadout.cli_mod 'Run review <provider> (interactive) or prepare <provider> (saved ID)'
+    agent_loadout.cli_mod -> agent_loadout.preparations_mod 'Start candidate Preparation'
+    agent_loadout.preparations_mod -> agent_loadout.sources_mod 'Inspect & snapshot candidate Skill trees (O_NOFOLLOW, v2 hash, SKILL.md)'
+    agent_loadout.sources_mod -> agent_loadout.git_source_mod 'Milestone 2: fetch bare mirror and stream pinned commit objects'
+    agent_loadout.git_source_mod -> agent_loadout.observations_mod 'Record first_observed_at in observations.json'
+    agent_loadout.preparations_mod -> agent_loadout.diff_mod 'Compute file & mode diff against installed Generation'
+    agent_loadout.preparations_mod -> agent_loadout.preparations_store 'Retain candidate snapshot & diff'
+    operator -> agent_loadout.cli_mod 'Approve exact Skill(s) by name or key (with optional --write-desired)'
+    agent_loadout.cli_mod -> agent_loadout.reviews_mod 'Verify soak (Git) & revocation absence, then append approval to reviews.json'
+    agent_loadout.preparations_mod -> agent_loadout.desired_doc 'If --write-desired: atomically write canonical policy update (never publishes)'
+  }
+
+  dynamic view publish_and_recovery {
+    title 'Plan, atomic Publication, Rollback, and Recovery'
+    description 'Dual-mode apply/rollback (interactive y/N or saved --plan --confirm) with direct current -> generations/<id> swap and idempotent Recovery.'
+    global style implementation_status
+    operator -> agent_loadout.cli_mod 'Run apply / rollback (interactive) or plan -> apply --plan <id> --confirm <id>'
+    agent_loadout.cli_mod -> agent_loadout.plans_mod 'Diff observed current state vs desired.json + locations.json (or prior Publication)'
+    agent_loadout.plans_mod -> agent_loadout.reviews_mod 'Require exact approvals and absence of sticky revocations'
+    agent_loadout.cli_mod -> agent_loadout.publish_mod 'Execute confirmed Plan'
+    agent_loadout.publish_mod -> agent_loadout.locks_mod 'Acquire sorted two-lock guard and verify installation.json'
+    agent_loadout.publish_mod -> agent_loadout.generations_mod 'Build & verify layout-4 Generation in staging (or reuse verified existing)'
+    agent_loadout.publish_mod -> agent_loadout.journals_store 'Write Attempt journal (status: in_progress)'
+    agent_loadout.publish_mod -> agent_loadout.discovery_links 'Update HarnessBindings (only when topology changed)'
+    agent_loadout.publish_mod -> agent_loadout.current_link 'Atomically swap current -> generations/<id> (commit point)'
+    agent_loadout.publish_mod -> agent_loadout.publications_store 'Append Publication history and mark journal committed'
+    operator -> agent_loadout.recovery_mod 'If interrupted: run idempotent recover (restore before current swap, or finish after swap)'
+  }
+}

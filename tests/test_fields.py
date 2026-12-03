@@ -8,17 +8,19 @@ from agent_loadout.schema import (
     DESIRED_CONTEXT,
     DESIRED_ROOT,
     DIRECTORY_ROOTS,
+    HARNESS_BINDINGS,
     LIBRARY,
     LOADOUT,
     LOCATIONS_CONTEXT,
     LOCATIONS_ROOT,
     SOURCES,
-    Additions,
+    Binding,
     Desired,
     LibraryEntry,
     Loadout,
     Locations,
     Source,
+    View,
 )
 
 
@@ -35,18 +37,22 @@ class AddressTests(unittest.TestCase):
         self.assertEqual(DESIRED_ROOT.render(), "$")
 
     def test_addresses_are_not_iterable_collections(self) -> None:
-        for address in (SOURCES, LIBRARY["notes"], ADDITIONS[Additions.omp]):
+        for address in (SOURCES, LIBRARY["notes"], ADDITIONS["coding"], HARNESS_BINDINGS["shared"]):
             with self.subTest(address=address.render()):
                 self.assertRaises(TypeError, iter, address)
 
     def test_nested_loadout_and_library_sequences_use_dot_decimal_indices(self) -> None:
-        self.assertEqual(ADDITIONS[Additions.omp][2].render(), "loadout.additions.omp.2")
+        self.assertEqual(ADDITIONS["coding"][2].render(), "loadout.additions.coding.2")
         self.assertEqual(LOADOUT[Loadout.shared][0].render(), "loadout.shared.0")
         self.assertEqual(
             LIBRARY["notes"][LibraryEntry.former_names][1].render(),
             "library.notes.former_names.1",
         )
         self.assertEqual(DIRECTORY_ROOTS["local"].render(), "directory_roots.local")
+        self.assertEqual(
+            HARNESS_BINDINGS["claude"][Binding.view][View.addition_set].render(),
+            "harness_bindings.claude.view.addition_set",
+        )
 
     def test_contextual_roots_and_bare_version_value_addresses_are_distinct(self) -> None:
         self.assertEqual(DESIRED_CONTEXT.render(), "desired")

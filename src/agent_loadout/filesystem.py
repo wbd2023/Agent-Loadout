@@ -28,6 +28,7 @@ _UTF8_FILESYSTEM_REQUIRED = (
 _ABSOLUTE_ROOT_REQUIRED = "expected a normalised absolute Directory root"
 _RELATIVE_SKILL_PATH_REQUIRED = "expected a normalised relative Skill path"
 _UNSAFE_DIRECTORY_PATH = "Directory path contains a link or non-directory"
+_DIRECTORY_SELECTION_CHANGED = "selected directory path changed during inspection"
 
 _UNSUPPORTED_ENTRY = "Skill tree contains a link or unsupported entry: {name!a}"
 _ENTRY_REPLACED = "filesystem entry was replaced during inspection"
@@ -81,7 +82,7 @@ def open_directory_root(root: str) -> Generator[int]:
         raise UnsafeTreeError(_ABSOLUTE_ROOT_REQUIRED)
 
     components = path.parts[1:]
-    with _open_pinned_directory_path(os.open("/", _PIN_DIRECTORY_FLAGS), components) as pinned_fd:
+    with _open_pinned_directory_path(None, components) as pinned_fd:
         yield pinned_fd
 
 
@@ -100,6 +101,8 @@ def inspect_tree[Result](
     The root descriptor is borrowed; inspection owns and closes its duplicate.
     Children complete in native directory order before their parent finishes.
     A finish result is returned only after its checked scope verifies stability.
+    Unless the selection is '.', reopen each component without following links
+    from the borrowed root and confirm the directory while its original pin is live.
     Processing exceptions propagate without a Skill-specific interpretation.
     Secondary native close failures become notes on the original exception.
     """
@@ -108,13 +111,20 @@ def inspect_tree[Result](
     if path is None:
         raise UnsafeTreeError(_RELATIVE_SKILL_PATH_REQUIRED)
 
-    with _open_pinned_directory_path(os.dup(root_fd), path.parts) as pinned_fd:
-        return _inspect_directory(
+    components = path.parts
+    with _open_pinned_directory_path(root_fd, components) as pinned_fd:
+        result = _inspect_directory(
             pinned_fd,
             file_consumer_factory=file_consumer_factory,
             directory_consumer_factory=directory_consumer_factory,
             is_root=True,
         )
+        if components:
+            with _open_pinned_directory_path(root_fd, components) as reopened_fd:
+                if not os.path.samestat(os.fstat(pinned_fd), os.fstat(reopened_fd)):
+                    raise ChangedTreeError(_DIRECTORY_SELECTION_CHANGED)
+
+    return result
 
 
 def _require_utf8_runtime() -> None:
@@ -126,9 +136,9 @@ def _require_utf8_runtime() -> None:
 
 
 @contextmanager
-def _open_pinned_directory_path(owned_fd: int, components: tuple[str, ...]) -> Generator[int]:
-    """Consume an owned descriptor, pin each component, and close the final descriptor."""
-    pinned_fd = owned_fd
+def _open_pinned_directory_path(root_fd: int | None, components: tuple[str, ...]) -> Generator[int]:
+    """Own the traversal pins, starting at '/' or a duplicate of the borrowed root."""
+    pinned_fd = os.open("/", _PIN_DIRECTORY_FLAGS) if root_fd is None else os.dup(root_fd)
     primary: BaseException | None = None
 
     try:

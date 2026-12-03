@@ -1,8 +1,14 @@
 # Separate portable policy from machine-local bindings
 
-- **Status:** accepted
+- **Status:** partially superseded by [ADR 0003](0003-simplify-lifecycle-storage-and-harness-bindings.md)
 - **Date:** 2026-09-18
 - **Target scope updated:** 2026-11-01, schema 2 and configurable Harness bindings
+
+> **Note (`next` branch):** The portable `desired.json` vs. machine-local `locations.json` split
+> remains accepted. The native Claude/OMP binding variants, two-phase bootstrap election, and
+> `orphans.py` reclamation sections below are superseded by
+> [ADR 0003](0003-simplify-lifecycle-storage-and-harness-bindings.md) (pure `HarnessBinding`
+> symlinks, `locks.py` two-lock exclusion, and ordinary `prune`).
 
 ## Context
 
