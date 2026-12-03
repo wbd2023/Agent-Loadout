@@ -20,123 +20,123 @@ model {
 
     // --- Pure core (implemented) ---
 
-    model_mod = module 'model.py' {
+    model_mod = module 'core/model.py' {
       #implemented #pure
       description 'Immutable schema-2 domain values: DesiredPolicy, MachineBindings, HarnessBinding, SkillSubject, SkillInspection.'
     }
 
-    fields_mod = module 'fields.py' {
+    fields_mod = module 'core/fields.py' {
       #implemented #pure
       description 'Owner-checked Record fields, RecordSpec structural checks, and statically typed Address diagnostics.'
     }
 
-    schema_mod = module 'schema.py' {
+    schema_mod = module 'core/schema.py' {
       #implemented #pure
       description 'Schema-2 wire field vocabularies and specs for desired.json and locations.json.'
     }
 
-    errors_mod = module 'errors.py' {
+    errors_mod = module 'core/errors.py' {
       #implemented #pure
       description 'Structured ErrorCode and LoadoutError refusal values returned across policy and record boundaries.'
     }
 
-    path_syntax_mod = module 'path_syntax.py' {
+    path_syntax_mod = module 'core/path_syntax.py' {
       #implemented #pure
       description 'Lexical canonical POSIX absolute and relative path syntax validation.'
     }
 
-    records_mod = module 'records.py' {
+    records_mod = module 'core/records.py' {
       #implemented #pure
       description 'Strict UTF-8 JSON decoding, canonical JSON encoding, domain-separated SHA-256 IDs, and shared record checks.'
     }
 
-    config_mod = module 'config.py' {
+    config_mod = module 'core/config.py' {
       #implemented #pure
       description 'Strict schema-2 parsers, encoders, and identities for desired.json and locations.json.'
     }
 
-    integrity_mod = module 'integrity.py' {
+    integrity_mod = module 'core/integrity.py' {
       #implemented #pure
       description 'Single-use FileHashConsumer and DirectoryHashConsumer implementing canonical tree-hash v2 framing.'
     }
 
-    metadata_mod = module 'metadata.py' {
+    metadata_mod = module 'core/metadata.py' {
       #implemented #pure
       description 'Incremental UTF-8 SKILL.md frontmatter consumer and literal name extractor.'
     }
 
     // --- Storage, placement & source acquisition ---
 
-    filesystem_mod = module 'filesystem.py' {
+    filesystem_mod = module 'sources/filesystem.py' {
       #implemented
       description 'Pinned O_NOFOLLOW tree inspection and copying, atomic file/symlink replacement, and safe tree removal.'
     }
 
-    paths_mod = module 'paths.py' {
+    paths_mod = module 'core/paths.py' {
       #implemented #pure
       description 'Standard XDG placement resolution for config, state, cache, and data roots.'
     }
 
-    locks_mod = module 'locks.py' {
+    locks_mod = module 'sources/locks.py' {
       #implemented
       description 'Lightweight two-lock exclusion: sorted flock on state_root and data_root locks plus (data_root, state_root) verification.'
     }
 
-    sources_mod = module 'sources.py' {
+    sources_mod = module 'sources/reader.py' {
       #implemented
       description 'Bound Source readers composing filesystem, git_source, integrity, and metadata for Directory and Git Sources.'
     }
 
-    git_source_mod = module 'git_source.py' {
+    git_source_mod = module 'sources/git.py' {
       #implemented
       description 'Hardened bare-mirror Git cache and commit object streaming into integrity and metadata consumers without checkouts.'
     }
 
     // --- Trust, Preparation & Review ---
 
-    reviews_mod = module 'reviews.py' {
+    reviews_mod = module 'review/reviews.py' {
       #implemented
       description 'Immutable exact approvals and sticky tree revocations in reviews.json; checks witnesses without reselection.'
     }
 
-    observations_mod = module 'observations.py' {
+    observations_mod = module 'review/observations.py' {
       #implemented
       description 'First-observed Git commit timestamps, monotonic clock_floor, and minimum soak enforcement.'
     }
 
-    diff_mod = module 'diff.py' {
+    diff_mod = module 'review/diff.py' {
       #implemented
       description 'Display-safe file and mode diffs between installed and candidate Skill trees.'
     }
 
-    preparations_mod = module 'preparations.py' {
+    preparations_mod = module 'review/preparations.py' {
       #implemented
       description 'Candidate Preparation snapshots, diff assembly, Review approval orchestration, and opt-in desired.json updates.'
     }
 
     // --- Lifecycle, views & CLI ---
 
-    generations_mod = module 'generations.py' {
+    generations_mod = module 'lifecycle/generations.py' {
       #implemented
       description 'Immutable layout-4 Generation construction, view symlink materialisation, and offline verification.'
     }
 
-    harnesses_mod = module 'harnesses.py' {
+    harnesses_mod = module 'lifecycle/harnesses.py' {
       #implemented
       description 'Pure HarnessBinding lowering, overlap/conflict checks, and discovery link verification.'
     }
 
-    plans_mod = module 'plans.py' {
+    plans_mod = module 'lifecycle/plans.py' {
       #implemented
       description 'Pure transition diffing, saved Plans, and offline Rollback selection against publications.json and reviews.json.'
     }
 
-    publish_mod = module 'publish.py' {
+    publish_mod = module 'lifecycle/publish.py' {
       #implemented
       description 'Locked Plan execution: build/reuse Generation, write Attempt journal, update links if changed, atomic current swap.'
     }
 
-    recovery_mod = module 'recovery.py' {
+    recovery_mod = module 'lifecycle/recovery.py' {
       #implemented
       description 'Idempotent Recovery for an in-progress Attempt journal (restore before current swap or finish after swap) and Prune.'
     }

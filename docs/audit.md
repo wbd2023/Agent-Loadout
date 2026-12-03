@@ -1,15 +1,14 @@
 # Agent Loadout Decision Ledger
 
-This ledger tracks active domain and product-policy decisions for the `next` rewrite. Detailed
-micro-protocol decisions (`AL-D020`–`AL-D037`) from the earlier `rewrite` modelling pass were
-retired by [ADR 0003](adr/0003-simplify-lifecycle-storage-and-harness-bindings.md) and remain
-preserved in git history on `rewrite` and `rewrite-implementation`.
+This ledger tracks active domain and product-policy decisions for Agent Loadout v0.5+. Detailed
+micro-protocol decisions (`AL-D020`–`AL-D037`) from the earlier modelling pass were retired by
+[ADR 0003](adr/0003-simplify-lifecycle-storage-and-harness-bindings.md).
 
 Authoritative design artifacts:
 
 - [`CONTEXT.md`](../CONTEXT.md): domain vocabulary
 - [`architecture/`](../architecture/): lean module/store/flow LikeC4 model
-- [`docs/rewrite-plan.md`](rewrite-plan.md): target layout, schemas, CLI, and milestones
+- [`docs/design.md`](design.md): storage layout, schemas, CLI, and package structure
 - [`docs/adr/`](adr/README.md): architecture decision records
 
 ## Active domain decisions
@@ -24,7 +23,7 @@ Authoritative design artifacts:
 ### AL-D002: Fresh initialization
 
 - **Status:** accepted
-- **Decision:** Cutover from v0.4 (`current/`) is a backed-up manual fresh start using normal
+- **Decision:** Cutover from v0.4 (`v0.4.0` tag) is a backed-up manual fresh start using normal
   Preparation, Review, and Publication. Legacy state is reference only, never imported trust.
 
 ### AL-D003: Unexposed and archived Skill retention

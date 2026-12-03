@@ -5,9 +5,9 @@ import operator
 import unittest
 from typing import cast
 
-from agent_loadout.config import parse_desired, parse_locations
-from agent_loadout.errors import ErrorCode, LoadoutError
-from agent_loadout.model import (
+from agent_loadout.core.config import parse_desired, parse_locations
+from agent_loadout.core.errors import ErrorCode, LoadoutError
+from agent_loadout.core.model import (
     Additions,
     DesiredPolicy,
     Effective,

@@ -1,51 +1,75 @@
-# Agent Loadout (`next`)
+# Agent Loadout
 
 Agent Loadout maintains a reviewed personal Library of agent Skills and publishes a cross-Harness
 Loadout through immutable generations and pure symlinks.
 
-See [`CONTEXT.md`](CONTEXT.md) for domain vocabulary, [`docs/rewrite-plan.md`](docs/rewrite-plan.md)
-for the target design and milestones,
+See [`CONTEXT.md`](CONTEXT.md) for domain vocabulary, [`docs/design.md`](docs/design.md) for the
+storage layout, schemas, and CLI workflow,
 [`docs/python-function-naming.md`](docs/python-function-naming.md) for Python conventions, and
 [`architecture/`](architecture/) for the LikeC4 model.
 
-## Status
+## Highlights
 
-- **Implemented (Milestone 1 + Milestone 2 — full Directory and Git lifecycle):** 100% XDG-pure
-  placement (`config`, `state`, `cache`, `data`), schema-2 portable `desired.json` and
-  pure-`HarnessBinding` `locations.json`, two-lock exclusion (`locks.py`), hardened bare-mirror Git
-  object streaming (`git_source.py`), local `observations.json` soak enforcement with monotonic
-  `clock_floor` (`observations.py`), `reviews.json` approvals & sticky revocations, display-safe
-  tree diffs, immutable layout-4 generations, interactive + saved-ID
-  `prepare`/`review`/`plan`/`apply`/`rollback`, idempotent `recover`, `verify`, and `prune`.
-- **Next (Cutover):** End-to-end verification in an isolated `$HOME`, backup of `~/.agents/`,
-  cutover from v0.4 (`../current/`), and fresh-session verification across every local Harness.
+- **100% XDG-pure placement:** `$XDG_CONFIG_HOME` (`desired.json`, `locations.json`),
+  `$XDG_STATE_HOME` (`reviews.json`, `observations.json`, `publications.json`, `journals/`,
+  `plans/`, `preparations/`), `$XDG_CACHE_HOME` (bare Git mirrors), `$XDG_DATA_HOME` (immutable
+  layout-4 `generations/<id>/` and atomic `current` symlink).
+- **Zero-checkout Git & no-follow Directory safety:** Untrusted Skills are streamed through pinned
+  `O_NOFOLLOW` descriptors or Git objects directly into canonical tree-hash v2 and `SKILL.md`
+  frontmatter checks.
+- **Explicit human trust boundary:** Exact approvals + sticky tree revocations in `reviews.json`,
+  plus local `first_observed_at` soak enforcement with a monotonic `clock_floor` for Git commits.
+- **Harness-agnostic bindings:** Pure `HarnessBinding(path, view)` symlinks targeting
+  `current/views/{shared,additions/<group>,effective/<group>}`—zero hardcoded harness CLIs.
 
-The live v0.4 tool remains untouched in the sibling `../current/` worktree.
+## Package layout
 
-## Architecture model
-
-[`architecture/`](architecture/) holds a concise LikeC4 model (`specification.c4`, `model.c4`,
-`views.c4`) with 5 views:
-
-- `context` — actors, untrusted Sources, Agent Loadout, and Harness consumers
-- `modules` — module layering and status (green implemented, amber partial, muted planned)
-- `storage_and_discovery` — on-disk stores, layout-4 generations, `current`, and `HarnessBindings`
-- `review_flow` — prepare, soak, diff, approve, and opt-in `--write-desired`
-- `publish_and_recovery` — plan, two-lock apply, atomic `current` swap, rollback, and recovery
-
-Validate or preview the model (requires Node >= 22.22.3 and pnpm):
-
-```sh
-corepack pnpm install --frozen-lockfile &&
-corepack pnpm run architecture:check
-corepack pnpm run architecture:dev
+```text
+src/agent_loadout/
+  cli.py           # interactive & saved-ID CLI entrypoint
+  core/            # pure domain models, schema-2 codecs, tree-hash v2, XDG paths
+  sources/         # pinned O_NOFOLLOW traversal, two-lock flock, Directory & Git readers
+  review/          # soak observations, approvals/revocations, diffs, preparations
+  lifecycle/       # layout-4 generations, harness links, plans, atomic publish, recovery
 ```
 
-## Development
+## Installation & usage
 
 Requires Python 3.14 (zero runtime dependencies):
 
 ```sh
-uv sync --locked &&
+uv tool install .
+agent-loadout status
+agent-loadout verify
+```
+
+Day-to-day workflow:
+
+```sh
+# Local Directory Skill edit
+agent-loadout review william --approve <skill> --write-desired
+agent-loadout apply
+
+# Upstream Git commit (starts soak & displays diffs immediately)
+agent-loadout prepare <provider> --revision <40-hex-sha>
+agent-loadout review <prep-id> --approve <skill> --confirm <prep-id> --write-desired
+agent-loadout apply
+
+# Rollback, crash recovery, and cleanup
+agent-loadout rollback
+agent-loadout recover
+agent-loadout prune --confirm
+```
+
+## Architecture & development
+
+[`architecture/`](architecture/) holds a concise LikeC4 model with 5 views (`context`, `modules`,
+`storage_and_discovery`, `review_flow`, `publish_and_recovery`).
+
+```sh
 uv run --locked python -m unittest discover -s tests
+uvx ruff check .
+uvx pyright
+corepack pnpm install --frozen-lockfile && corepack pnpm run architecture:check
+corepack pnpm run lint:md
 ```

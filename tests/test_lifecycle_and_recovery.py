@@ -8,26 +8,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_loadout.config import parse_desired, parse_locations
-from agent_loadout.errors import ErrorCode, LoadoutError
-from agent_loadout.locks import LockGuard, hold_locks
-from agent_loadout.model import DesiredPolicy, MachineBindings, TreeIdentity
-from agent_loadout.paths import ResolvedPaths, resolve_paths
-from agent_loadout.plans import (
+from agent_loadout.core.config import parse_desired, parse_locations
+from agent_loadout.core.errors import ErrorCode, LoadoutError
+from agent_loadout.core.model import DesiredPolicy, MachineBindings, TreeIdentity
+from agent_loadout.core.paths import ResolvedPaths, resolve_paths
+from agent_loadout.lifecycle.plans import (
     Plan,
     build_publish_plan,
     build_rollback_plan,
     load_plan,
     save_plan,
 )
-from agent_loadout.preparations import (
-    ApprovalResult,
-    Preparation,
-    approve_preparation,
-    prepare_directory,
-)
-from agent_loadout.publish import PublishResult, execute_plan, find_in_progress_journal
-from agent_loadout.recovery import (
+from agent_loadout.lifecycle.publish import PublishResult, execute_plan, find_in_progress_journal
+from agent_loadout.lifecycle.recovery import (
     PrunePlan,
     PruneResult,
     RecoveryResult,
@@ -37,17 +30,24 @@ from agent_loadout.recovery import (
     recover_interrupted,
     verify_installation,
 )
-from agent_loadout.reviews import RevocationFact, append_revocation
+from agent_loadout.review.preparations import (
+    ApprovalResult,
+    Preparation,
+    approve_preparation,
+    prepare_directory,
+)
+from agent_loadout.review.reviews import RevocationFact, append_revocation
+from agent_loadout.sources.locks import LockGuard, hold_locks
 
 _FAULT_HARNESS = """
 import json, os, signal, sys
 from pathlib import Path
 
-from agent_loadout.config import parse_desired, parse_locations
-from agent_loadout.locks import LockGuard, hold_locks
-from agent_loadout.paths import ResolvedPaths, resolve_paths
-from agent_loadout.plans import Plan, load_plan
-from agent_loadout.publish import execute_plan
+from agent_loadout.core.config import parse_desired, parse_locations
+from agent_loadout.sources.locks import LockGuard, hold_locks
+from agent_loadout.core.paths import ResolvedPaths, resolve_paths
+from agent_loadout.lifecycle.plans import Plan, load_plan
+from agent_loadout.lifecycle.publish import execute_plan
 
 mode = sys.argv[1]
 plan_id = sys.argv[2]

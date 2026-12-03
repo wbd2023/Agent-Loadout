@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal, final
 from unicodedata import category
 
-from .filesystem import FileConsumer, inspect_tree, open_directory_root
+from ..sources.filesystem import FileConsumer, inspect_tree, open_directory_root
 
 _MAX_DIFF_BYTES = 64 * 1024
 _MAX_DIFF_LINES = 1_000

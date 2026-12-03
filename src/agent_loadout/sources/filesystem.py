@@ -15,7 +15,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Protocol
 
-from .path_syntax import parse_absolute, parse_relative
+from ..core.path_syntax import parse_absolute, parse_relative
 
 _READ_CHUNK_BYTES = 1024 * 1024
 

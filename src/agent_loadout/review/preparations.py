@@ -10,24 +10,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, assert_never, cast
 
-from .config import encode_desired
-from .diff import FileDiff, diff_skill_trees
-from .errors import ErrorCode, LoadoutError
-from .fields import Address, Field, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
-from .filesystem import (
-    ChangedTreeError,
-    UnsafeTreeError,
-    UnsupportedRuntimeError,
-    ensure_directory,
-    open_directory_root,
-    read_bytes_no_follow,
-    remove_tree_no_follow,
-    scan_directory_skills,
-    write_bytes_atomic,
-)
-from .git_source import ensure_commit, extract_git_skill, path_within_skill_roots, scan_git_skills
-from .locks import LockGuard
-from .model import (
+from ..core.config import encode_desired
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.fields import Address, Field, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
+from ..core.model import (
     Available,
     DesiredPolicy,
     DirectoryPolicy,
@@ -43,10 +29,9 @@ from .model import (
     SkillSubject,
     is_clean_name,
 )
-from .observations import check_soak, load_observations, record_observation
-from .path_syntax import parse_relative
-from .paths import ResolvedPaths
-from .records import (
+from ..core.path_syntax import parse_relative
+from ..core.paths import ResolvedPaths
+from ..core.records import (
     SubjectRecord,
     check_absolute_path,
     check_fields,
@@ -63,8 +48,23 @@ from .records import (
     parse_subject,
     record_id,
 )
+from ..sources.filesystem import (
+    ChangedTreeError,
+    UnsafeTreeError,
+    UnsupportedRuntimeError,
+    ensure_directory,
+    open_directory_root,
+    read_bytes_no_follow,
+    remove_tree_no_follow,
+    scan_directory_skills,
+    write_bytes_atomic,
+)
+from ..sources.git import ensure_commit, extract_git_skill, path_within_skill_roots, scan_git_skills
+from ..sources.locks import LockGuard
+from ..sources.reader import copy_directory_skill
+from .diff import FileDiff, diff_skill_trees
+from .observations import check_soak, load_observations, record_observation
 from .reviews import ApprovalFact, ReviewAuthority, append_approvals
-from .sources import copy_directory_skill
 
 _PREP_VERSION: Final = 1
 _PREP_DOMAIN = b"agent-loadout-preparation-v1"

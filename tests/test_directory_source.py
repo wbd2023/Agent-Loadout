@@ -11,9 +11,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from agent_loadout.config import encode_desired, encode_locations, parse_desired, parse_locations
-from agent_loadout.errors import ErrorCode, LoadoutError
-from agent_loadout.model import (
+from agent_loadout.core.config import (
+    encode_desired,
+    encode_locations,
+    parse_desired,
+    parse_locations,
+)
+from agent_loadout.core.errors import ErrorCode, LoadoutError
+from agent_loadout.core.model import (
     DesiredPolicy,
     DirectoryProvenance,
     MachineBindings,
@@ -21,7 +26,7 @@ from agent_loadout.model import (
     SkillSubject,
     TreeIdentity,
 )
-from agent_loadout.sources import inspect_skill
+from agent_loadout.sources.reader import inspect_skill
 
 _TREE_V2 = "ea1cbc8442a03209bf8428c3ad534b26f9ff46fd6c666b474defb9524d6d984a"
 _ROOT_TREE_V2 = "de1369629f11a84305943dda266c58ac73c3281e1dca8c615c2646aa7d844553"
@@ -293,10 +298,10 @@ class DirectorySourceTests(unittest.TestCase):
         script = textwrap.dedent(
             """
             import sys
-            from agent_loadout.config import parse_desired, parse_locations
-            from agent_loadout.errors import LoadoutError
-            from agent_loadout.model import DesiredPolicy, MachineBindings
-            from agent_loadout.sources import inspect_skill
+            from agent_loadout.core.config import parse_desired, parse_locations
+            from agent_loadout.core.errors import LoadoutError
+            from agent_loadout.core.model import DesiredPolicy, MachineBindings
+            from agent_loadout.sources.reader import inspect_skill
 
             desired = parse_desired(sys.argv[1])
             assert isinstance(desired, DesiredPolicy), desired
@@ -710,10 +715,10 @@ class DirectorySourceTests(unittest.TestCase):
             import errno, os, resource, sys
             from pathlib import Path
             from unittest.mock import patch
-            from agent_loadout.config import parse_desired, parse_locations
-            from agent_loadout.errors import ErrorCode, LoadoutError
-            from agent_loadout.model import DesiredPolicy, MachineBindings, SkillInspection
-            from agent_loadout.sources import inspect_skill
+            from agent_loadout.core.config import parse_desired, parse_locations
+            from agent_loadout.core.errors import ErrorCode, LoadoutError
+            from agent_loadout.core.model import DesiredPolicy, MachineBindings, SkillInspection
+            from agent_loadout.sources.reader import inspect_skill
 
             desired = parse_desired(sys.argv[1])
             assert isinstance(desired, DesiredPolicy), desired

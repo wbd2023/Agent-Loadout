@@ -6,21 +6,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, final
 
-from .errors import ErrorCode, LoadoutError
-from .fields import JSON_ROOT, Address, ValueNode
-from .filesystem import (
-    ChangedTreeError,
-    FileConsumer,
-    UnsafeTreeError,
-    UnsupportedRuntimeError,
-    copy_tree,
-    inspect_tree,
-    open_directory_root,
-)
-from .git_source import ensure_commit, observe_git_skill, path_within_skill_roots
-from .integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsumer
-from .metadata import SkillMetadataConsumer
-from .model import (
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.fields import JSON_ROOT, Address, ValueNode
+from ..core.integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsumer
+from ..core.metadata import SkillMetadataConsumer
+from ..core.model import (
     DesiredPolicy,
     DirectoryPolicy,
     DirectoryProvenance,
@@ -34,8 +24,18 @@ from .model import (
     SourceProvenance,
     TreeIdentity,
 )
-from .paths import ResolvedPaths
-from .schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry, Source
+from ..core.paths import ResolvedPaths
+from ..core.schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry, Source
+from .filesystem import (
+    ChangedTreeError,
+    FileConsumer,
+    UnsafeTreeError,
+    UnsupportedRuntimeError,
+    copy_tree,
+    inspect_tree,
+    open_directory_root,
+)
+from .git import ensure_commit, observe_git_skill, path_within_skill_roots
 
 _UNKNOWN_PROVIDER = "Provider is not configured in sources"
 _GIT_CACHE_REQUIRED = "Git Source inspection requires resolved cache paths"

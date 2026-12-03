@@ -6,11 +6,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from .errors import ErrorCode, LoadoutError
-from .filesystem import replace_symlink_atomic
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.model import HarnessBinding
+from ..core.paths import ResolvedPaths
+from ..sources.filesystem import replace_symlink_atomic
 from .generations import view_relative_path
-from .model import HarnessBinding
-from .paths import ResolvedPaths
 
 _CONFLICTING_VIEW = "conflicting Views bound to destination {path!a}"
 _NESTED_LINK = "Harness binding {path!a} nests inside another binding"

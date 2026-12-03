@@ -6,26 +6,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_loadout.config import parse_desired, parse_locations
-from agent_loadout.errors import ErrorCode, LoadoutError
-from agent_loadout.filesystem import inspect_tree, open_directory_root
-from agent_loadout.generations import (
+from agent_loadout.core.config import parse_desired, parse_locations
+from agent_loadout.core.errors import ErrorCode, LoadoutError
+from agent_loadout.core.integrity import DirectoryHashConsumer, FileHashConsumer
+from agent_loadout.core.model import DesiredPolicy, MachineBindings
+from agent_loadout.core.paths import ResolvedPaths, resolve_paths
+from agent_loadout.lifecycle.generations import (
     GenerationDescriptor,
     build_or_reuse_generation,
     measure_generation,
     parse_generation,
     verify_generation,
 )
-from agent_loadout.harnesses import (
+from agent_loadout.lifecycle.harnesses import (
     apply_link_delta,
     check_link_readiness,
     lower_bindings,
     verify_links,
 )
-from agent_loadout.integrity import DirectoryHashConsumer, FileHashConsumer
-from agent_loadout.locks import LockGuard, hold_locks
-from agent_loadout.model import DesiredPolicy, MachineBindings
-from agent_loadout.paths import ResolvedPaths, resolve_paths
+from agent_loadout.sources.filesystem import inspect_tree, open_directory_root
+from agent_loadout.sources.locks import LockGuard, hold_locks
 
 
 def _paths(root: Path) -> ResolvedPaths:

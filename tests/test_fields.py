@@ -2,8 +2,8 @@
 
 import unittest
 
-from agent_loadout.fields import JSON_ROOT, Address, RawJsonNode, Record
-from agent_loadout.schema import (
+from agent_loadout.core.fields import JSON_ROOT, Address, RawJsonNode, Record
+from agent_loadout.core.schema import (
     ADDITIONS,
     DESIRED_CONTEXT,
     DESIRED_ROOT,

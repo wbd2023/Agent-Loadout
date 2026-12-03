@@ -12,18 +12,9 @@ from pathlib import Path
 from typing import cast
 
 from agent_loadout.cli import main
-from agent_loadout.config import parse_desired, parse_locations
-from agent_loadout.errors import ErrorCode, LoadoutError
-from agent_loadout.filesystem import open_directory_root
-from agent_loadout.git_source import (
-    build_hardened_git_env,
-    extract_git_skill,
-    observe_git_skill,
-    repo_cache_path,
-    scan_git_skills,
-)
-from agent_loadout.locks import LockGuard, hold_locks
-from agent_loadout.model import (
+from agent_loadout.core.config import parse_desired, parse_locations
+from agent_loadout.core.errors import ErrorCode, LoadoutError
+from agent_loadout.core.model import (
     DesiredPolicy,
     GitProvenance,
     MachineBindings,
@@ -31,7 +22,11 @@ from agent_loadout.model import (
     SkillSubject,
     TreeIdentity,
 )
-from agent_loadout.observations import (
+from agent_loadout.core.paths import ResolvedPaths, resolve_paths
+from agent_loadout.lifecycle.plans import Plan, build_publish_plan
+from agent_loadout.lifecycle.publish import PublishResult, execute_plan
+from agent_loadout.lifecycle.recovery import VerificationReport, verify_installation
+from agent_loadout.review.observations import (
     ObservationLedger,
     check_soak,
     encode_observations,
@@ -40,19 +35,24 @@ from agent_loadout.observations import (
     record_observation,
     remaining_soak,
 )
-from agent_loadout.paths import ResolvedPaths, resolve_paths
-from agent_loadout.plans import Plan, build_publish_plan
-from agent_loadout.preparations import (
+from agent_loadout.review.preparations import (
     ApprovalResult,
     Preparation,
     approve_preparation,
     prepare_directory,
     prepare_git,
 )
-from agent_loadout.publish import PublishResult, execute_plan
-from agent_loadout.recovery import VerificationReport, verify_installation
-from agent_loadout.reviews import RevocationFact, append_revocation
-from agent_loadout.sources import inspect_skill, observe_directory_skill
+from agent_loadout.review.reviews import RevocationFact, append_revocation
+from agent_loadout.sources.filesystem import open_directory_root
+from agent_loadout.sources.git import (
+    build_hardened_git_env,
+    extract_git_skill,
+    observe_git_skill,
+    repo_cache_path,
+    scan_git_skills,
+)
+from agent_loadout.sources.locks import LockGuard, hold_locks
+from agent_loadout.sources.reader import inspect_skill, observe_directory_skill
 
 _REPO_URL = "https://github.com/example/skills.git"
 _TREE_V2_REVIEWER = "ea1cbc8442a03209bf8428c3ad534b26f9ff46fd6c666b474defb9524d6d984a"

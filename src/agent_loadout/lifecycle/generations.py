@@ -9,25 +9,22 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, assert_never, cast
 
-from . import model, schema
-from .config import encode_loadout, parse_loadout
-from .errors import ErrorCode, LoadoutError
-from .fields import Address, Field, MapNode, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
-from .filesystem import (
-    ChangedTreeError,
-    UnsafeTreeError,
-    UnsupportedRuntimeError,
-    ensure_directory,
-    open_directory_root,
-    read_bytes_no_follow,
-    remove_tree_no_follow,
-    write_bytes_atomic,
+from ..core import model, schema
+from ..core.config import encode_loadout, parse_loadout
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.fields import (
+    Address,
+    Field,
+    MapNode,
+    Record,
+    RecordNode,
+    RecordSpec,
+    SequenceNode,
+    ValueNode,
 )
-from .git_source import ensure_commit, extract_git_skill
-from .integrity import TREE_HASH_VERSION
-from .locks import LockGuard
-from .paths import ResolvedPaths
-from .records import (
+from ..core.integrity import TREE_HASH_VERSION
+from ..core.paths import ResolvedPaths
+from ..core.records import (
     SubjectRecord,
     check_fields,
     check_name,
@@ -40,7 +37,19 @@ from .records import (
     parse_subject,
     record_id,
 )
-from .sources import copy_directory_skill, inspect_skill, observe_directory_skill
+from ..sources.filesystem import (
+    ChangedTreeError,
+    UnsafeTreeError,
+    UnsupportedRuntimeError,
+    ensure_directory,
+    open_directory_root,
+    read_bytes_no_follow,
+    remove_tree_no_follow,
+    write_bytes_atomic,
+)
+from ..sources.git import ensure_commit, extract_git_skill
+from ..sources.locks import LockGuard
+from ..sources.reader import copy_directory_skill, inspect_skill, observe_directory_skill
 
 _GEN_SCHEMA_VERSION: Final = 1
 _LAYOUT_VERSION: Final = 4

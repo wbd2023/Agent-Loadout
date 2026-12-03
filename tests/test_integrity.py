@@ -16,7 +16,7 @@ class IntegrityTests(unittest.TestCase):
         script = textwrap.dedent(
             """
             import hashlib, sys
-            from agent_loadout.integrity import directory_node_digest, file_node_digest
+            from agent_loadout.core.integrity import directory_node_digest, file_node_digest
 
             assert sys.getfilesystemencoding() == sys.argv[1]
             children = [
@@ -48,8 +48,8 @@ class IntegrityTests(unittest.TestCase):
         script = textwrap.dedent(
             """
             import sys
-            from agent_loadout.filesystem import inspect_tree, open_directory_root
-            from agent_loadout.integrity import FileHashConsumer, DirectoryHashConsumer
+            from agent_loadout.sources.filesystem import inspect_tree, open_directory_root
+            from agent_loadout.core.integrity import FileHashConsumer, DirectoryHashConsumer
 
             assert sys.flags.utf8_mode == 0
             assert sys.getfilesystemencoding() == "utf-8"

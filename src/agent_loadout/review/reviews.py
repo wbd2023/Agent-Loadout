@@ -6,12 +6,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, cast
 
-from .errors import ErrorCode, LoadoutError
-from .fields import Address, Field, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
-from .filesystem import read_bytes_no_follow, write_bytes_atomic
-from .locks import LockGuard
-from .model import SkillSubject, TreeIdentity
-from .records import (
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.fields import Address, Field, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
+from ..core.model import SkillSubject, TreeIdentity
+from ..core.records import (
     SubjectRecord,
     TreeRecord,
     check_fields,
@@ -27,6 +25,8 @@ from .records import (
     parse_tree_identity,
     record_id,
 )
+from ..sources.filesystem import read_bytes_no_follow, write_bytes_atomic
+from ..sources.locks import LockGuard
 
 _REVIEWS_VERSION: Final = 1
 _REVIEWS_MODE = 0o600

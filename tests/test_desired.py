@@ -4,9 +4,9 @@ import json
 import unittest
 from datetime import timedelta
 
-from agent_loadout.config import parse_desired
-from agent_loadout.errors import ErrorCode, LoadoutError
-from agent_loadout.model import Archived, DesiredPolicy, GitPolicy
+from agent_loadout.core.config import parse_desired
+from agent_loadout.core.errors import ErrorCode, LoadoutError
+from agent_loadout.core.model import Archived, DesiredPolicy, GitPolicy
 
 
 def empty_desired_record() -> dict[str, object]:

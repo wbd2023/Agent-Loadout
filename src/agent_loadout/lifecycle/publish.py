@@ -8,19 +8,30 @@ from pathlib import Path
 from typing import Final, Literal
 from uuid import uuid4
 
-from .errors import ErrorCode, LoadoutError
-from .fields import Address, Field, MapNode, Record, RecordNode, RecordSpec, ValueNode
-from .filesystem import (
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.fields import Address, Field, MapNode, Record, RecordNode, RecordSpec, ValueNode
+from ..core.model import HarnessBinding
+from ..core.paths import ResolvedPaths
+from ..core.records import (
+    check_fields,
+    check_hex,
+    check_schema_version,
+    check_utc,
+    decode_json,
+    encode_canonical_json,
+    format_utc,
+)
+from ..core.schema import Binding
+from ..review.reviews import load_reviews
+from ..sources.filesystem import (
     ensure_directory,
     read_bytes_no_follow,
     replace_symlink_atomic,
     write_bytes_atomic,
 )
+from ..sources.locks import LockGuard
 from .generations import build_or_reuse_generation
 from .harnesses import ResolvedLink, apply_link_delta, check_link_readiness, lower_bindings
-from .locks import LockGuard
-from .model import HarnessBinding
-from .paths import ResolvedPaths
 from .plans import (
     Plan,
     PublicationRecord,
@@ -32,17 +43,6 @@ from .plans import (
     parse_approvals_map,
     parse_bindings_map,
 )
-from .records import (
-    check_fields,
-    check_hex,
-    check_schema_version,
-    check_utc,
-    decode_json,
-    encode_canonical_json,
-    format_utc,
-)
-from .reviews import load_reviews
-from .schema import Binding
 
 _JOURNAL_VERSION: Final = 1
 _ID_WIDTH = 64

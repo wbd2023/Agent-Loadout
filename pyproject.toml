@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-loadout"
-version = "0.5.0.dev0"
+version = "0.5.0"
 description = "Reviewed personal agent Skill Library and cross-Harness Loadout publisher"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -25,7 +25,7 @@ target-version = "py314"
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/agent_loadout/fields.py" = ["UP046"]  # Preserve explicit owner/shape variance.
+"src/agent_loadout/core/fields.py" = ["UP046"]  # Preserve explicit owner/shape variance.
 
 [tool.pyright]
 include = ["src", "tests"]

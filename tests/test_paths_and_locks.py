@@ -6,8 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_loadout.errors import ErrorCode, LoadoutError
-from agent_loadout.filesystem import (
+from agent_loadout.core.errors import ErrorCode, LoadoutError
+from agent_loadout.core.integrity import DirectoryHashConsumer, FileHashConsumer
+from agent_loadout.core.paths import ResolvedPaths, resolve_paths
+from agent_loadout.sources.filesystem import (
     UnsafeTreeError,
     copy_tree,
     inspect_tree,
@@ -18,9 +20,7 @@ from agent_loadout.filesystem import (
     scan_directory_skills,
     write_bytes_atomic,
 )
-from agent_loadout.integrity import DirectoryHashConsumer, FileHashConsumer
-from agent_loadout.locks import LockGuard, hold_locks, parse_installation
-from agent_loadout.paths import ResolvedPaths, resolve_paths
+from agent_loadout.sources.locks import LockGuard, hold_locks, parse_installation
 
 
 class PathsTests(unittest.TestCase):

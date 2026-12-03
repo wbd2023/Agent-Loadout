@@ -7,11 +7,9 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, cast
 
-from .errors import ErrorCode, LoadoutError
-from .fields import Address, Field, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
-from .filesystem import read_bytes_no_follow, write_bytes_atomic
-from .locks import LockGuard
-from .records import (
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.fields import Address, Field, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
+from ..core.records import (
     check_fields,
     check_hex,
     check_schema_version,
@@ -22,6 +20,8 @@ from .records import (
     format_utc,
     parse_utc,
 )
+from ..sources.filesystem import read_bytes_no_follow, write_bytes_atomic
+from ..sources.locks import LockGuard
 
 _OBSERVATIONS_VERSION: Final = 1
 _OBSERVATIONS_MODE = 0o600

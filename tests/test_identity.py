@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import timedelta
 from typing import cast
 
-from agent_loadout.config import (
+from agent_loadout.core.config import (
     desired_id,
     encode_desired,
     encode_locations,
@@ -14,7 +14,7 @@ from agent_loadout.config import (
     parse_desired,
     parse_locations,
 )
-from agent_loadout.model import DesiredPolicy, GitPolicy, MachineBindings
+from agent_loadout.core.model import DesiredPolicy, GitPolicy, MachineBindings
 
 
 def desired_record(

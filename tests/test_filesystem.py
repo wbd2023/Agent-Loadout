@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import override
 from unittest.mock import patch
 
-from agent_loadout.filesystem import (
+from agent_loadout.sources.filesystem import (
     UnsafeTreeError,
     UnsupportedRuntimeError,
     inspect_tree,
@@ -121,7 +121,7 @@ class FilesystemTests(unittest.TestCase):
         script = textwrap.dedent(
             """
             import os, sys
-            from agent_loadout.filesystem import (
+            from agent_loadout.sources.filesystem import (
                 UnsupportedRuntimeError, inspect_tree, open_directory_root
             )
 
@@ -360,7 +360,7 @@ class FilesystemTests(unittest.TestCase):
             """
             import os
             import sys
-            from agent_loadout.filesystem import inspect_tree, open_directory_root
+            from agent_loadout.sources.filesystem import inspect_tree, open_directory_root
 
             class Consumer:
                 def update(self, chunk):

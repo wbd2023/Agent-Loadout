@@ -8,22 +8,21 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, Literal, cast
 
-from .config import encode_view, parse_view
-from .errors import ErrorCode, LoadoutError
-from .fields import Address, Field, MapNode, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
-from .filesystem import ensure_directory, read_bytes_no_follow, write_bytes_atomic
-from .generations import (
-    GenerationDescriptor,
-    encode_generation,
-    measure_generation,
-    parse_generation,
-    verify_generation,
+from ..core.config import encode_view, parse_view
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.fields import (
+    Address,
+    Field,
+    MapNode,
+    Record,
+    RecordNode,
+    RecordSpec,
+    SequenceNode,
+    ValueNode,
 )
-from .harnesses import check_link_readiness, lower_bindings
-from .locks import LockGuard
-from .model import DesiredPolicy, HarnessBinding, Loadout, MachineBindings
-from .paths import ResolvedPaths
-from .records import (
+from ..core.model import DesiredPolicy, HarnessBinding, Loadout, MachineBindings
+from ..core.paths import ResolvedPaths
+from ..core.records import (
     check_absolute_path,
     check_fields,
     check_hex,
@@ -36,8 +35,18 @@ from .records import (
     format_utc,
     record_id,
 )
-from .reviews import load_reviews
-from .schema import Binding
+from ..core.schema import Binding
+from ..review.reviews import load_reviews
+from ..sources.filesystem import ensure_directory, read_bytes_no_follow, write_bytes_atomic
+from ..sources.locks import LockGuard
+from .generations import (
+    GenerationDescriptor,
+    encode_generation,
+    measure_generation,
+    parse_generation,
+    verify_generation,
+)
+from .harnesses import check_link_readiness, lower_bindings
 
 _PUBS_VERSION: Final = 1
 _PLAN_VERSION: Final = 1

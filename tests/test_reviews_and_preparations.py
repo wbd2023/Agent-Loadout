@@ -7,19 +7,18 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from agent_loadout.config import parse_desired, parse_locations
-from agent_loadout.diff import diff_skill_trees
-from agent_loadout.errors import ErrorCode, LoadoutError
-from agent_loadout.locks import LockGuard, hold_locks
-from agent_loadout.model import (
+from agent_loadout.core.config import parse_desired, parse_locations
+from agent_loadout.core.errors import ErrorCode, LoadoutError
+from agent_loadout.core.model import (
     DesiredPolicy,
     DirectoryProvenance,
     MachineBindings,
     SkillSubject,
     TreeIdentity,
 )
-from agent_loadout.paths import ResolvedPaths, resolve_paths
-from agent_loadout.preparations import (
+from agent_loadout.core.paths import ResolvedPaths, resolve_paths
+from agent_loadout.review.diff import diff_skill_trees
+from agent_loadout.review.preparations import (
     ApprovalResult,
     Preparation,
     approve_preparation,
@@ -27,7 +26,7 @@ from agent_loadout.preparations import (
     prepare_directory,
     resolve_selection,
 )
-from agent_loadout.reviews import (
+from agent_loadout.review.reviews import (
     ApprovalFact,
     RevocationFact,
     append_approvals,
@@ -36,6 +35,7 @@ from agent_loadout.reviews import (
     load_reviews,
     parse_reviews,
 )
+from agent_loadout.sources.locks import LockGuard, hold_locks
 
 
 def _isolated_paths(root: Path) -> ResolvedPaths:

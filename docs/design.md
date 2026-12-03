@@ -1,4 +1,4 @@
-# Agent Loadout Rewrite Plan (`next`)
+# Agent Loadout Design
 
 ## Goal
 
@@ -134,15 +134,27 @@ Every Harness binding is a pure `HarnessBinding(path, view)` targeting
 OMP simply configures `skills.customDirectories` once to point at
 `~/.local/share/agent-loadout/current/views/additions/omp`.
 
+## Package structure
+
+```text
+src/agent_loadout/
+  cli.py           # interactive & saved-ID CLI entrypoint
+  core/            # pure domain models, schema-2 codecs, tree-hash v2, XDG paths
+  sources/         # pinned O_NOFOLLOW traversal, two-lock flock, Directory & Git readers
+  review/          # soak observations, approvals/revocations, diffs, preparations
+  lifecycle/       # layout-4 generations, harness links, plans, atomic publish, recovery
+```
+
 ## Coding and validation conventions
 
-- **One codec style everywhere:** All config and state JSON files use `fields.py` (`Field`,
-  `Record`, `RecordSpec`, `Address`), shared `_check_*` helpers in `records.py`, explicit
+- **One codec style everywhere:** All config and state JSON files use `core/fields.py` (`Field`,
+  `Record`, `RecordSpec`, `Address`), shared `check_*` helpers in `core/records.py`, explicit
   `encode_*` encoders, and `LoadoutError` return values with grouped private message constants.
 - **No mutating noun functions:** Follow `docs/python-function-naming.md` (`parse_*`, `encode_*`,
   `load_*`, `write_*`, `copy_*`, `apply_*`).
-- **Clean layering:** Pure domain/codec/integrity/metadata modules never import `filesystem.py`;
-  `sources.py` delegates OS traversal to `filesystem.py` rather than hand-rolling directory walks.
+- **Clean layering:** `core/` never imports `sources/`, `review/`, or `lifecycle/`;
+  `sources/reader.py` delegates OS traversal to `sources/filesystem.py` and Git streaming to
+  `sources/git.py`.
 
 ## CLI workflow
 
@@ -190,16 +202,15 @@ commands for async or agent-assisted handoffs:
      mark journal `committed`.
    - Re-running `recover` after a second interruption is idempotent.
 
-## Delivery milestones
+## Delivery history
 
-1. **Phase 0 (done):** Clean `next` branch, pure-`HarnessBinding` schema-2 core, lean LikeC4
-   model, and concise plan.
-2. **Milestone 1 (done — Directory lifecycle end-to-end):** `paths.py`, `locks.py`, extended
-   `filesystem.py`, `reviews.py`, `diff.py`, `preparations.py`, `generations.py`, `harnesses.py`,
-   `plans.py`, `publish.py`, `recovery.py`, `cli.py` + fast unit tests and targeted `SIGKILL`
-   crash-recovery tests.
-3. **Milestone 2 (done — Git Sources & soak):** `observations.py` + `git_source.py` (bare cache +
-   commit object streaming into `integrity.py`/`metadata.py`) plugged into `sources.py`,
-   `preparations.py`, `generations.py`, and `cli.py`.
-4. **Cutover (next):** Verify end-to-end in isolated `$HOME`, back up `~/.agents/`, cut over from
-   v0.4 (`current/`), verify every harness in fresh sessions, and retire `current/`.
+1. **Phase 0:** Pure-`HarnessBinding` schema-2 core, lean LikeC4 model, and simplified design
+   ([ADR 0003](adr/0003-simplify-lifecycle-storage-and-harness-bindings.md)).
+2. **Milestone 1:** Complete Directory lifecycle (`paths`, `locks`, `filesystem`, `reviews`, `diff`,
+   `preparations`, `generations`, `harnesses`, `plans`, `publish`, `recovery`, `cli`) with unit and
+   `SIGKILL` crash-recovery tests.
+3. **Milestone 2:** Bare-cache Git object streaming (`sources/git.py`) and local soak ledger
+   (`review/observations.py`) integrated across `sources/reader.py`, `review/preparations.py`,
+   `lifecycle/generations.py`, and `cli.py`.
+4. **v0.5.0 cutover:** Verified end-to-end, backed up and retired v0.4 (tagged `v0.4.0`), and
+   organized into the 4-subpackage layout on `main`.

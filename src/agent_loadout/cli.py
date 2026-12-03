@@ -7,20 +7,18 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TextIO, assert_never
 
-from .config import encode_desired, parse_desired, parse_locations
-from .errors import ErrorCode, LoadoutError
-from .filesystem import read_bytes_no_follow
-from .locks import LockGuard, hold_locks
-from .model import (
+from .core.config import encode_desired, parse_desired, parse_locations
+from .core.errors import ErrorCode, LoadoutError
+from .core.model import (
     DesiredPolicy,
     DirectoryPolicy,
     GitPolicy,
     MachineBindings,
     TreeIdentity,
 )
-from .observations import load_observations, remaining_soak
-from .paths import ResolvedPaths, resolve_paths
-from .plans import (
+from .core.paths import ResolvedPaths, resolve_paths
+from .core.records import encode_canonical_json, format_utc
+from .lifecycle.plans import (
     Plan,
     build_publish_plan,
     build_rollback_plan,
@@ -30,7 +28,24 @@ from .plans import (
     save_plan,
     summarize_plan,
 )
-from .preparations import (
+from .lifecycle.publish import (
+    PublishResult,
+    execute_plan,
+    find_in_progress_journal,
+    require_no_in_progress_journal,
+)
+from .lifecycle.recovery import (
+    PrunePlan,
+    PruneResult,
+    RecoveryResult,
+    VerificationReport,
+    apply_prune,
+    plan_prune,
+    recover_interrupted,
+    verify_installation,
+)
+from .review.observations import load_observations, remaining_soak
+from .review.preparations import (
     ApprovalResult,
     DirectoryPreparationSource,
     GitPreparationSource,
@@ -42,24 +57,9 @@ from .preparations import (
     propose_desired,
     resolve_selection,
 )
-from .publish import (
-    PublishResult,
-    execute_plan,
-    find_in_progress_journal,
-    require_no_in_progress_journal,
-)
-from .records import encode_canonical_json, format_utc
-from .recovery import (
-    PrunePlan,
-    PruneResult,
-    RecoveryResult,
-    VerificationReport,
-    apply_prune,
-    plan_prune,
-    recover_interrupted,
-    verify_installation,
-)
-from .reviews import RevocationFact, append_revocation
+from .review.reviews import RevocationFact, append_revocation
+from .sources.filesystem import read_bytes_no_follow
+from .sources.locks import LockGuard, hold_locks
 
 type PromptFn = Callable[[str], str]
 

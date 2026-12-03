@@ -8,14 +8,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Final
 
-from .errors import ErrorCode, LoadoutError
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsumer
+from ..core.metadata import SkillMetadataConsumer
+from ..core.model import TreeIdentity
+from ..core.path_syntax import parse_relative
+from ..core.paths import ResolvedPaths
+from ..core.records import record_id
 from .filesystem import ensure_directory
-from .integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsumer
-from .metadata import SkillMetadataConsumer
-from .model import TreeIdentity
-from .path_syntax import parse_relative
-from .paths import ResolvedPaths
-from .records import record_id
 
 _REPO_CACHE_DOMAIN = b"agent-loadout-git-cache-v1"
 _GIT_REVISION_WIDTH: Final = 40
