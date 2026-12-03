@@ -650,9 +650,7 @@ def _cmd_verify(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
     }
 
 
-def _cmd_prune(
-    paths: ResolvedPaths, keep: int, confirm: bool
-) -> dict[str, object] | LoadoutError:
+def _cmd_prune(paths: ResolvedPaths, keep: int, confirm: bool) -> dict[str, object] | LoadoutError:
     prune = plan_prune(paths, keep_recent=keep)
     if isinstance(prune, LoadoutError):
         return prune
@@ -821,9 +819,7 @@ def _recovery_payload(result: RecoveryResult) -> dict[str, object]:
     }
 
 
-def _emit_error(
-    command: str, error: LoadoutError, as_json: bool, out: TextIO, err: TextIO
-) -> int:
+def _emit_error(command: str, error: LoadoutError, as_json: bool, out: TextIO, err: TextIO) -> int:
     if as_json:
         envelope = {
             "output_version": 1,

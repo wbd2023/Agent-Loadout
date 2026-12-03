@@ -326,9 +326,7 @@ def _observe_tree(
     except ValueError as exc:
         return _mismatch_error(error_address, str(exc))
 
-    return _Observation(
-        provenance, declared_name, TreeIdentity(TREE_HASH_VERSION, digest.hex())
-    )
+    return _Observation(provenance, declared_name, TreeIdentity(TREE_HASH_VERSION, digest.hex()))
 
 
 def _inspect_skill_tree(

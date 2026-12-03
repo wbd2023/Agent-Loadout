@@ -288,8 +288,7 @@ def parse_locations(
 def encode_locations(locations: MachineBindings) -> bytes:
     """Encode parser-validated machine-local bindings without a trailing newline."""
     bindings = {
-        name: _binding_record(binding).value
-        for name, binding in locations.harness_bindings.items()
+        name: _binding_record(binding).value for name, binding in locations.harness_bindings.items()
     }
 
     record = Record[Locations]()

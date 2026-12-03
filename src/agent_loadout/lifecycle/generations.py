@@ -128,9 +128,7 @@ class GenerationDescriptor:
 
     def __post_init__(self) -> None:
         library = MappingProxyType(dict(self.library))
-        loadout = model.Loadout(
-            self.loadout.shared, MappingProxyType(dict(self.loadout.additions))
-        )
+        loadout = model.Loadout(self.loadout.shared, MappingProxyType(dict(self.loadout.additions)))
         object.__setattr__(self, "library", library)
         object.__setattr__(self, "loadout", loadout)
         canonical = encode_generation(self)
@@ -523,9 +521,7 @@ def _parse_library(
         if isinstance(record, LoadoutError):
             return record
 
-        subject = parse_subject(
-            record[_GenSkillRecord.subject], item_addr[_GenSkillRecord.subject]
-        )
+        subject = parse_subject(record[_GenSkillRecord.subject], item_addr[_GenSkillRecord.subject])
         if isinstance(subject, LoadoutError):
             return subject
         if subject.name != name:

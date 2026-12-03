@@ -1,4 +1,4 @@
-"""Tests for observations.py soak ledger, git_source.py streaming, and Git lifecycle."""
+"""Tests for review/observations.py soak ledger, sources/git.py streaming, and Git lifecycle."""
 
 import io
 import json

@@ -70,7 +70,7 @@ agent-loadout prune --confirm
 
 ```sh
 uv run --locked python -m unittest discover -s tests
-uvx ruff check .
+uvx ruff check . && uvx ruff format --check .
 uvx pyright
 corepack pnpm install --frozen-lockfile && corepack pnpm run architecture:check
 corepack pnpm run lint:md

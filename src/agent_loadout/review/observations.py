@@ -197,9 +197,7 @@ def record_observation(
     if ledger.clock_floor is not None and parse_utc(ledger.clock_floor) > instant:
         next_floor = ledger.clock_floor
 
-    next_ledger = ObservationLedger(
-        clock_floor=next_floor, observations=MappingProxyType(updated)
-    )
+    next_ledger = ObservationLedger(clock_floor=next_floor, observations=MappingProxyType(updated))
     if next_ledger != ledger or not path.exists():
         try:
             write_bytes_atomic(path, encode_observations(next_ledger), mode=_OBSERVATIONS_MODE)

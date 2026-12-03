@@ -18,8 +18,8 @@ jobs:
         run: uv run --no-sync python -m unittest discover -s tests -v
         env:
           PYTHONPATH: src
-      - name: Run ruff
-        run: uvx ruff check .
+      - name: Run ruff lint & format check
+        run: uvx ruff check . && uvx ruff format --check .
       - name: Run strict pyright
         run: uvx pyright
 

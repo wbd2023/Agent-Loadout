@@ -124,8 +124,7 @@ class LocationsRecordTests(unittest.TestCase):
             {"local": {"kind": "directory"}, "unused": {"kind": "directory"}}
         )
         data = (
-            '{"schema_version":2,"directory_roots":{"local":"/srv/skills"},'
-            '"harness_bindings":{}}'
+            '{"schema_version":2,"directory_roots":{"local":"/srv/skills"},"harness_bindings":{}}'
         )
 
         result = parse_locations(data, policy)

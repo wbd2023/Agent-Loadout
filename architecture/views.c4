@@ -66,7 +66,7 @@ views {
     operator -> agent_loadout.cli_mod 'Run review <provider> (interactive) or prepare <provider> (saved ID)'
     agent_loadout.cli_mod -> agent_loadout.preparations_mod 'Start candidate Preparation'
     agent_loadout.preparations_mod -> agent_loadout.sources_mod 'Inspect & snapshot candidate Skill trees (O_NOFOLLOW, v2 hash, SKILL.md)'
-    agent_loadout.sources_mod -> agent_loadout.git_source_mod 'Milestone 2: fetch bare mirror and stream pinned commit objects'
+    agent_loadout.sources_mod -> agent_loadout.git_source_mod 'Fetch bare mirror and stream pinned commit objects'
     agent_loadout.git_source_mod -> agent_loadout.observations_mod 'Record first_observed_at in observations.json'
     agent_loadout.preparations_mod -> agent_loadout.diff_mod 'Compute file & mode diff against installed Generation'
     agent_loadout.preparations_mod -> agent_loadout.preparations_store 'Retain candidate snapshot & diff'

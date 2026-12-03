@@ -181,9 +181,7 @@ def verify_links(expected_links: Sequence[ResolvedLink]) -> LoadoutError | None:
             return LoadoutError(
                 ErrorCode.UNMANAGED_STATE,
                 str(link.path),
-                _LINK_WRONG_TARGET.format(
-                    path=str(link.path), actual=actual, expected=link.target
-                ),
+                _LINK_WRONG_TARGET.format(path=str(link.path), actual=actual, expected=link.target),
             )
 
     return None

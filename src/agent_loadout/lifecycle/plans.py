@@ -156,10 +156,9 @@ class Plan:
 
     @property
     def is_noop(self) -> bool:
-        return (
-            self.before_generation_id == self.target_generation_id
-            and dict(self.before_bindings) == dict(self.target_bindings)
-        )
+        return self.before_generation_id == self.target_generation_id and dict(
+            self.before_bindings
+        ) == dict(self.target_bindings)
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,9 +309,7 @@ def append_publication(
 
     updated = (*existing, record)
     try:
-        write_bytes_atomic(
-            guard.paths.publications_path, encode_publications(updated), mode=0o600
-        )
+        write_bytes_atomic(guard.paths.publications_path, encode_publications(updated), mode=0o600)
     except OSError as exc:
         return LoadoutError(
             ErrorCode.IO_FAILURE,

@@ -194,9 +194,7 @@ def parse_journal(data: bytes | str) -> AttemptJournal | LoadoutError:
     if isinstance(target_approvals, LoadoutError):
         return target_approvals
 
-    recorded_at = check_utc(
-        record[_JournalDoc.recorded_at], _JOURNAL_ROOT[_JournalDoc.recorded_at]
-    )
+    recorded_at = check_utc(record[_JournalDoc.recorded_at], _JOURNAL_ROOT[_JournalDoc.recorded_at])
     if isinstance(recorded_at, LoadoutError):
         return recorded_at
 

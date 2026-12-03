@@ -454,6 +454,4 @@ class DesiredRecordTests(unittest.TestCase):
         policy = parse_desired(json.dumps(record))
 
         assert isinstance(policy, DesiredPolicy)
-        self.assertEqual(
-            dict(policy.loadout.additions), {"coding": ("b",), "research": ("b",)}
-        )
+        self.assertEqual(dict(policy.loadout.additions), {"coding": ("b",), "research": ("b",)})

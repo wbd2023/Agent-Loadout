@@ -61,9 +61,7 @@ class CliWorkflowTests(unittest.TestCase):
             ).encode("utf-8")
         )
 
-    def _run(
-        self, *argv: str, answer: str = "y"
-    ) -> tuple[int, dict[str, object], str]:
+    def _run(self, *argv: str, answer: str = "y") -> tuple[int, dict[str, object], str]:
         out = io.StringIO()
         err = io.StringIO()
         code = main(

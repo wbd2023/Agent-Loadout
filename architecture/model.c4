@@ -84,7 +84,7 @@ model {
 
     sources_mod = module 'sources/reader.py' {
       #implemented
-      description 'Bound Source readers composing filesystem, git_source, integrity, and metadata for Directory and Git Sources.'
+      description 'Bound Source readers composing filesystem, git, integrity, and metadata for Directory and Git Sources.'
     }
 
     git_source_mod = module 'sources/git.py' {

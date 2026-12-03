@@ -161,8 +161,7 @@ def _build_file_diff(path: str, old: _FileEntry | None, new: _FileEntry | None) 
     to_label = "/dev/null" if new is None else f"b/{path}"
     lines = unified_diff(left_text, right_text, fromfile=from_label, tofile=to_label)
     rendered = "".join(
-        line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
-        for line in lines
+        line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in lines
     )
     return FileDiff(
         path=path,

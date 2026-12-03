@@ -538,9 +538,7 @@ def _open_removable_directory(parent_fd: int, name: str) -> int:
         mode = stat.S_IMODE(state.st_mode)
         if mode & 0o700 != 0o700:
             os.chmod(f"/proc/self/fd/{pinned_fd}", mode | 0o700)
-        return os.open(
-            f"/proc/self/fd/{pinned_fd}", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
-        )
+        return os.open(f"/proc/self/fd/{pinned_fd}", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     finally:
         os.close(pinned_fd)
 

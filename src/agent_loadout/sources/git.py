@@ -94,9 +94,7 @@ def path_within_skill_roots(relative_path: str, skill_roots: Sequence[str]) -> b
 
 def build_hardened_git_env() -> dict[str, str]:
     """Build a minimal subprocess environment disabling hooks, global config, and non-HTTPS."""
-    env = {
-        key: os.environ[key] for key in _FORWARDED_ENV_KEYS if key in os.environ
-    }
+    env = {key: os.environ[key] for key in _FORWARDED_ENV_KEYS if key in os.environ}
     env.setdefault("PATH", "/usr/bin:/bin")
     env["HOME"] = "/nonexistent"
     env["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -107,9 +105,7 @@ def build_hardened_git_env() -> dict[str, str]:
     return env
 
 
-def resolve_remote_head(
-    repository: str, *, diagnostic_path: str = "git"
-) -> str | LoadoutError:
+def resolve_remote_head(repository: str, *, diagnostic_path: str = "git") -> str | LoadoutError:
     """Query the remote repository's HEAD commit SHA over hardened HTTPS without fetching."""
     result = _run_git(("ls-remote", repository, "HEAD"), diagnostic_path)
     if isinstance(result, LoadoutError):
@@ -542,9 +538,7 @@ def _consume_blob_stream(
     return hasher.finish()
 
 
-def _open_extract_file(
-    destination: Path, rel_path: str, mode: int, created_dirs: set[Path]
-) -> int:
+def _open_extract_file(destination: Path, rel_path: str, mode: int, created_dirs: set[Path]) -> int:
     target = destination / rel_path
     parent = target.parent
     if parent != destination and parent not in created_dirs:
