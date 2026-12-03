@@ -1,0 +1,234 @@
+"""Tests for Review authority, sticky revocations, Skill diffs, and Preparations."""
+
+import json
+import os
+import tempfile
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+
+from agent_loadout.config import parse_desired, parse_locations
+from agent_loadout.diff import diff_skill_trees
+from agent_loadout.errors import ErrorCode, LoadoutError
+from agent_loadout.locks import LockGuard, hold_locks
+from agent_loadout.model import (
+    DesiredPolicy,
+    DirectoryProvenance,
+    MachineBindings,
+    SkillSubject,
+    TreeIdentity,
+)
+from agent_loadout.paths import ResolvedPaths, resolve_paths
+from agent_loadout.preparations import (
+    ApprovalResult,
+    Preparation,
+    approve_preparation,
+    load_preparation,
+    prepare_directory,
+    resolve_selection,
+)
+from agent_loadout.reviews import (
+    ApprovalFact,
+    RevocationFact,
+    append_approvals,
+    append_revocation,
+    encode_reviews,
+    load_reviews,
+    parse_reviews,
+)
+
+
+def _isolated_paths(root: Path) -> ResolvedPaths:
+    paths = resolve_paths(
+        {
+            "HOME": str(root / "home"),
+            "XDG_CONFIG_HOME": str(root / "cfg"),
+            "XDG_STATE_HOME": str(root / "state"),
+            "XDG_CACHE_HOME": str(root / "cache"),
+            "XDG_DATA_HOME": str(root / "data"),
+        }
+    )
+    assert isinstance(paths, ResolvedPaths)
+    return paths
+
+
+class ReviewsTests(unittest.TestCase):
+    def test_approvals_roundtrip_and_sticky_revocations_override_approvals(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            paths = _isolated_paths(Path(directory).resolve())
+            subject = SkillSubject(
+                name="alpha",
+                provider="local",
+                provenance=DirectoryProvenance("/srv/skills", "alpha"),
+                tree=TreeIdentity(2, "a" * 64),
+            )
+            fact = ApprovalFact(
+                subject=subject,
+                preparation_id="1" * 64,
+                recorded_at="2026-12-03T00:00:00Z",
+            )
+
+            with hold_locks(paths) as guard:
+                assert isinstance(guard, LockGuard)
+                added = append_approvals(guard, [fact])
+                assert not isinstance(added, LoadoutError)
+                authority, pairs = added
+                self.assertEqual(pairs, ((subject, fact.approval_id),))
+
+                # Retrying the same approval reuses the original ID without duplicating.
+                retried = append_approvals(guard, [fact])
+                assert not isinstance(retried, LoadoutError)
+                self.assertEqual(retried[1], pairs)
+                self.assertEqual(len(retried[0].approvals), 1)
+
+                authorized = authority.authorize({"alpha": subject})
+                assert not isinstance(authorized, LoadoutError)
+                self.assertEqual(dict(authorized), {"alpha": fact.approval_id})
+
+                # Roundtrip parsing preserves exact facts.
+                reparsed = parse_reviews(encode_reviews(authority))
+                self.assertEqual(reparsed, authority)
+
+                # Revocation permanently blocks even an already-approved tree.
+                revoked_authority = append_revocation(
+                    guard,
+                    RevocationFact(
+                        tree=subject.tree,
+                        reason="compromised",
+                        recorded_at="2026-12-03T01:00:00Z",
+                    ),
+                )
+                assert not isinstance(revoked_authority, LoadoutError)
+                refused = revoked_authority.authorize({"alpha": subject})
+                assert isinstance(refused, LoadoutError)
+                self.assertEqual(refused.code, ErrorCode.REVOKED)
+
+                loaded = load_reviews(paths.reviews_path)
+                self.assertEqual(loaded, revoked_authority)
+
+
+class DiffAndPreparationTests(unittest.TestCase):
+    def test_diff_detects_text_mode_and_binary_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            before = root / "before"
+            after = root / "after"
+            before.mkdir()
+            after.mkdir()
+
+            (before / "SKILL.md").write_bytes(b"---\nname: alpha\n---\nOld line\n")
+            (after / "SKILL.md").write_bytes(b"---\nname: alpha\n---\nNew line\n")
+            (before / "run.sh").write_bytes(b"echo hi\n")
+            (after / "run.sh").write_bytes(b"echo hi\n")
+            os.chmod(before / "run.sh", 0o644)
+            os.chmod(after / "run.sh", 0o755)
+            (after / "blob.bin").write_bytes(b"\x00\xff\xfe")
+
+            changes = {item.path: item for item in diff_skill_trees(before, after)}
+            self.assertEqual(changes["SKILL.md"].kind, "modified")
+            assert changes["SKILL.md"].text_diff is not None
+            self.assertIn("-Old line", changes["SKILL.md"].text_diff)
+            self.assertIn("+New line", changes["SKILL.md"].text_diff)
+            self.assertEqual(changes["run.sh"].kind, "mode_only")
+            self.assertTrue(changes["blob.bin"].binary_or_unsafe)
+
+    def test_prepare_approve_by_name_and_opt_in_write_desired(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            paths = _isolated_paths(root)
+            paths.config_root.mkdir(parents=True)
+
+            source = root / "source"
+            (source / "alpha").mkdir(parents=True)
+            (source / "alpha" / "SKILL.md").write_bytes(b"---\nname: alpha\n---\nHello\n")
+
+            desired_doc = {
+                "schema_version": 2,
+                "sources": {"local": {"kind": "directory"}},
+                "library": {},
+                "loadout": {"shared": [], "additions": {}},
+            }
+            locations_doc = {
+                "schema_version": 2,
+                "directory_roots": {"local": str(source)},
+                "harness_bindings": {},
+            }
+            paths.desired_path.write_bytes(json.dumps(desired_doc).encode("utf-8"))
+            desired = parse_desired(paths.desired_path.read_bytes())
+            assert isinstance(desired, DesiredPolicy)
+            locations = parse_locations(json.dumps(locations_doc), desired)
+            assert isinstance(locations, MachineBindings)
+
+            fixed_now = datetime(2026, 12, 3, 12, 0, 0, tzinfo=UTC)
+            with hold_locks(paths) as guard:
+                assert isinstance(guard, LockGuard)
+                prep = prepare_directory(guard, desired, locations, "local", now=fixed_now)
+                assert isinstance(prep, Preparation), prep
+                self.assertEqual(len(prep.skills), 1)
+                self.assertEqual(prep.skills[0].subject.name, "alpha")
+
+                loaded = load_preparation(paths, prep.preparation_id)
+                assert isinstance(loaded, Preparation), loaded
+                self.assertEqual(loaded.preparation_id, prep.preparation_id)
+
+                # Approve by clean skill name with opt-in --write-desired.
+                approved = approve_preparation(
+                    guard,
+                    desired,
+                    locations,
+                    prep.preparation_id,
+                    ["alpha"],
+                    write_desired=True,
+                    now=fixed_now,
+                )
+                assert isinstance(approved, ApprovalResult), approved
+                self.assertTrue(approved.wrote_desired)
+
+                reread = parse_desired(paths.desired_path.read_bytes())
+                assert isinstance(reread, DesiredPolicy), reread
+                self.assertIn("alpha", reread.providers["local"].entries)
+
+    def test_ambiguous_skill_name_requires_relative_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            paths = _isolated_paths(root)
+            source = root / "source"
+            for rel in ("one", "two"):
+                (source / rel).mkdir(parents=True)
+                (source / rel / "SKILL.md").write_bytes(b"---\nname: dup\n---\nSame\n")
+
+            desired = parse_desired(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "sources": {"local": {"kind": "directory"}},
+                        "library": {},
+                        "loadout": {"shared": [], "additions": {}},
+                    }
+                )
+            )
+            assert isinstance(desired, DesiredPolicy)
+            locations = parse_locations(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "directory_roots": {"local": str(source)},
+                        "harness_bindings": {},
+                    }
+                ),
+                desired,
+            )
+            assert isinstance(locations, MachineBindings)
+
+            with hold_locks(paths) as guard:
+                assert isinstance(guard, LockGuard)
+                prep = prepare_directory(guard, desired, locations, "local")
+                assert isinstance(prep, Preparation), prep
+
+                ambiguous = resolve_selection(prep, ["dup"])
+                assert isinstance(ambiguous, LoadoutError)
+                self.assertEqual(ambiguous.code, ErrorCode.INVALID_POLICY)
+
+                exact = resolve_selection(prep, ["one"])
+                assert not isinstance(exact, LoadoutError), exact
+                self.assertEqual(exact[0].path, "one")

@@ -3,6 +3,7 @@
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol, final
 
 from .errors import ErrorCode, LoadoutError
@@ -12,6 +13,7 @@ from .filesystem import (
     FileConsumer,
     UnsafeTreeError,
     UnsupportedRuntimeError,
+    copy_tree,
     inspect_tree,
     open_directory_root,
 )
@@ -86,6 +88,69 @@ def inspect_skill(
             tree=observed.tree,
         )
     )
+
+
+def observe_directory_skill(
+    root_fd: int, relative_path: str, *, diagnostic_path: str
+) -> tuple[str, TreeIdentity] | LoadoutError:
+    """Hash a checked Skill directory and extract its declared SKILL.md name."""
+    metadata = SkillMetadataConsumer()
+    try:
+        digest = _inspect_skill_tree(root_fd, relative_path, metadata)
+    except (
+        UnsupportedRuntimeError,
+        UnsafeTreeError,
+        ChangedTreeError,
+        RecursionError,
+        UnicodeDecodeError,
+        OSError,
+    ) as exc:
+        return _map_skill_io_error(exc, diagnostic_path)
+
+    try:
+        declared_name = metadata.parse_name()
+    except ValueError as exc:
+        return LoadoutError(ErrorCode.SOURCE_MISMATCH, diagnostic_path, str(exc))
+
+    return declared_name, TreeIdentity(TREE_HASH_VERSION, digest.hex())
+
+
+def copy_directory_skill(
+    root_fd: int, relative_path: str, destination: Path, *, diagnostic_path: str
+) -> tuple[str, TreeIdentity] | LoadoutError:
+    """Copy a checked Skill directory while computing its v2 hash and declared name."""
+    metadata = SkillMetadataConsumer()
+
+    def file_consumer_factory(name: str, mode: int, is_root_entry: bool) -> FileConsumer[bytes]:
+        primary = FileHashConsumer(mode)
+        if is_root_entry and name == "SKILL.md":
+            return _ObservedFileConsumer(primary, observers=(metadata,))
+        return primary
+
+    try:
+        digest = copy_tree(
+            root_fd,
+            relative_path,
+            destination,
+            file_consumer_factory=file_consumer_factory,
+            directory_consumer_factory=DirectoryHashConsumer,
+        )
+    except (
+        UnsupportedRuntimeError,
+        UnsafeTreeError,
+        ChangedTreeError,
+        RecursionError,
+        UnicodeDecodeError,
+        OSError,
+    ) as exc:
+        return _map_skill_io_error(exc, diagnostic_path)
+
+    try:
+        declared_name = metadata.parse_name()
+    except ValueError as exc:
+        return LoadoutError(ErrorCode.SOURCE_MISMATCH, diagnostic_path, str(exc))
+
+    return declared_name, TreeIdentity(TREE_HASH_VERSION, digest.hex())
 
 
 def _selected_tree(
@@ -255,3 +320,21 @@ def _unsafe_tree_error[Node](path: Address[Node], message: str) -> LoadoutError:
 
 def _io_error[Node](path: Address[Node], message: str) -> LoadoutError:
     return LoadoutError.at(ErrorCode.IO_FAILURE, path, message)
+
+
+def _map_skill_io_error(exc: Exception, diagnostic_path: str) -> LoadoutError:
+    if isinstance(exc, UnsupportedRuntimeError):
+        return LoadoutError(ErrorCode.UNSUPPORTED_RUNTIME, "$", str(exc))
+    if isinstance(exc, UnsafeTreeError):
+        return LoadoutError(ErrorCode.UNSAFE_TREE, diagnostic_path, str(exc))
+    if isinstance(exc, RecursionError):
+        return LoadoutError(ErrorCode.UNSAFE_TREE, diagnostic_path, _TREE_TOO_DEEP)
+    if isinstance(exc, ChangedTreeError):
+        return LoadoutError(ErrorCode.SOURCE_MISMATCH, diagnostic_path, str(exc))
+    if isinstance(exc, UnicodeDecodeError):
+        return LoadoutError(
+            ErrorCode.SOURCE_MISMATCH, diagnostic_path, _SKILL_NOT_UTF8.format(cause=exc)
+        )
+    return LoadoutError(
+        ErrorCode.IO_FAILURE, diagnostic_path, _CANNOT_INSPECT_SKILL.format(cause=exc)
+    )

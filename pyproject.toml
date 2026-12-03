@@ -6,10 +6,13 @@ build-backend = "hatchling.build"
 [project]
 name = "agent-loadout"
 version = "0.5.0.dev0"
-description = "Agent Loadout rewrite domain model"
+description = "Reviewed personal agent Skill Library and cross-Harness Loadout publisher"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = []
+
+[project.scripts]
+agent-loadout = "agent_loadout.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent_loadout"]

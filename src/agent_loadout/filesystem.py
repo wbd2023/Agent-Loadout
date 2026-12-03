@@ -1,4 +1,4 @@
-"""Inspect trees through pinned, no-follow descriptors with caller-owned processing.
+"""Inspect, copy, and atomically update trees and files through no-follow descriptors.
 
 Keep descriptor cleanup in each owning frame: entering another Python context or helper
 after acquisition can exhaust recursion before the descriptor is protected or closed.
@@ -6,11 +6,13 @@ after acquisition can exhaust recursion before the descriptor is protected or cl
 
 import errno
 import os
+import secrets
 import stat
 import sys
 from abc import abstractmethod
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Protocol
 
 from .path_syntax import parse_absolute, parse_relative
@@ -19,6 +21,9 @@ _READ_CHUNK_BYTES = 1024 * 1024
 
 _PIN_DIRECTORY_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _PIN_ENTRY_FLAGS = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
+_READ_FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+_READ_DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+_WRITE_NEW_FLAGS = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 _UTF8_FILESYSTEM_REQUIRED = (
     "Filesystem inspection requires UTF-8 filename encoding with surrogateescape; "
@@ -35,6 +40,9 @@ _ENTRY_REPLACED = "filesystem entry was replaced during inspection"
 _ENTRY_TYPE_CHANGED = "filesystem entry changed type during inspection"
 _UNSUPPORTED_MODE_BITS = "Skill tree contains unsupported mode bits"
 _ENTRY_CHANGED = "filesystem entry changed during inspection"
+_UNREADABLE_COPY_MODE = "copied entry mode is not readable by its owner"
+_REGULAR_FILE_REQUIRED = "expected a regular file without following links"
+_REAL_DIRECTORY_REQUIRED = "expected a real directory without following links"
 
 
 class UnsupportedRuntimeError(Exception):
@@ -125,6 +133,152 @@ def inspect_tree[Result](
                     raise ChangedTreeError(_DIRECTORY_SELECTION_CHANGED)
 
     return result
+
+
+def copy_tree[Result](
+    root_fd: int,
+    relative_path: str,
+    destination: Path,
+    *,
+    file_consumer_factory: Callable[[str, int, bool], FileConsumer[Result]],
+    directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]],
+) -> Result:
+    """
+    Copy a checked tree into a new destination directory while streaming to consumers.
+
+    Destination must not already exist; its parent must be an existing real directory.
+    File and directory permissions are preserved after children are written and synced.
+    """
+    _require_utf8_runtime()
+    path = parse_relative(relative_path)
+    if path is None:
+        raise UnsafeTreeError(_RELATIVE_SKILL_PATH_REQUIRED)
+
+    components = path.parts
+    parent_fd = os.open(destination.parent, _READ_DIR_FLAGS)
+    try:
+        with _open_pinned_directory_path(root_fd, components) as pinned_fd:
+            result = _copy_directory(
+                pinned_fd,
+                parent_fd,
+                destination.name,
+                file_consumer_factory=file_consumer_factory,
+                directory_consumer_factory=directory_consumer_factory,
+                is_root=True,
+            )
+            if components:
+                with _open_pinned_directory_path(root_fd, components) as reopened_fd:
+                    if not os.path.samestat(os.fstat(pinned_fd), os.fstat(reopened_fd)):
+                        raise ChangedTreeError(_DIRECTORY_SELECTION_CHANGED)
+        os.fsync(parent_fd)
+    finally:
+        os.close(parent_fd)
+
+    return result
+
+
+def scan_directory_skills(root_fd: int) -> tuple[str, ...]:
+    """
+    Discover relative paths of Skill roots (directories containing a regular SKILL.md).
+
+    Stops descending once a Skill root is found so nested files remain payload.
+    Refuses symlinks and unsupported entry types along the discovery walk.
+    """
+    _require_utf8_runtime()
+    found: list[str] = []
+    with _open_pinned_directory_path(root_fd, ()) as pinned_fd:
+        _scan_skills_directory(pinned_fd, (), found)
+
+    found.sort()
+    return tuple(found)
+
+
+def ensure_directory(path: Path, *, mode: int = 0o700) -> None:
+    """Create missing directories and require the leaf to be a real directory."""
+    path.mkdir(mode=mode, parents=True, exist_ok=True)
+    state = os.lstat(path)
+    if not stat.S_ISDIR(state.st_mode):
+        raise OSError(errno.ENOTDIR, _REAL_DIRECTORY_REQUIRED, str(path))
+
+
+def read_bytes_no_follow(path: Path) -> bytes:
+    """Read a complete regular file without following a symlink at the leaf."""
+    fd = os.open(path, _READ_FILE_FLAGS)
+    try:
+        state = os.fstat(fd)
+        if not stat.S_ISREG(state.st_mode):
+            raise OSError(errno.EINVAL, _REGULAR_FILE_REQUIRED, str(path))
+
+        chunks: list[bytes] = []
+        for chunk in _read_chunks(fd):
+            chunks.append(chunk)
+
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def write_bytes_atomic(path: Path, data: bytes, *, mode: int = 0o600) -> None:
+    """Write bytes to a sibling temporary file, fsync, atomically replace, and sync parent."""
+    parent_fd = os.open(path.parent, _READ_DIR_FLAGS)
+    temp_name = f".{path.name}.{secrets.token_hex(8)}.tmp"
+    created = False
+
+    try:
+        fd = os.open(temp_name, _WRITE_NEW_FLAGS, mode, dir_fd=parent_fd)
+        created = True
+        try:
+            _write_all(fd, data)
+            os.fchmod(fd, mode)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+        os.replace(temp_name, path.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        created = False
+        os.fsync(parent_fd)
+    except BaseException:
+        if created:
+            try:
+                os.unlink(temp_name, dir_fd=parent_fd)
+            except OSError:
+                pass
+        raise
+    finally:
+        os.close(parent_fd)
+
+
+def replace_symlink_atomic(link_path: Path, target: str) -> None:
+    """Atomically create or replace a symlink via a sibling temporary link and sync parent."""
+    parent_fd = os.open(link_path.parent, _READ_DIR_FLAGS)
+    temp_name = f".{link_path.name}.{secrets.token_hex(8)}.lnk"
+    created = False
+
+    try:
+        os.symlink(target, temp_name, dir_fd=parent_fd)
+        created = True
+        os.replace(temp_name, link_path.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        created = False
+        os.fsync(parent_fd)
+    except BaseException:
+        if created:
+            try:
+                os.unlink(temp_name, dir_fd=parent_fd)
+            except OSError:
+                pass
+        raise
+    finally:
+        os.close(parent_fd)
+
+
+def remove_tree_no_follow(path: Path) -> None:
+    """Remove a real directory tree iteratively without following symlinks."""
+    parent_fd = os.open(path.parent, _READ_DIR_FLAGS)
+    try:
+        _remove_directory_at(parent_fd, path.name)
+        os.fsync(parent_fd)
+    finally:
+        os.close(parent_fd)
 
 
 def _require_utf8_runtime() -> None:
@@ -237,10 +391,177 @@ def _inspect_entry[Result](
             BaseException.add_note(primary, f"Descriptor {pinned_fd} close failed: {exc}")
 
 
+def _copy_directory[Result](
+    pinned_fd: int,
+    dest_parent_fd: int,
+    dest_name: str,
+    *,
+    file_consumer_factory: Callable[[str, int, bool], FileConsumer[Result]],
+    directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]],
+    is_root: bool,
+) -> Result:
+    with _open_checked_entry(pinned_fd, directory=True) as (readable_fd, mode):
+        if mode & 0o500 != 0o500:
+            raise UnsafeTreeError(_UNREADABLE_COPY_MODE)
+
+        os.mkdir(dest_name, 0o700, dir_fd=dest_parent_fd)
+        dest_fd = os.open(dest_name, _READ_DIR_FLAGS, dir_fd=dest_parent_fd)
+        try:
+            consumer = directory_consumer_factory(mode)
+            for name in os.listdir(readable_fd):
+                value = _copy_entry(
+                    readable_fd,
+                    name,
+                    dest_fd,
+                    file_consumer_factory=file_consumer_factory,
+                    directory_consumer_factory=directory_consumer_factory,
+                    is_root_entry=is_root,
+                )
+                consumer.add(name, value)
+
+            os.fchmod(dest_fd, mode)
+            os.fsync(dest_fd)
+            return consumer.finish()
+        finally:
+            os.close(dest_fd)
+
+
+def _copy_entry[Result](
+    parent_fd: int,
+    name: str,
+    dest_parent_fd: int,
+    *,
+    file_consumer_factory: Callable[[str, int, bool], FileConsumer[Result]],
+    directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]],
+    is_root_entry: bool,
+) -> Result:
+    primary: BaseException | None = None
+    pinned_fd = os.open(name, _PIN_ENTRY_FLAGS, dir_fd=parent_fd)
+
+    try:
+        state = os.fstat(pinned_fd)
+        if stat.S_ISDIR(state.st_mode):
+            return _copy_directory(
+                pinned_fd,
+                dest_parent_fd,
+                name,
+                file_consumer_factory=file_consumer_factory,
+                directory_consumer_factory=directory_consumer_factory,
+                is_root=False,
+            )
+
+        if not stat.S_ISREG(state.st_mode):
+            raise UnsafeTreeError(_UNSUPPORTED_ENTRY.format(name=name))
+
+        with _open_checked_entry(pinned_fd, directory=False) as (readable_fd, mode):
+            if mode & 0o400 != 0o400:
+                raise UnsafeTreeError(_UNREADABLE_COPY_MODE)
+
+            consumer = file_consumer_factory(name, mode, is_root_entry)
+            out_fd = os.open(name, _WRITE_NEW_FLAGS, 0o600, dir_fd=dest_parent_fd)
+            try:
+                for chunk in _read_chunks(readable_fd):
+                    _write_all(out_fd, chunk)
+                    consumer.update(chunk)
+
+                os.fchmod(out_fd, mode)
+                os.fsync(out_fd)
+            finally:
+                os.close(out_fd)
+
+            return consumer.finish()
+    except BaseException as exc:
+        primary = exc
+        raise
+    finally:
+        try:
+            os.close(pinned_fd)
+        except OSError as exc:
+            if primary is None:
+                raise
+            BaseException.add_note(primary, f"Descriptor {pinned_fd} close failed: {exc}")
+
+
+def _scan_skills_directory(pinned_fd: int, parts: tuple[str, ...], found: list[str]) -> None:
+    with _open_checked_entry(pinned_fd, directory=True) as (readable_fd, _mode):
+        names = os.listdir(readable_fd)
+        if "SKILL.md" in names:
+            markdown_fd = os.open("SKILL.md", _PIN_ENTRY_FLAGS, dir_fd=readable_fd)
+            try:
+                if stat.S_ISREG(os.fstat(markdown_fd).st_mode):
+                    found.append("/".join(parts) if parts else ".")
+                    return
+            finally:
+                os.close(markdown_fd)
+
+        for name in names:
+            child_fd = os.open(name, _PIN_ENTRY_FLAGS, dir_fd=readable_fd)
+            try:
+                child_mode = os.fstat(child_fd).st_mode
+                if stat.S_ISDIR(child_mode):
+                    _scan_skills_directory(child_fd, (*parts, name), found)
+                elif not stat.S_ISREG(child_mode):
+                    raise UnsafeTreeError(_UNSUPPORTED_ENTRY.format(name=name))
+            finally:
+                os.close(child_fd)
+
+
+def _remove_directory_at(root_parent_fd: int, root_name: str) -> None:
+    root_fd = _open_removable_directory(root_parent_fd, root_name)
+    stack: list[tuple[int, str, int, Iterator[str]]] = [
+        (root_parent_fd, root_name, root_fd, iter(os.listdir(root_fd)))
+    ]
+
+    try:
+        while stack:
+            parent_fd, name, dir_fd, names = stack[-1]
+            child = next(names, None)
+            if child is None:
+                stack.pop()
+                os.close(dir_fd)
+                os.rmdir(name, dir_fd=parent_fd)
+                continue
+
+            child_state = os.lstat(child, dir_fd=dir_fd)
+            if stat.S_ISDIR(child_state.st_mode):
+                child_fd = _open_removable_directory(dir_fd, child)
+                stack.append((dir_fd, child, child_fd, iter(os.listdir(child_fd))))
+            else:
+                os.unlink(child, dir_fd=dir_fd)
+    except BaseException:
+        for _, _, dir_fd, _ in reversed(stack):
+            try:
+                os.close(dir_fd)
+            except OSError:
+                pass
+        raise
+
+
+def _open_removable_directory(parent_fd: int, name: str) -> int:
+    pinned_fd = os.open(name, _PIN_DIRECTORY_FLAGS, dir_fd=parent_fd)
+    try:
+        state = os.fstat(pinned_fd)
+        mode = stat.S_IMODE(state.st_mode)
+        if mode & 0o700 != 0o700:
+            os.chmod(f"/proc/self/fd/{pinned_fd}", mode | 0o700)
+        return os.open(
+            f"/proc/self/fd/{pinned_fd}", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
+        )
+    finally:
+        os.close(pinned_fd)
+
+
 def _read_chunks(fd: int) -> Iterator[bytes]:
     """Stream the complete original bytes without interpreting them."""
     while chunk := os.read(fd, _READ_CHUNK_BYTES):
         yield chunk
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    written = 0
+    while written < len(view):
+        written += os.write(fd, view[written:])
 
 
 @contextmanager

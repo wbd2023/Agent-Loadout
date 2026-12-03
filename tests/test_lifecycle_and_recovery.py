@@ -1,0 +1,304 @@
+"""Tests for Plans, Publication, Rollback, Revocation blocking, Prune, and SIGKILL Recovery."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from agent_loadout.config import parse_desired, parse_locations
+from agent_loadout.errors import ErrorCode, LoadoutError
+from agent_loadout.locks import LockGuard, hold_locks
+from agent_loadout.model import DesiredPolicy, MachineBindings, TreeIdentity
+from agent_loadout.paths import ResolvedPaths, resolve_paths
+from agent_loadout.plans import (
+    Plan,
+    build_publish_plan,
+    build_rollback_plan,
+    load_plan,
+    save_plan,
+)
+from agent_loadout.preparations import (
+    ApprovalResult,
+    Preparation,
+    approve_preparation,
+    prepare_directory,
+)
+from agent_loadout.publish import PublishResult, execute_plan, find_in_progress_journal
+from agent_loadout.recovery import (
+    PrunePlan,
+    PruneResult,
+    RecoveryResult,
+    VerificationReport,
+    apply_prune,
+    plan_prune,
+    recover_interrupted,
+    verify_installation,
+)
+from agent_loadout.reviews import RevocationFact, append_revocation
+
+_FAULT_HARNESS = """
+import json, os, signal, sys
+from pathlib import Path
+
+from agent_loadout.config import parse_desired, parse_locations
+from agent_loadout.locks import LockGuard, hold_locks
+from agent_loadout.paths import ResolvedPaths, resolve_paths
+from agent_loadout.plans import Plan, load_plan
+from agent_loadout.publish import execute_plan
+
+mode = sys.argv[1]
+plan_id = sys.argv[2]
+killed_after = False
+
+def audit(event, args):
+    global killed_after
+    if event == "os.rename" and len(args) >= 2 and args[1] in ("current", b"current"):
+        if mode == "before":
+            os.kill(os.getpid(), signal.SIGKILL)
+        elif mode == "after":
+            killed_after = True
+
+def profile(_frame, event, func):
+    if killed_after and event == "c_return" and func is os.replace:
+        os.kill(os.getpid(), signal.SIGKILL)
+
+sys.addaudithook(audit)
+if mode == "after":
+    sys.setprofile(profile)
+
+paths = resolve_paths()
+assert isinstance(paths, ResolvedPaths)
+plan = load_plan(paths, plan_id)
+assert isinstance(plan, Plan)
+with hold_locks(paths) as guard:
+    assert isinstance(guard, LockGuard)
+    execute_plan(guard, plan)
+"""
+
+
+class LifecycleAndRecoveryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.home = self.root / "home"
+        (self.home / ".agents").mkdir(parents=True)
+        (self.home / ".claude").mkdir(parents=True)
+        self.source = self.root / "source"
+        self.source.mkdir()
+
+        self.env = {
+            **os.environ,
+            "HOME": str(self.home),
+            "XDG_CONFIG_HOME": str(self.root / "cfg"),
+            "XDG_STATE_HOME": str(self.root / "state"),
+            "XDG_CACHE_HOME": str(self.root / "cache"),
+            "XDG_DATA_HOME": str(self.root / "data"),
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+        }
+        paths = resolve_paths(self.env)
+        assert isinstance(paths, ResolvedPaths)
+        self.paths = paths
+        self.paths.config_root.mkdir(parents=True)
+
+        self._write_config(shared=[], claude=[])
+
+    def _write_config(
+        self,
+        *,
+        shared: list[str],
+        claude: list[str],
+        extra_bindings: dict[str, object] | None = None,
+    ) -> tuple[DesiredPolicy, MachineBindings]:
+        desired_doc = {
+            "schema_version": 2,
+            "sources": {"local": {"kind": "directory"}},
+            "library": {},
+            "loadout": {"shared": shared, "additions": {"claude": claude}},
+        }
+        if self.paths.desired_path.exists():
+            existing = json.loads(self.paths.desired_path.read_bytes())
+            desired_doc["library"] = existing["library"]
+
+        self.paths.desired_path.write_bytes(json.dumps(desired_doc).encode("utf-8"))
+        bindings: dict[str, object] = {
+            "shared": {
+                "path": str(self.home / ".agents" / "skills"),
+                "view": {"kind": "shared"},
+            },
+            "claude": {
+                "path": str(self.home / ".claude" / "skills"),
+                "view": {"kind": "effective", "addition_set": "claude"},
+            },
+        }
+        if extra_bindings is not None:
+            bindings = extra_bindings
+        locations_doc = {
+            "schema_version": 2,
+            "directory_roots": {"local": str(self.source)},
+            "harness_bindings": bindings,
+        }
+        self.paths.locations_path.write_bytes(json.dumps(locations_doc).encode("utf-8"))
+        return self._load_config()
+
+    def _load_config(self) -> tuple[DesiredPolicy, MachineBindings]:
+        desired = parse_desired(self.paths.desired_path.read_bytes())
+        assert isinstance(desired, DesiredPolicy), desired
+        locations = parse_locations(self.paths.locations_path.read_bytes(), desired)
+        assert isinstance(locations, MachineBindings), locations
+        return desired, locations
+
+    def _publish_skill_version(self, body: bytes) -> PublishResult:
+        skill_dir = self.source / "alpha"
+        skill_dir.mkdir(parents=True, exist_ok=True)
+        (skill_dir / "SKILL.md").write_bytes(body)
+
+        desired, locations = self._load_config()
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            prep = prepare_directory(guard, desired, locations, "local")
+            assert isinstance(prep, Preparation), prep
+            approved = approve_preparation(
+                guard, desired, locations, prep.preparation_id, ["alpha"], write_desired=True
+            )
+            assert isinstance(approved, ApprovalResult), approved
+
+        desired, locations = self._write_config(shared=["alpha"], claude=[])
+        plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(plan, Plan), plan
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            saved = save_plan(guard, plan)
+            assert isinstance(saved, Path), saved
+            loaded = load_plan(self.paths, plan.plan_id)
+            self.assertEqual(loaded, plan)
+            result = execute_plan(guard, plan)
+            assert isinstance(result, PublishResult), result
+            return result
+
+    def test_publish_update_rollback_verify_revocation_and_prune(self) -> None:
+        first = self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
+        second = self._publish_skill_version(b"---\nname: alpha\n---\nVersion 2\n")
+        self.assertNotEqual(first.publication.generation_id, second.publication.generation_id)
+
+        report = verify_installation(self.paths)
+        assert isinstance(report, VerificationReport), report
+        self.assertEqual(report.generation_id, second.publication.generation_id)
+        self.assertIn(
+            b"Version 2",
+            (self.home / ".agents" / "skills" / "alpha" / "SKILL.md").read_bytes(),
+        )
+
+        # Rollback back to Version 1 reuses the existing generation with zero copying.
+        rollback_plan = build_rollback_plan(self.paths)
+        assert isinstance(rollback_plan, Plan), rollback_plan
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            rolled = execute_plan(guard, rollback_plan)
+            assert isinstance(rolled, PublishResult), rolled
+            self.assertTrue(rolled.reused_generation)
+            self.assertEqual(rolled.publication.generation_id, first.publication.generation_id)
+
+        self.assertIn(
+            b"Version 1",
+            (self.home / ".claude" / "skills" / "alpha" / "SKILL.md").read_bytes(),
+        )
+
+        # Revoking Version 2 permanently prevents rolling back to it.
+        v2_hash = second.publication.generation_id
+        self.assertTrue((self.paths.generations_dir / v2_hash).is_dir())
+        desired, _ = self._load_config()
+        v2_desc = json.loads(
+            (self.paths.generations_dir / v2_hash / "generation.json").read_bytes()
+        )
+        v2_tree_sha = v2_desc["library"]["alpha"]["subject"]["tree"]["sha256"]
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            append_revocation(
+                guard,
+                RevocationFact(
+                    tree=TreeIdentity(2, v2_tree_sha),
+                    reason="bad update",
+                    recorded_at="2026-12-03T12:00:00Z",
+                ),
+            )
+
+        blocked = build_rollback_plan(self.paths)
+        assert isinstance(blocked, LoadoutError)
+        self.assertEqual(blocked.code, ErrorCode.REVOKED)
+
+        # Prune removes unreferenced generations and old preparations when confirmed.
+        prune = plan_prune(self.paths, keep_recent=1)
+        assert isinstance(prune, PrunePlan), prune
+        self.assertFalse(prune.is_empty)
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            pruned = apply_prune(guard, prune)
+            assert isinstance(pruned, PruneResult), pruned
+            self.assertGreaterEqual(len(pruned.removed_preparations), 1)
+
+    def test_sigkill_before_and_after_current_swap_recovers_idempotently(self) -> None:
+        first = self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
+
+        # Prepare Version 2 and save its Plan.
+        (self.source / "alpha" / "SKILL.md").write_bytes(b"---\nname: alpha\n---\nVersion 2\n")
+        desired, locations = self._load_config()
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            prep = prepare_directory(guard, desired, locations, "local")
+            assert isinstance(prep, Preparation)
+            approved = approve_preparation(
+                guard, desired, locations, prep.preparation_id, ["alpha"], write_desired=True
+            )
+            assert isinstance(approved, ApprovalResult)
+        desired, locations = self._load_config()
+        plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(plan, Plan)
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            save_plan(guard, plan)
+
+        # Crash BEFORE current swap -> recover restores Version 1 cleanly.
+        killed_before = subprocess.run(
+            [sys.executable, "-c", _FAULT_HARNESS, "before", plan.plan_id],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(killed_before.returncode, 0)
+        pending = find_in_progress_journal(self.paths)
+        assert pending is not None and not isinstance(pending, LoadoutError)
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            restored = recover_interrupted(guard, confirm_attempt_id=pending.attempt_id)
+            assert isinstance(restored, RecoveryResult), restored
+            self.assertEqual(restored.outcome, "restored")
+            self.assertEqual(restored.generation_id, first.publication.generation_id)
+
+        self.assertIsInstance(verify_installation(self.paths), VerificationReport)
+
+        # Crash AFTER current swap -> recover settles Version 2 cleanly.
+        killed_after = subprocess.run(
+            [sys.executable, "-c", _FAULT_HARNESS, "after", plan.plan_id],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(killed_after.returncode, 0)
+        pending_after = find_in_progress_journal(self.paths)
+        assert pending_after is not None and not isinstance(pending_after, LoadoutError)
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            settled = recover_interrupted(guard, confirm_attempt_id=pending_after.attempt_id)
+            assert isinstance(settled, RecoveryResult), settled
+            self.assertEqual(settled.outcome, "committed")
+            self.assertEqual(settled.generation_id, plan.target_generation_id)
+
+        report = verify_installation(self.paths)
+        assert isinstance(report, VerificationReport), report
+        self.assertEqual(report.generation_id, plan.target_generation_id)

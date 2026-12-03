@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from . import model, schema
 from .errors import ErrorCode, LoadoutError
-from .fields import Address, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
+from .fields import Address, Record, SequenceNode, ValueNode
 from .model import (
     Additions,
     Archived,
@@ -29,14 +29,36 @@ from .model import (
     Shared,
     ViewSelection,
 )
-from .path_syntax import parse_absolute, parse_relative
-from .records import decode_json, encode_canonical_json, record_id
+from .records import (
+    check_absolute_path as _check_absolute_path,
+)
+from .records import (
+    check_fields as _check_fields,
+)
+from .records import (
+    check_hex as _check_hex,
+)
+from .records import (
+    check_name as _check_name,
+)
+from .records import (
+    check_object as _check_object,
+)
+from .records import (
+    check_record as _check_record,
+)
+from .records import (
+    check_relative_path as _check_relative_path,
+)
+from .records import (
+    decode_json,
+    encode_canonical_json,
+    record_id,
+)
 from .schema import Binding, Desired, LibraryEntry, Loadout, Locations, Source, View
 
 _DESIRED_ID_DOMAIN = b"agent-loadout-desired-v2"
 _LOCATIONS_ID_DOMAIN = b"agent-loadout-locations-v2"
-
-_HEX = "0123456789abcdef"
 
 _HOST_LABEL_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 _MAX_DNS_LABEL_LENGTH = 63
@@ -89,14 +111,7 @@ _SORTED_LOADOUT_REQUIRED = "Loadout names must be sorted"
 
 _NAME_ARRAY_REQUIRED = "expected name array"
 _UNIQUE_NAMES_REQUIRED = "names must be unique"
-_OBJECT_REQUIRED = "expected object"
-_STRING_OBJECT_KEYS_REQUIRED = "expected string object keys"
 _MISSING_REQUIRED_FIELD = "missing required field"
-_UNKNOWN_FIELD = "unknown field"
-_CLEAN_NAME_REQUIRED = "expected clean ASCII name"
-_LOWERCASE_HEX_REQUIRED = "expected {width}-character lowercase hex"
-_ABSOLUTE_PATH_REQUIRED = "expected normalised absolute POSIX path"
-_RELATIVE_PATH_REQUIRED = "expected normalised relative POSIX path"
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,9 +305,12 @@ def locations_id(locations: MachineBindings) -> str:
 
 
 def parse_view(
-    value: object, loadout: model.Loadout, *, address: Address[View] = schema.VIEW_CONTEXT
+    value: object,
+    loadout: model.Loadout | None,
+    *,
+    address: Address[View] = schema.VIEW_CONTEXT,
 ) -> ViewSelection | LoadoutError:
-    """Validate a View selector against the portable Loadout addition sets."""
+    """Validate a View selector, checking addition_set membership when loadout is given."""
     fields = _check_object(value, address)
     if isinstance(fields, LoadoutError):
         return fields
@@ -319,8 +337,10 @@ def parse_view(
     if isinstance(record, LoadoutError):
         return record
 
-    group = _check_addition_set(
-        record[View.addition_set], address[View.addition_set], loadout
+    group = (
+        _check_addition_set(record[View.addition_set], address[View.addition_set], loadout)
+        if loadout is not None
+        else _check_name(record[View.addition_set], address[View.addition_set])
     )
     if isinstance(group, LoadoutError):
         return group
@@ -861,75 +881,6 @@ def _library_entry_record[Selection: model.SkillSelection](
     if entry.former_names:
         record[LibraryEntry.former_names] = entry.former_names
     return record
-
-
-def _check_fields[Owner: RecordNode](
-    value: object,
-    address: Address[Owner],
-    *,
-    spec: RecordSpec[Owner],
-) -> Record[Owner] | LoadoutError:
-    fields = _check_object(value, address)
-    if isinstance(fields, LoadoutError):
-        return fields
-
-    return _check_record(Record[Owner](fields), address, spec=spec)
-
-
-def _check_record[Owner: RecordNode](
-    record: Record[Owner],
-    address: Address[Owner],
-    *,
-    spec: RecordSpec[Owner],
-) -> Record[Owner] | LoadoutError:
-    for field in spec.required:
-        if not record.has(field):
-            return _record_error(address[field], _MISSING_REQUIRED_FIELD)
-
-    extra = record.value.keys() - spec.allowed
-    if extra:
-        key = min(extra)
-        return _record_error(address.unknown_field(key), _UNKNOWN_FIELD)
-
-    return record
-
-
-def _check_object[Node](value: object, address: Address[Node]) -> dict[str, object] | LoadoutError:
-    if not isinstance(value, dict):
-        return _record_error(address, _OBJECT_REQUIRED)
-
-    if any(not isinstance(key, str) for key in cast(dict[object, object], value)):
-        return _record_error(address, _STRING_OBJECT_KEYS_REQUIRED)
-
-    return cast(dict[str, object], value)
-
-
-def _check_name[Node](value: object, address: Address[Node]) -> str | LoadoutError:
-    if not isinstance(value, str) or not model.is_clean_name(value):
-        return _record_error(address, _CLEAN_NAME_REQUIRED)
-
-    return value
-
-
-def _check_hex(value: object, address: Address[ValueNode], *, width: int) -> str | LoadoutError:
-    if not isinstance(value, str) or len(value) != width or any(char not in _HEX for char in value):
-        return _record_error(address, _LOWERCASE_HEX_REQUIRED.format(width=width))
-
-    return value
-
-
-def _check_absolute_path(value: object, address: Address[ValueNode]) -> str | LoadoutError:
-    if not isinstance(value, str) or parse_absolute(value) is None:
-        return _record_error(address, _ABSOLUTE_PATH_REQUIRED)
-
-    return value
-
-
-def _check_relative_path(value: object, address: Address[ValueNode]) -> str | LoadoutError:
-    if not isinstance(value, str) or parse_relative(value) is None:
-        return _record_error(address, _RELATIVE_PATH_REQUIRED)
-
-    return value
 
 
 def _record_error[Node](address: Address[Node], message: str) -> LoadoutError:

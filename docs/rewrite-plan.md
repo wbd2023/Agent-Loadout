@@ -23,8 +23,8 @@ desired.json + locations.json ---+-> plan -> apply -> immutable generations/<id>
   escapes, special mode bits, or in-read mutation) and verified with canonical tree-hash v2 and
   `SKILL.md` frontmatter name agreement.
 - Concurrent invocations are serialized by `locks.py`: sorted `flock` on both
-  `state_root/catalog.lock` and the `HOME`-side runtime lock, verifying `(runtime_root, state_root)`
-  in `installation.json`.
+  `state_root/catalog.lock` and `data_root/.lock`, verifying `(data_root, state_root)` in
+  `installation.json`.
 - Every state JSON file is written atomically (`temp -> fsync -> os.replace -> fsync parent`).
 - Every Generation is immutable and content-addressed (`generations/<gen-id>/`); `current` swaps
   atomically with one `os.replace`.
@@ -48,7 +48,7 @@ $XDG_CONFIG_HOME/agent-loadout/      # human-owned configuration
 
 $XDG_STATE_HOME/agent-loadout/       # private tool state (0700 dir, 0600 files)
   catalog.lock                       # persistent advisory flock inode (never unlinked)
-  installation.json                  # recorded (runtime_root, state_root) association
+  installation.json                  # recorded (data_root, state_root) association
   reviews.json                       # append-only exact approvals & sticky revocations
   observations.json                  # Milestone 2: Git first_observed_at & clock_floor
   publications.json                  # append-only Publication history for Rollback
@@ -59,8 +59,8 @@ $XDG_STATE_HOME/agent-loadout/       # private tool state (0700 dir, 0600 files)
 $XDG_CACHE_HOME/agent-loadout/
   sources/<repo-hash>.git            # Milestone 2: bare Git mirror caches (never discovered)
 
-$HOME/.agents/agent-loadout/         # published runtime
-  .lock                              # HOME-side flock inode (paired with catalog.lock)
+$XDG_DATA_HOME/agent-loadout/        # installed immutable data (~/.local/share/agent-loadout)
+  .lock                              # data-side flock inode (paired with catalog.lock)
   .staging/                          # temporary Generation build area (cleaned on commit/prune)
   generations/<gen-id>/
     generation.json                  # canonical Library + Loadout descriptor
@@ -128,9 +128,9 @@ $HOME/.agents/agent-loadout/         # published runtime
 ```
 
 Every Harness binding is a pure `HarnessBinding(path, view)` targeting
-`<runtime_root>/current/views/{shared | additions/<group> | effective/<group>}`.
+`<data_root>/current/views/{shared | additions/<group> | effective/<group>}`.
 OMP simply configures `skills.customDirectories` once to point at
-`~/.agents/agent-loadout/current/views/additions/omp`.
+`~/.local/share/agent-loadout/current/views/additions/omp`.
 
 ## Coding and validation conventions
 

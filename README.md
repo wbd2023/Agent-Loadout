@@ -9,14 +9,13 @@ for Python conventions, and [`architecture/`](architecture/) for the LikeC4 mode
 
 ## Status
 
-- **Implemented (`next` core):** Schema-2 portable `desired.json` and pure-`HarnessBinding`
-  `locations.json` parsing/encoding/identities, statically typed field/address diagnostics,
-  canonical tree-hash v2 streaming, `SKILL.md` frontmatter parsing, and pinned `O_NOFOLLOW`
-  Directory Skill inspection (`79` unit tests).
-- **Planned (Milestone 1):** Two-lock exclusion (`locks.py`), `reviews.json`, immutable layout-4
-  generations, pure `HarnessBinding` publishing, interactive + saved-ID
+- **Implemented (Milestone 1 — complete Directory lifecycle):** 100% XDG-pure placement
+  (`config`, `state`, `cache`, `data`), schema-2 portable `desired.json` and pure-`HarnessBinding`
+  `locations.json`, two-lock exclusion (`locks.py`), `reviews.json` approvals & sticky revocations,
+  display-safe tree diffs, immutable layout-4 generations, interactive + saved-ID
   `prepare`/`review`/`plan`/`apply`/`rollback`, idempotent `recover`, `verify`, and `prune`.
-- **Planned (Milestone 2):** Hardened bare-cache Git Source streaming and `observations.json` soak.
+- **Planned (Milestone 2):** Hardened bare-cache Git Source streaming (`git_source.py`) and
+  `observations.json` soak enforcement (`observations.py`).
 
 The live v0.4 tool remains untouched in the sibling `../current/` worktree.
 

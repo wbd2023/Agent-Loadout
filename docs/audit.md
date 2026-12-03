@@ -94,4 +94,5 @@ Authoritative design artifacts:
 ### AL-D014: Two-lock exclusion (`locks.py`)
 - **Status:** accepted ([ADR 0003](adr/0003-simplify-lifecycle-storage-and-harness-bindings.md))
 - **Decision:** Mutating commands hold sorted `flock` locks on both `state_root/catalog.lock` and
-  the `HOME`-side runtime lock, verifying `(runtime_root, state_root)` in `installation.json`.
+  `data_root/.lock` (`$XDG_DATA_HOME/agent-loadout/.lock`), verifying `(data_root, state_root)` in
+  `installation.json`.

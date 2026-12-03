@@ -68,18 +68,18 @@ model {
     // --- Storage, placement & source acquisition ---
 
     filesystem_mod = module 'filesystem.py' {
-      #partial
+      #implemented
       description 'Pinned O_NOFOLLOW tree inspection and copying, atomic file/symlink replacement, and safe tree removal.'
     }
 
     paths_mod = module 'paths.py' {
-      #planned #pure
-      description 'Standard XDG and HOME placement resolution for config, state, cache, and runtime roots.'
+      #implemented #pure
+      description 'Standard XDG placement resolution for config, state, cache, and data roots.'
     }
 
     locks_mod = module 'locks.py' {
-      #planned
-      description 'Lightweight two-lock exclusion: sorted flock on state_root and HOME locks plus (runtime_root, state_root) verification.'
+      #implemented
+      description 'Lightweight two-lock exclusion: sorted flock on state_root and data_root locks plus (data_root, state_root) verification.'
     }
 
     sources_mod = module 'sources.py' {
@@ -95,7 +95,7 @@ model {
     // --- Trust, Preparation & Review ---
 
     reviews_mod = module 'reviews.py' {
-      #planned
+      #implemented
       description 'Immutable exact approvals and sticky tree revocations in reviews.json; checks witnesses without reselection.'
     }
 
@@ -105,44 +105,44 @@ model {
     }
 
     diff_mod = module 'diff.py' {
-      #planned
+      #implemented
       description 'Display-safe file and mode diffs between installed and candidate Skill trees.'
     }
 
     preparations_mod = module 'preparations.py' {
-      #planned
+      #implemented
       description 'Candidate Preparation snapshots, diff assembly, Review approval orchestration, and opt-in desired.json updates.'
     }
 
     // --- Lifecycle, views & CLI ---
 
     generations_mod = module 'generations.py' {
-      #planned
+      #implemented
       description 'Immutable layout-4 Generation construction, view symlink materialisation, and offline verification.'
     }
 
     harnesses_mod = module 'harnesses.py' {
-      #planned
+      #implemented
       description 'Pure HarnessBinding lowering, overlap/conflict checks, and discovery link verification.'
     }
 
     plans_mod = module 'plans.py' {
-      #planned
+      #implemented
       description 'Pure transition diffing, saved Plans, and offline Rollback selection against publications.json and reviews.json.'
     }
 
     publish_mod = module 'publish.py' {
-      #planned
+      #implemented
       description 'Locked Plan execution: build/reuse Generation, write Attempt journal, update links if changed, atomic current swap.'
     }
 
     recovery_mod = module 'recovery.py' {
-      #planned
+      #implemented
       description 'Idempotent Recovery for an in-progress Attempt journal (restore before current swap or finish after swap) and Prune.'
     }
 
     cli_mod = module 'cli.py' {
-      #planned
+      #implemented
       description 'Interactive-first CLI (review, apply, rollback) plus saved-ID prepare/plan, status, revoke, recover, verify, and prune.'
     }
 
@@ -159,7 +159,7 @@ model {
     }
 
     installation_locks = store 'Installation Locks' {
-      description 'Sorted flock on state_root/catalog.lock and HOME runtime lock plus recorded (runtime_root, state_root) in installation.json.'
+      description 'Sorted flock on state_root/catalog.lock and data_root/.lock plus recorded (data_root, state_root) in installation.json.'
     }
 
     reviews_store = store 'reviews.json' {
@@ -197,7 +197,7 @@ model {
 
     current_link = path 'current' {
       #commit_point
-      description 'Single atomic symlink (~/.agents/agent-loadout/current -> generations/<id>); commit point for Publication and Rollback.'
+      description 'Single atomic symlink ($XDG_DATA_HOME/agent-loadout/current -> generations/<id>); commit point for Publication and Rollback.'
     }
 
     discovery_links = path 'Harness View Links' {
@@ -253,9 +253,8 @@ model {
   agent_loadout.preparations_mod -[writes]-> agent_loadout.desired_doc 'opt-in --write-desired'
 
   // --- Lifecycle & CLI layer ---
-  agent_loadout.generations_mod -> agent_loadout.filesystem_mod 'copies & verifies trees'
-  agent_loadout.generations_mod -> agent_loadout.integrity_mod 'verifies v2 hashes'
-  agent_loadout.generations_mod -> agent_loadout.metadata_mod 'verifies SKILL.md'
+  agent_loadout.generations_mod -> agent_loadout.sources_mod 'copies & verifies Skills'
+  agent_loadout.generations_mod -> agent_loadout.filesystem_mod 'stages & installs directories'
   agent_loadout.generations_mod -[writes]-> agent_loadout.generations_dir 'stages & installs'
   agent_loadout.harnesses_mod -> agent_loadout.model_mod 'lowers HarnessBindings'
   agent_loadout.harnesses_mod -[reads]-> agent_loadout.discovery_links 'checks preimages'
@@ -276,7 +275,7 @@ model {
   agent_loadout.recovery_mod -[writes]-> agent_loadout.journals_store 'resolves in_progress journal'
   agent_loadout.recovery_mod -[writes]-> agent_loadout.discovery_links 'restores or finishes links'
   agent_loadout.recovery_mod -[writes]-> agent_loadout.generations_dir 'prunes unreferenced Generations'
-  agent_loadout.cli_mod -> agent_loadout.paths_mod 'resolves XDG/HOME roots'
+  agent_loadout.cli_mod -> agent_loadout.paths_mod 'resolves XDG roots'
   agent_loadout.cli_mod -> agent_loadout.config_mod 'loads desired & locations'
   agent_loadout.cli_mod -> agent_loadout.preparations_mod 'runs prepare & review'
   agent_loadout.cli_mod -> agent_loadout.plans_mod 'runs plan & rollback planning'

@@ -31,14 +31,17 @@ Keep the portable-vs-machine configuration split from ADR 0002 and the core trus
 guarantees, while simplifying every overbuilt boundary on the `next` branch:
 
 1. **Two-lock exclusion (`locks.py`, ~60 lines):** Acquire `flock` on both `state_root/catalog.lock`
-   and the `HOME`-side runtime lock in canonical path order, then verify `(runtime_root,
-   state_root)` in `installation.json`. Retain `O_NOFOLLOW` pinned traversal/copying on untrusted
-   Skill trees and atomic `temp -> fsync -> os.replace` writes; drop the two-phase election,
-   `/proc/mountinfo` + `ioctl` casefold prover, and `FinalizationFailure` close-vector wrappers.
+   and `data_root/.lock` (`$XDG_DATA_HOME/agent-loadout/.lock`) in canonical path order, then verify
+   `(data_root, state_root)` in `installation.json`. Retain `O_NOFOLLOW` pinned traversal/copying on
+   untrusted Skill trees and atomic `temp -> fsync -> os.replace` writes; drop the two-phase
+   election, `/proc/mountinfo` + `ioctl` casefold prover, and `FinalizationFailure` close-vector
+   wrappers.
 2. **Pure `HarnessBinding` only:** Every entry in `locations.json` `harness_bindings` is a pure
-   `HarnessBinding(path, view)` symlink targeting `current/views/{shared|additions|effective}`.
+   `HarnessBinding(path, view)` symlink targeting
+   `$XDG_DATA_HOME/agent-loadout/current/views/{shared|additions|effective}`.
    Drop `ClaudeHomeBinding`, `OmpProfileBinding`, and all external harness CLI subprocesses (OMP
-   points `skills.customDirectories` once at `current/views/additions/<group>`).
+   points `skills.customDirectories` once at
+   `~/.local/share/agent-loadout/current/views/additions/<group>`).
 3. **Direct `current -> generations/<gen-id>` + `publications.json`:** Drop `publications/<id>/`
    wrapper directories; store append-only publication history in `state_root/publications.json`.
 4. **Simple per-attempt journals + idempotent `recover`:** Each `apply` writes
