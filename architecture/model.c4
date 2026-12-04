@@ -159,7 +159,7 @@ model {
     }
 
     installation_locks = store 'Installation Locks' {
-      description 'Sorted flock on state_root/catalog.lock and data_root/.lock plus recorded (data_root, state_root) in installation.json.'
+      description 'Sorted flock on state_root/catalog.lock and data_root/.lock plus bidirectional (data_root, state_root) pairing in state_root/installation.json and data_root/installation.json.'
     }
 
     reviews_store = store 'reviews.json' {
@@ -175,7 +175,7 @@ model {
     }
 
     journals_store = store 'journals/' {
-      description 'Per-attempt journals (in_progress -> committed | restored) for crash detection and idempotent Recovery.'
+      description 'Per-attempt journals (in_progress -> committed | restored | abandoned) for crash detection and idempotent Recovery.'
     }
 
     plans_store = store 'plans/' {
@@ -192,12 +192,12 @@ model {
 
     generations_dir = store 'generations/<id>/' {
       #immutable
-      description 'Immutable layout-4 Generations: generation.json, read-only library/<skill>/, and views/{shared,additions,effective}/.'
+      description 'Immutable read-only (0444/0555) layout-4 Generations: generation.json (source + installed_tree), library/<skill>/, and views/{shared,additions,effective}/.'
     }
 
     current_link = path 'current' {
       #commit_point
-      description 'Single atomic symlink ($XDG_DATA_HOME/agent-loadout/current -> generations/<id>); commit point for Publication and Rollback.'
+      description 'Single atomic symlink ($XDG_DATA_HOME/agent-loadout/current -> publications/<pub-id> -> ../generations/<gen-id>); commit point for Publication and Rollback.'
     }
 
     discovery_links = path 'Harness View Links' {

@@ -139,7 +139,7 @@ class ReviewAuthority:
 
         return best
 
-    def authorize(
+    def authorise(
         self,
         subjects: Mapping[str, SkillSubject],
         *,

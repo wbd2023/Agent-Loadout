@@ -4,7 +4,7 @@ This ledger tracks active domain and product-policy decisions for Agent Loadout 
 micro-protocol decisions (`AL-D020`–`AL-D037`) from the earlier modelling pass were retired by
 [ADR 0003](adr/0003-simplify-lifecycle-storage-and-harness-bindings.md).
 
-Authoritative design artifacts:
+Authoritative design artefacts:
 
 - [`CONTEXT.md`](../CONTEXT.md): domain vocabulary
 - [`architecture/`](../architecture/): lean module/store/flow LikeC4 model
@@ -20,7 +20,7 @@ Authoritative design artifacts:
   (interactively via `apply`/`rollback` or by saved ID via `apply --plan <id> --confirm <id>`).
   Drift between planning and execution refuses.
 
-### AL-D002: Fresh initialization
+### AL-D002: Fresh initialisation
 
 - **Status:** accepted
 - **Decision:** Cutover from v0.4 (`v0.4.0` tag) is a backed-up manual fresh start using normal
@@ -81,7 +81,9 @@ Authoritative design artifacts:
 - **Decision:** Revoking a versioned tree hash permanently blocks future Publication and Rollback
   of those bytes regardless of Provider or Source. `reviews.json` is never rolled back. If a
   crashed attempt's predecessor is revoked before Recovery, `recover` refuses cleanly rather than
-  synthesizing a reduced generation mid-recovery.
+  synthesising a reduced generation mid-recovery; `recover --abandon-revoked --confirm <attempt-id>`
+  provides an explicitly confirmed escape hatch that detaches managed links and `current` so a clean
+  `desired.json` can be published.
 
 ### AL-D011: Persisted `snake_case` naming
 
@@ -93,11 +95,13 @@ Authoritative design artifacts:
 
 - **Status:** accepted (simplified by
   [ADR 0003](adr/0003-simplify-lifecycle-storage-and-harness-bindings.md))
-- **Decision:** Every Generation (`generations/<gen-id>/`) is immutable and complete (`library/`
-  plus derived `views/{shared,additions,effective}/`). `current` points directly to
-  `generations/<gen-id>` and swaps atomically via `os.replace`. Publication history lives in
-  append-only `publications.json`, and crash recovery uses simple per-attempt
-  `journals/<attempt-id>.json` (`in_progress -> committed | restored`) with idempotent `recover`.
+- **Decision:** Every Generation (`generations/<gen-id>/`) is immutable, truly read-only
+  (`0444`/`0555`, verified against `installed_tree` in `generation.json`), and complete (`library/`
+  plus derived `views/{shared,additions,effective}/`). `current` points to a per-Publication symlink
+  `publications/<pub-id> -> ../generations/<gen-id>` and swaps atomically via `os.replace`, keeping
+  binding-only changes unambiguous across crashes. Publication history lives in append-only
+  `publications.json`, and crash recovery uses simple per-attempt `journals/<attempt-id>.json`
+  (`in_progress -> committed | restored | abandoned`) with idempotent `recover`.
 
 ### AL-D013: Unified `fields.py` + `LoadoutError` validation
 
@@ -110,5 +114,6 @@ Authoritative design artifacts:
 
 - **Status:** accepted ([ADR 0003](adr/0003-simplify-lifecycle-storage-and-harness-bindings.md))
 - **Decision:** Mutating commands hold sorted `flock` locks on both `state_root/catalog.lock` and
-  `data_root/.lock` (`$XDG_DATA_HOME/agent-loadout/.lock`), verifying `(data_root, state_root)` in
-  `installation.json`.
+  `data_root/.lock` (`$XDG_DATA_HOME/agent-loadout/.lock`), verifying bidirectional
+  `(data_root, state_root)` pairing in both `state_root/installation.json` and
+  `data_root/installation.json`.

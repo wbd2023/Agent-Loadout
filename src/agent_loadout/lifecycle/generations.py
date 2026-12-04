@@ -2,6 +2,7 @@
 
 import os
 import secrets
+import stat
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -26,6 +27,7 @@ from ..core.integrity import TREE_HASH_VERSION
 from ..core.paths import ResolvedPaths
 from ..core.records import (
     SubjectRecord,
+    TreeRecord,
     check_fields,
     check_name,
     check_object,
@@ -34,7 +36,9 @@ from ..core.records import (
     decode_json,
     encode_canonical_json,
     encode_subject,
+    encode_tree_identity,
     parse_subject,
+    parse_tree_identity,
     record_id,
 )
 from ..sources.git import ensure_commit, extract_git_skill
@@ -44,6 +48,7 @@ from ..storage.filesystem import (
     UnsafeTreeError,
     UnsupportedRuntimeError,
     ensure_directory,
+    freeze_tree_read_only,
     open_directory_root,
     read_bytes_no_follow,
     remove_tree_no_follow,
@@ -74,10 +79,12 @@ _LIBRARY_ENTRIES_MISMATCH = "Generation library entries do not match descriptor"
 _SKILL_HASH_MISMATCH = "Generation Skill {name!a} hash differs from descriptor"
 _SKILL_NAME_MISMATCH = "Generation Skill {name!a} frontmatter name differs from descriptor"
 _VIEW_MISMATCH = "Generation view {view!a} links do not match descriptor"
+_WRITABLE_GENERATION_ENTRY = "Generation file or directory must be read-only"
 
 
 class _GenSkillRecord(RecordNode):
     subject: Final[Field[_GenSkillRecord, SubjectRecord]] = Field("subject")
+    installed_tree: Final[Field[_GenSkillRecord, TreeRecord]] = Field("installed_tree")
     state: Final[Field[_GenSkillRecord, ValueNode]] = Field("state")
     archive_reason: Final[Field[_GenSkillRecord, ValueNode]] = Field("archive_reason")
     former_names: Final[Field[_GenSkillRecord, SequenceNode[ValueNode]]] = Field("former_names")
@@ -92,7 +99,7 @@ class _GenerationDocument(RecordNode):
 
 
 _GEN_SKILL_SPEC: Final[RecordSpec[_GenSkillRecord]] = RecordSpec(
-    required=(_GenSkillRecord.subject, _GenSkillRecord.state),
+    required=(_GenSkillRecord.subject, _GenSkillRecord.installed_tree, _GenSkillRecord.state),
     optional=(_GenSkillRecord.archive_reason, _GenSkillRecord.former_names),
 )
 _GEN_SPEC: Final[RecordSpec[_GenerationDocument]] = RecordSpec(
@@ -109,9 +116,10 @@ _GEN_ROOT: Final[Address[_GenerationDocument]] = Address(context="generation")
 
 @dataclass(frozen=True, slots=True)
 class GenerationSkill:
-    """Exact subject and portable metadata for one Skill inside a Generation."""
+    """Exact subject, frozen read-only tree identity, and metadata for one Skill in a Generation."""
 
     subject: model.SkillSubject
+    installed_tree: model.TreeIdentity
     state: model.LibraryState
     former_names: tuple[str, ...] = ()
 
@@ -230,6 +238,7 @@ def measure_generation(
                 return inspected
             library[name] = GenerationSkill(
                 subject=inspected.subject,
+                installed_tree=inspected.installed_tree or inspected.subject.tree,
                 state=entry.state,
                 former_names=entry.former_names,
             )
@@ -273,6 +282,7 @@ def build_or_reuse_generation(
             return verified
 
         stage_dir.rename(final_dir)
+        os.chmod(final_dir, 0o555)
         parent_fd = os.open(paths.generations_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
             os.fsync(parent_fd)
@@ -295,6 +305,9 @@ def verify_generation(
     """Verify generation.json, every Skill hash and SKILL.md name, and every View symlink."""
     record_path = gen_dir / _RECORD_FILE
     try:
+        record_stat = os.lstat(record_path)
+        if stat.S_IMODE(record_stat.st_mode) & 0o222:
+            return LoadoutError(ErrorCode.UNSAFE_TREE, str(record_path), _WRITABLE_GENERATION_ENTRY)
         raw = read_bytes_no_follow(record_path)
     except OSError as exc:
         return LoadoutError(
@@ -305,8 +318,16 @@ def verify_generation(
     if isinstance(descriptor, LoadoutError):
         return descriptor
 
-    if check_dir_name and gen_dir.name != descriptor.generation_id:
-        return LoadoutError(ErrorCode.INVALID_RECORD, str(gen_dir), _GENERATION_ID_MISMATCH)
+    if check_dir_name:
+        if gen_dir.name != descriptor.generation_id:
+            return LoadoutError(ErrorCode.INVALID_RECORD, str(gen_dir), _GENERATION_ID_MISMATCH)
+        try:
+            if stat.S_IMODE(os.lstat(gen_dir).st_mode) & 0o222:
+                return LoadoutError(ErrorCode.UNSAFE_TREE, str(gen_dir), _WRITABLE_GENERATION_ENTRY)
+        except OSError as exc:
+            return LoadoutError(
+                ErrorCode.IO_FAILURE, str(gen_dir), _GENERATION_IO_ERROR.format(cause=exc)
+            )
 
     if expected is not None and descriptor != expected:
         return LoadoutError(
@@ -315,6 +336,8 @@ def verify_generation(
 
     library_dir = gen_dir / _LIBRARY_DIR
     try:
+        if stat.S_IMODE(os.lstat(library_dir).st_mode) & 0o222:
+            return LoadoutError(ErrorCode.UNSAFE_TREE, str(library_dir), _WRITABLE_GENERATION_ENTRY)
         actual_names = set(os.listdir(library_dir))
     except OSError as exc:
         return LoadoutError(
@@ -328,7 +351,10 @@ def verify_generation(
         with open_directory_root(str(library_dir)) as lib_fd:
             for name, skill in descriptor.library.items():
                 observed = observe_directory_skill(
-                    lib_fd, name, diagnostic_path=str(library_dir / name)
+                    lib_fd,
+                    name,
+                    diagnostic_path=str(library_dir / name),
+                    require_read_only=True,
                 )
                 if isinstance(observed, LoadoutError):
                     return observed
@@ -339,7 +365,7 @@ def verify_generation(
                         str(library_dir / name),
                         _SKILL_NAME_MISMATCH.format(name=name),
                     )
-                if tree != skill.subject.tree:
+                if tree != skill.installed_tree:
                     return LoadoutError(
                         ErrorCode.SOURCE_MISMATCH,
                         str(library_dir / name),
@@ -406,13 +432,15 @@ def _populate_stage(
                 f"library.{name}",
                 _SKILL_HASH_MISMATCH.format(name=name),
             )
+        freeze_tree_read_only(library_dir / name)
 
-    _materialize_views(stage_dir, descriptor.loadout)
-    write_bytes_atomic(stage_dir / _RECORD_FILE, descriptor.encode(), mode=0o644)
+    _materialise_views(stage_dir, descriptor.loadout)
+    write_bytes_atomic(stage_dir / _RECORD_FILE, descriptor.encode(), mode=0o444)
+    os.chmod(library_dir, 0o555)
     return None
 
 
-def _materialize_views(gen_dir: Path, loadout: model.Loadout) -> None:
+def _materialise_views(gen_dir: Path, loadout: model.Loadout) -> None:
     views_dir = gen_dir / _VIEWS_DIR
     shared_dir = views_dir / _SHARED_DIR
     additions_dir = views_dir / _ADDITIONS_DIR
@@ -434,6 +462,8 @@ def _materialize_views(gen_dir: Path, loadout: model.Loadout) -> None:
             os.symlink(f"../../../{_LIBRARY_DIR}/{name}", add_group / name)
         for name in sorted(set(loadout.shared) | set(extras)):
             os.symlink(f"../../../{_LIBRARY_DIR}/{name}", eff_group / name)
+
+    freeze_tree_read_only(views_dir)
 
 
 def _verify_views(gen_dir: Path, loadout: model.Loadout) -> LoadoutError | None:
@@ -477,6 +507,8 @@ def _verify_view_dir(
     view_dir: Path, expected_names: tuple[str, ...], target_prefix: str
 ) -> LoadoutError | None:
     try:
+        if stat.S_IMODE(os.lstat(view_dir).st_mode) & 0o222:
+            return LoadoutError(ErrorCode.UNSAFE_TREE, str(view_dir), _WRITABLE_GENERATION_ENTRY)
         actual = set(os.listdir(view_dir))
     except OSError as exc:
         return LoadoutError(
@@ -527,6 +559,12 @@ def _parse_library(
         if subject.name != name:
             return LoadoutError.at(ErrorCode.INVALID_RECORD, item_addr, _NAME_MISMATCH)
 
+        installed_tree = parse_tree_identity(
+            record[_GenSkillRecord.installed_tree], item_addr[_GenSkillRecord.installed_tree]
+        )
+        if isinstance(installed_tree, LoadoutError):
+            return installed_tree
+
         state = _parse_state(record, item_addr)
         if isinstance(state, LoadoutError):
             return state
@@ -538,7 +576,12 @@ def _parse_library(
         if isinstance(former, LoadoutError):
             return former
 
-        result[name] = GenerationSkill(subject=subject, state=state, former_names=former)
+        result[name] = GenerationSkill(
+            subject=subject,
+            installed_tree=installed_tree,
+            state=state,
+            former_names=former,
+        )
 
     return result
 
@@ -595,6 +638,7 @@ def _parse_former_names(
 def _encode_gen_skill(skill: GenerationSkill) -> dict[str, object]:
     record = Record[_GenSkillRecord]()
     record[_GenSkillRecord.subject] = encode_subject(skill.subject)
+    record[_GenSkillRecord.installed_tree] = encode_tree_identity(skill.installed_tree)
     match skill.state:
         case model.Available():
             record[_GenSkillRecord.state] = schema.AVAILABLE_STATE

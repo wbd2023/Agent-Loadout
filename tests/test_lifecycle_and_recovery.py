@@ -17,6 +17,7 @@ from agent_loadout.lifecycle.plans import (
     build_publish_plan,
     build_rollback_plan,
     load_plan,
+    load_publication_history,
     save_plan,
 )
 from agent_loadout.lifecycle.publish import PublishResult, execute_plan, find_in_progress_journal
@@ -301,3 +302,203 @@ class LifecycleAndRecoveryTests(unittest.TestCase):
         report = verify_installation(self.paths)
         assert isinstance(report, VerificationReport), report
         self.assertEqual(report.generation_id, plan.target_generation_id)
+
+    def test_binding_only_sigkill_before_and_after_current_swap(self) -> None:
+        first = self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
+        (self.home / ".omp").mkdir(parents=True)
+
+        # Change ONLY harness bindings (same Generation ID, different Publication ID).
+        new_bindings: dict[str, object] = {
+            "shared": {
+                "path": str(self.home / ".agents" / "skills"),
+                "view": {"kind": "shared"},
+            },
+            "omp": {
+                "path": str(self.home / ".omp" / "skills"),
+                "view": {"kind": "shared"},
+            },
+        }
+        desired, locations = self._write_config(
+            shared=["alpha"], claude=[], extra_bindings=new_bindings
+        )
+        plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(plan, Plan), plan
+        self.assertEqual(plan.target_generation_id, first.publication.generation_id)
+        self.assertFalse(plan.is_noop)
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            save_plan(guard, plan)
+
+        # Crash BEFORE current swap -> must restore previous bindings, NOT treat as committed.
+        killed_before = subprocess.run(
+            [sys.executable, "-c", _FAULT_HARNESS, "before", plan.plan_id],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(killed_before.returncode, 0)
+        pending_before = find_in_progress_journal(self.paths)
+        assert pending_before is not None and not isinstance(pending_before, LoadoutError)
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            restored = recover_interrupted(guard, confirm_attempt_id=pending_before.attempt_id)
+            assert isinstance(restored, RecoveryResult), restored
+            self.assertEqual(restored.outcome, "restored")
+            self.assertEqual(restored.generation_id, first.publication.generation_id)
+
+        self.assertTrue((self.home / ".claude" / "skills").is_symlink())
+        self.assertFalse((self.home / ".omp" / "skills").exists())
+        history_before = load_publication_history(self.paths)
+        assert not isinstance(history_before, LoadoutError)
+        self.assertEqual(len(history_before.records), 1)
+        self.assertIsInstance(verify_installation(self.paths), VerificationReport)
+
+        # Crash AFTER current swap -> must commit and append new Publication with new bindings.
+        killed_after = subprocess.run(
+            [sys.executable, "-c", _FAULT_HARNESS, "after", plan.plan_id],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(killed_after.returncode, 0)
+        pending_after = find_in_progress_journal(self.paths)
+        assert pending_after is not None and not isinstance(pending_after, LoadoutError)
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            committed = recover_interrupted(guard, confirm_attempt_id=pending_after.attempt_id)
+            assert isinstance(committed, RecoveryResult), committed
+            self.assertEqual(committed.outcome, "committed")
+            self.assertEqual(committed.generation_id, first.publication.generation_id)
+
+        self.assertTrue((self.home / ".omp" / "skills").is_symlink())
+        self.assertFalse((self.home / ".claude" / "skills").exists())
+        history_after = load_publication_history(self.paths)
+        assert not isinstance(history_after, LoadoutError)
+        self.assertEqual(len(history_after.records), 2)
+        self.assertNotEqual(
+            history_after.records[0].publication_id, history_after.records[1].publication_id
+        )
+        self.assertEqual(
+            history_after.records[0].generation_id, history_after.records[1].generation_id
+        )
+        report = verify_installation(self.paths)
+        assert isinstance(report, VerificationReport), report
+        self.assertEqual(report.publication_id, history_after.records[-1].publication_id)
+
+    def test_revoked_predecessor_recovery_escape_hatch_allows_clean_republish(self) -> None:
+        first = self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
+
+        # Prepare Version 2 and crash BEFORE current swap.
+        (self.source / "alpha" / "SKILL.md").write_bytes(b"---\nname: alpha\n---\nVersion 2\n")
+        desired, locations = self._load_config()
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            prep = prepare_directory(guard, desired, locations, "local")
+            assert isinstance(prep, Preparation)
+            approved = approve_preparation(
+                guard, desired, locations, prep.preparation_id, ["alpha"], write_desired=True
+            )
+            assert isinstance(approved, ApprovalResult)
+        desired, locations = self._load_config()
+        plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(plan, Plan)
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            save_plan(guard, plan)
+
+        killed = subprocess.run(
+            [sys.executable, "-c", _FAULT_HARNESS, "before", plan.plan_id],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(killed.returncode, 0)
+        pending = find_in_progress_journal(self.paths)
+        assert pending is not None and not isinstance(pending, LoadoutError)
+
+        # Revoke Version 1 while journal is still pending.
+        v1_desc = json.loads(
+            (
+                self.paths.generations_dir / first.publication.generation_id / "generation.json"
+            ).read_bytes()
+        )
+        v1_tree_sha = v1_desc["library"]["alpha"]["subject"]["tree"]["sha256"]
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            append_revocation(
+                guard,
+                RevocationFact(
+                    tree=TreeIdentity(2, v1_tree_sha),
+                    reason="compromised predecessor",
+                    recorded_at="2026-12-04T00:00:00Z",
+                ),
+            )
+
+        # Ordinary recover refuses REVOKED; abandon without confirm refuses STALE_PLAN.
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            refused = recover_interrupted(guard, confirm_attempt_id=pending.attempt_id)
+            assert isinstance(refused, LoadoutError)
+            self.assertEqual(refused.code, ErrorCode.REVOKED)
+
+            missing_confirm = recover_interrupted(guard, abandon_revoked=True)
+            assert isinstance(missing_confirm, LoadoutError)
+            self.assertEqual(missing_confirm.code, ErrorCode.STALE_PLAN)
+
+            abandoned = recover_interrupted(
+                guard, confirm_attempt_id=pending.attempt_id, abandon_revoked=True
+            )
+            assert isinstance(abandoned, RecoveryResult), abandoned
+            self.assertEqual(abandoned.outcome, "abandoned")
+            self.assertIsNone(abandoned.generation_id)
+
+        self.assertFalse(self.paths.current_path.is_symlink())
+        self.assertFalse((self.home / ".agents" / "skills").is_symlink())
+        self.assertFalse((self.home / ".claude" / "skills").is_symlink())
+
+        # Now publishing clean Version 2 succeeds cleanly!
+        clean_plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(clean_plan, Plan), clean_plan
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            republished = execute_plan(guard, clean_plan)
+            assert isinstance(republished, PublishResult), republished
+            self.assertEqual(republished.publication.generation_id, clean_plan.target_generation_id)
+
+        verified = verify_installation(self.paths)
+        assert isinstance(verified, VerificationReport), verified
+        self.assertIn(
+            b"Version 2",
+            (self.home / ".agents" / "skills" / "alpha" / "SKILL.md").read_bytes(),
+        )
+
+    def test_apply_prune_refuses_stale_plan_after_rollback_activates_candidate(self) -> None:
+        first = self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
+        self._publish_skill_version(b"---\nname: alpha\n---\nVersion 2\n")
+
+        # Plan prune while Version 2 is active (keep_recent=1 marks Version 1 for deletion).
+        stale_prune = plan_prune(self.paths, keep_recent=1)
+        assert isinstance(stale_prune, PrunePlan), stale_prune
+        v1_dir = self.paths.generations_dir / first.publication.generation_id
+        self.assertIn(v1_dir, stale_prune.generations)
+
+        # Rollback activates Version 1 before apply_prune runs.
+        rollback_plan = build_rollback_plan(self.paths)
+        assert isinstance(rollback_plan, Plan), rollback_plan
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            rolled = execute_plan(guard, rollback_plan)
+            assert isinstance(rolled, PublishResult), rolled
+
+            refused = apply_prune(guard, stale_prune)
+            assert isinstance(refused, LoadoutError)
+            self.assertEqual(refused.code, ErrorCode.STALE_PLAN)
+
+        self.assertTrue(v1_dir.is_dir())
+        self.assertIsInstance(verify_installation(self.paths), VerificationReport)

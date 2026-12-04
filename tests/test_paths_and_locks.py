@@ -110,6 +110,50 @@ class LocksTests(unittest.TestCase):
                 assert isinstance(refused, LoadoutError)
                 self.assertEqual(refused.code, ErrorCode.INSTALLATION_CONFLICT)
 
+    def test_mismatched_state_root_for_same_data_root_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            first = resolve_paths(
+                {
+                    "HOME": str(root / "home"),
+                    "XDG_STATE_HOME": str(root / "state-a"),
+                    "XDG_DATA_HOME": str(root / "data"),
+                }
+            )
+            second = resolve_paths(
+                {
+                    "HOME": str(root / "home"),
+                    "XDG_STATE_HOME": str(root / "state-b"),
+                    "XDG_DATA_HOME": str(root / "data"),
+                }
+            )
+            assert isinstance(first, ResolvedPaths) and isinstance(second, ResolvedPaths)
+
+            with hold_locks(first) as guard:
+                assert isinstance(guard, LockGuard), guard
+                self.assertTrue(first.data_installation_path.is_file())
+
+            with hold_locks(second) as refused:
+                assert isinstance(refused, LoadoutError)
+                self.assertEqual(refused.code, ErrorCode.INSTALLATION_CONFLICT)
+
+    def test_unpaired_populated_data_root_refuses_fresh_state_root(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            paths = resolve_paths(
+                {
+                    "HOME": str(root / "home"),
+                    "XDG_STATE_HOME": str(root / "state-fresh"),
+                    "XDG_DATA_HOME": str(root / "data-existing"),
+                }
+            )
+            assert isinstance(paths, ResolvedPaths)
+            (paths.generations_dir / "existing-gen").mkdir(parents=True)
+
+            with hold_locks(paths) as refused:
+                assert isinstance(refused, LoadoutError)
+                self.assertEqual(refused.code, ErrorCode.INSTALLATION_CONFLICT)
+
 
 class FilesystemPrimitivesTests(unittest.TestCase):
     def test_copy_tree_preserves_v2_hash_and_remove_tree_cleans_readonly_dirs(self) -> None:

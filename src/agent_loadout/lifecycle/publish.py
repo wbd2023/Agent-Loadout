@@ -19,7 +19,6 @@ from ..core.records import (
     check_utc,
     decode_json,
     encode_canonical_json,
-    format_utc,
 )
 from ..core.schema import Binding
 from ..review.reviews import load_reviews
@@ -37,9 +36,9 @@ from .plans import (
     PublicationRecord,
     append_publication,
     encode_bindings_map,
-    load_publications,
+    load_publication_history,
     new_publication_record,
-    observed_current_generation,
+    observed_current,
     parse_approvals_map,
     parse_bindings_map,
 )
@@ -48,9 +47,9 @@ _JOURNAL_VERSION: Final = 1
 _ID_WIDTH = 64
 _ATTEMPT_WIDTH = 32
 
-type JournalStatus = Literal["in_progress", "committed", "restored"]
+type JournalStatus = Literal["in_progress", "committed", "restored", "abandoned"]
 
-_INVALID_STATUS = "expected in_progress, committed, or restored"
+_INVALID_STATUS = "expected in_progress, committed, restored, or abandoned"
 _JOURNAL_IO_ERROR = "cannot access Attempt journal: {cause}"
 _MULTIPLE_IN_PROGRESS = "multiple in_progress Attempt journals found"
 _RECOVERY_REQUIRED = "interrupted Attempt {attempt_id} requires `agent-loadout recover`"
@@ -63,8 +62,10 @@ class _JournalDoc(RecordNode):
     attempt_id: Final[Field[_JournalDoc, ValueNode]] = Field("attempt_id")
     plan_id: Final[Field[_JournalDoc, ValueNode]] = Field("plan_id")
     status: Final[Field[_JournalDoc, ValueNode]] = Field("status")
+    before_publication_id: Final[Field[_JournalDoc, ValueNode]] = Field("before_publication_id")
     before_generation_id: Final[Field[_JournalDoc, ValueNode]] = Field("before_generation_id")
     before_bindings: Final[Field[_JournalDoc, MapNode[Binding]]] = Field("before_bindings")
+    target_publication_id: Final[Field[_JournalDoc, ValueNode]] = Field("target_publication_id")
     target_generation_id: Final[Field[_JournalDoc, ValueNode]] = Field("target_generation_id")
     target_bindings: Final[Field[_JournalDoc, MapNode[Binding]]] = Field("target_bindings")
     target_approvals: Final[Field[_JournalDoc, MapNode[ValueNode]]] = Field("target_approvals")
@@ -84,13 +85,14 @@ _JOURNAL_SPEC: Final[RecordSpec[_JournalDoc]] = RecordSpec(
         _JournalDoc.target_approvals,
         _JournalDoc.recorded_at,
     ),
+    optional=(_JournalDoc.before_publication_id, _JournalDoc.target_publication_id),
 )
 _JOURNAL_ROOT: Final[Address[_JournalDoc]] = Address(context="journal")
 
 
 @dataclass(frozen=True, slots=True)
 class AttemptJournal:
-    """Durable record of one Plan execution (in_progress -> committed | restored)."""
+    """Durable record of one Plan execution (in_progress -> committed | restored | abandoned)."""
 
     attempt_id: str
     plan_id: str
@@ -101,6 +103,8 @@ class AttemptJournal:
     target_bindings: Mapping[str, HarnessBinding]
     target_approvals: Mapping[str, str]
     recorded_at: str
+    before_publication_id: str | None = None
+    target_publication_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,33 +150,45 @@ def parse_journal(data: bytes | str) -> AttemptJournal | LoadoutError:
         return plan_id
 
     raw_status = record[_JournalDoc.status]
-    if raw_status not in ("in_progress", "committed", "restored"):
+    if raw_status == "in_progress":
+        status: JournalStatus = "in_progress"
+    elif raw_status == "committed":
+        status = "committed"
+    elif raw_status == "restored":
+        status = "restored"
+    elif raw_status == "abandoned":
+        status = "abandoned"
+    else:
         return LoadoutError.at(
             ErrorCode.INVALID_RECORD, _JOURNAL_ROOT[_JournalDoc.status], _INVALID_STATUS
         )
-    status: JournalStatus = (
-        "in_progress"
-        if raw_status == "in_progress"
-        else ("committed" if raw_status == "committed" else "restored")
-    )
 
-    raw_before = record[_JournalDoc.before_generation_id]
-    before_gen: str | None
-    if raw_before is None:
-        before_gen = None
-    else:
-        checked_before = check_hex(
-            raw_before, _JOURNAL_ROOT[_JournalDoc.before_generation_id], width=_ID_WIDTH
-        )
-        if isinstance(checked_before, LoadoutError):
-            return checked_before
-        before_gen = checked_before
+    before_pub = _check_optional_hex(
+        record.get(_JournalDoc.before_publication_id),
+        _JOURNAL_ROOT[_JournalDoc.before_publication_id],
+    )
+    if isinstance(before_pub, LoadoutError):
+        return before_pub
+
+    before_gen = _check_optional_hex(
+        record[_JournalDoc.before_generation_id],
+        _JOURNAL_ROOT[_JournalDoc.before_generation_id],
+    )
+    if isinstance(before_gen, LoadoutError):
+        return before_gen
 
     before_bindings = parse_bindings_map(
         record[_JournalDoc.before_bindings], _JOURNAL_ROOT[_JournalDoc.before_bindings]
     )
     if isinstance(before_bindings, LoadoutError):
         return before_bindings
+
+    target_pub = _check_optional_hex(
+        record.get(_JournalDoc.target_publication_id),
+        _JOURNAL_ROOT[_JournalDoc.target_publication_id],
+    )
+    if isinstance(target_pub, LoadoutError):
+        return target_pub
 
     target_gen = check_hex(
         record[_JournalDoc.target_generation_id],
@@ -202,8 +218,10 @@ def parse_journal(data: bytes | str) -> AttemptJournal | LoadoutError:
         attempt_id=attempt_id,
         plan_id=plan_id,
         status=status,
+        before_publication_id=before_pub,
         before_generation_id=before_gen,
         before_bindings=before_bindings,
+        target_publication_id=target_pub,
         target_generation_id=target_gen,
         target_bindings=target_bindings,
         target_approvals=target_approvals,
@@ -218,8 +236,12 @@ def encode_journal(journal: AttemptJournal) -> bytes:
     doc[_JournalDoc.attempt_id] = journal.attempt_id
     doc[_JournalDoc.plan_id] = journal.plan_id
     doc[_JournalDoc.status] = journal.status
+    if journal.before_publication_id is not None:
+        doc[_JournalDoc.before_publication_id] = journal.before_publication_id
     doc[_JournalDoc.before_generation_id] = journal.before_generation_id
     doc[_JournalDoc.before_bindings] = encode_bindings_map(journal.before_bindings)
+    if journal.target_publication_id is not None:
+        doc[_JournalDoc.target_publication_id] = journal.target_publication_id
     doc[_JournalDoc.target_generation_id] = journal.target_generation_id
     doc[_JournalDoc.target_bindings] = encode_bindings_map(journal.target_bindings)
     doc[_JournalDoc.target_approvals] = dict(journal.target_approvals)
@@ -308,16 +330,33 @@ def execute_plan(
 
     instant = datetime.now(UTC) if now is None else now
     attempt_id = uuid4().hex
+    publication = new_publication_record(plan, now=instant)
+
+    try:
+        ensure_directory(paths.publications_dir, mode=0o755)
+        replace_symlink_atomic(
+            paths.publications_dir / publication.publication_id,
+            f"../generations/{plan.target_generation_id}",
+        )
+    except OSError as exc:
+        return LoadoutError(
+            ErrorCode.IO_FAILURE,
+            str(paths.publications_dir),
+            _PUBLISH_IO_ERROR.format(cause=exc),
+        )
+
     journal = AttemptJournal(
         attempt_id=attempt_id,
         plan_id=plan.plan_id,
         status="in_progress",
+        before_publication_id=plan.before_publication_id,
         before_generation_id=plan.before_generation_id,
         before_bindings=plan.before_bindings,
+        target_publication_id=publication.publication_id,
         target_generation_id=plan.target_generation_id,
         target_bindings=plan.target_bindings,
         target_approvals=plan.approvals,
-        recorded_at=format_utc(instant),
+        recorded_at=publication.recorded_at,
     )
     written = write_journal(paths, journal)
     if isinstance(written, LoadoutError):
@@ -327,13 +366,12 @@ def execute_plan(
         if before_links != target_links:
             apply_link_delta(before_links, target_links)
 
-        replace_symlink_atomic(paths.current_path, f"generations/{plan.target_generation_id}")
+        replace_symlink_atomic(paths.current_path, f"publications/{publication.publication_id}")
     except OSError as exc:
         return LoadoutError(
             ErrorCode.IO_FAILURE, str(paths.current_path), _PUBLISH_IO_ERROR.format(cause=exc)
         )
 
-    publication = new_publication_record(plan, now=instant)
     appended = append_publication(guard, publication)
     if isinstance(appended, LoadoutError):
         return appended
@@ -357,22 +395,33 @@ def _check_plan_preconditions(
     if pending_error is not None:
         return pending_error
 
-    pubs = load_publications(paths)
-    if isinstance(pubs, LoadoutError):
-        return pubs
-    latest_pub = pubs[-1] if pubs else None
-    current_gen = observed_current_generation(paths)
-    if isinstance(current_gen, LoadoutError):
-        return current_gen
+    history = load_publication_history(paths)
+    if isinstance(history, LoadoutError):
+        return history
+    latest_pub = history.latest
+    observed = observed_current(paths)
+    if isinstance(observed, LoadoutError):
+        return observed
 
     expected_pub_id = None if latest_pub is None else latest_pub.publication_id
-    if expected_pub_id != plan.before_publication_id or current_gen != plan.before_generation_id:
+    observed_gen_id = None if observed is None else observed.generation_id
+    if (
+        expected_pub_id != plan.before_publication_id
+        or observed_gen_id != plan.before_generation_id
+    ):
+        return LoadoutError(ErrorCode.STALE_PLAN, str(paths.current_path), _STALE_PLAN)
+    if (
+        not history.is_detached
+        and observed is not None
+        and observed.publication_id is not None
+        and observed.publication_id != expected_pub_id
+    ):
         return LoadoutError(ErrorCode.STALE_PLAN, str(paths.current_path), _STALE_PLAN)
 
     authority = load_reviews(paths.reviews_path, allow_absent=latest_pub is None)
     if isinstance(authority, LoadoutError):
         return authority
-    witness_check = authority.authorize(
+    witness_check = authority.authorise(
         plan.target_descriptor.subjects, saved_witnesses=plan.approvals
     )
     if isinstance(witness_check, LoadoutError):
@@ -389,3 +438,9 @@ def _check_plan_preconditions(
         return readiness
 
     return before_links, target_links
+
+
+def _check_optional_hex(value: object, address: Address[ValueNode]) -> str | None | LoadoutError:
+    if value is None:
+        return None
+    return check_hex(value, address, width=_ID_WIDTH)

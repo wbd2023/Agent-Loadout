@@ -81,9 +81,9 @@ class ReviewsTests(unittest.TestCase):
                 self.assertEqual(retried[1], pairs)
                 self.assertEqual(len(retried[0].approvals), 1)
 
-                authorized = authority.authorize({"alpha": subject})
-                assert not isinstance(authorized, LoadoutError)
-                self.assertEqual(dict(authorized), {"alpha": fact.approval_id})
+                authorised = authority.authorise({"alpha": subject})
+                assert not isinstance(authorised, LoadoutError)
+                self.assertEqual(dict(authorised), {"alpha": fact.approval_id})
 
                 # Roundtrip parsing preserves exact facts.
                 reparsed = parse_reviews(encode_reviews(authority))
@@ -99,7 +99,7 @@ class ReviewsTests(unittest.TestCase):
                     ),
                 )
                 assert not isinstance(revoked_authority, LoadoutError)
-                refused = revoked_authority.authorize({"alpha": subject})
+                refused = revoked_authority.authorise({"alpha": subject})
                 assert isinstance(refused, LoadoutError)
                 self.assertEqual(refused.code, ErrorCode.REVOKED)
 
@@ -232,3 +232,53 @@ class DiffAndPreparationTests(unittest.TestCase):
                 exact = resolve_selection(prep, ["one"])
                 assert not isinstance(exact, LoadoutError), exact
                 self.assertEqual(exact[0].path, "one")
+
+    def test_cross_match_between_skill_name_and_other_skill_path_is_ambiguous(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            paths = _isolated_paths(root)
+            source = root / "source"
+            (source / "nested" / "a").mkdir(parents=True)
+            (source / "nested" / "a" / "SKILL.md").write_bytes(b"---\nname: alpha\n---\nSkill A\n")
+            (source / "alpha").mkdir(parents=True)
+            (source / "alpha" / "SKILL.md").write_bytes(b"---\nname: beta\n---\nSkill B\n")
+
+            desired = parse_desired(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "sources": {"local": {"kind": "directory"}},
+                        "library": {},
+                        "loadout": {"shared": [], "additions": {}},
+                    }
+                )
+            )
+            assert isinstance(desired, DesiredPolicy)
+            locations = parse_locations(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "directory_roots": {"local": str(source)},
+                        "harness_bindings": {},
+                    }
+                ),
+                desired,
+            )
+            assert isinstance(locations, MachineBindings)
+
+            with hold_locks(paths) as guard:
+                assert isinstance(guard, LockGuard)
+                prep = prepare_directory(guard, desired, locations, "local")
+                assert isinstance(prep, Preparation), prep
+
+                ambiguous = resolve_selection(prep, ["alpha"])
+                assert isinstance(ambiguous, LoadoutError)
+                self.assertEqual(ambiguous.code, ErrorCode.INVALID_POLICY)
+
+                by_path = resolve_selection(prep, ["nested/a"])
+                assert not isinstance(by_path, LoadoutError), by_path
+                self.assertEqual(by_path[0].subject.name, "alpha")
+
+                by_name = resolve_selection(prep, ["beta"])
+                assert not isinstance(by_name, LoadoutError), by_name
+                self.assertEqual(by_name[0].path, "alpha")

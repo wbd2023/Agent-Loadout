@@ -45,6 +45,10 @@ class ResolvedPaths:
         return self.state_root / "installation.json"
 
     @property
+    def data_installation_path(self) -> Path:
+        return self.data_root / "installation.json"
+
+    @property
     def reviews_path(self) -> Path:
         return self.state_root / "reviews.json"
 
@@ -75,6 +79,10 @@ class ResolvedPaths:
     @property
     def generations_dir(self) -> Path:
         return self.data_root / "generations"
+
+    @property
+    def publications_dir(self) -> Path:
+        return self.data_root / "publications"
 
     @property
     def staging_dir(self) -> Path:

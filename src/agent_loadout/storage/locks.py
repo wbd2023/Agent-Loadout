@@ -27,8 +27,11 @@ _LOCK_FLAGS = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC
 _LOCK_BUSY = "another agent-loadout process holds the lock"
 _LOCK_FAILED = "cannot acquire lock: {cause}"
 _INSTALLATION_MISMATCH = (
-    "state_root is already bound to a different installation "
+    "root is already bound to a different installation "
     "(expected data_root={expected_data!a}, state_root={expected_state!a})"
+)
+_UNPAIRED_DATA_ROOT = (
+    "data_root already contains runtime state without a matching installation.json pairing"
 )
 _INSTALLATION_IO_ERROR = "cannot access installation record: {cause}"
 
@@ -159,34 +162,70 @@ def _acquire_one(stack: ExitStack, lock_path: Path) -> LoadoutError | None:
 
 def _verify_or_write_installation(paths: ResolvedPaths) -> Installation | LoadoutError:
     expected = Installation(data_root=str(paths.data_root), state_root=str(paths.state_root))
-    path = paths.installation_path
+    state_rec = _read_installation(paths.installation_path)
+    if isinstance(state_rec, LoadoutError):
+        return state_rec
 
+    data_rec = _read_installation(paths.data_installation_path)
+    if isinstance(data_rec, LoadoutError):
+        return data_rec
+
+    if state_rec is not None and state_rec != expected:
+        return LoadoutError(
+            ErrorCode.INSTALLATION_CONFLICT,
+            str(paths.installation_path),
+            _INSTALLATION_MISMATCH.format(
+                expected_data=state_rec.data_root, expected_state=state_rec.state_root
+            ),
+        )
+
+    if data_rec is not None and data_rec != expected:
+        return LoadoutError(
+            ErrorCode.INSTALLATION_CONFLICT,
+            str(paths.data_installation_path),
+            _INSTALLATION_MISMATCH.format(
+                expected_data=data_rec.data_root, expected_state=data_rec.state_root
+            ),
+        )
+
+    if state_rec is None and data_rec is None and _has_existing_data_runtime(paths):
+        return LoadoutError(
+            ErrorCode.INSTALLATION_CONFLICT, str(paths.data_root), _UNPAIRED_DATA_ROOT
+        )
+
+    encoded = encode_installation(expected)
+    for path, existing, mode in (
+        (paths.installation_path, state_rec, 0o600),
+        (paths.data_installation_path, data_rec, 0o644),
+    ):
+        if existing is None:
+            try:
+                write_bytes_atomic(path, encoded, mode=mode)
+            except OSError as exc:
+                return LoadoutError(
+                    ErrorCode.IO_FAILURE, str(path), _INSTALLATION_IO_ERROR.format(cause=exc)
+                )
+
+    return expected
+
+
+def _read_installation(path: Path) -> Installation | None | LoadoutError:
     try:
         raw = read_bytes_no_follow(path)
     except FileNotFoundError:
-        try:
-            write_bytes_atomic(path, encode_installation(expected), mode=0o600)
-        except OSError as exc:
-            return LoadoutError(
-                ErrorCode.IO_FAILURE, str(path), _INSTALLATION_IO_ERROR.format(cause=exc)
-            )
-        return expected
+        return None
     except OSError as exc:
         return LoadoutError(
             ErrorCode.IO_FAILURE, str(path), _INSTALLATION_IO_ERROR.format(cause=exc)
         )
 
-    recorded = parse_installation(raw)
-    if isinstance(recorded, LoadoutError):
-        return recorded
+    return parse_installation(raw)
 
-    if recorded != expected:
-        return LoadoutError(
-            ErrorCode.INSTALLATION_CONFLICT,
-            str(path),
-            _INSTALLATION_MISMATCH.format(
-                expected_data=recorded.data_root, expected_state=recorded.state_root
-            ),
-        )
 
-    return recorded
+def _has_existing_data_runtime(paths: ResolvedPaths) -> bool:
+    return (
+        paths.current_path.is_symlink()
+        or paths.current_path.exists()
+        or paths.generations_dir.exists()
+        or paths.publications_dir.exists()
+    )

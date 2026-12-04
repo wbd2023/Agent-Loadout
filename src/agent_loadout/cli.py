@@ -13,7 +13,9 @@ from .core.errors import ErrorCode, LoadoutError
 from .core.model import (
     DesiredPolicy,
     DirectoryPolicy,
+    DirectoryProvenance,
     GitPolicy,
+    GitProvenance,
     MachineBindings,
     TreeIdentity,
 )
@@ -24,10 +26,11 @@ from .lifecycle.plans import (
     build_publish_plan,
     build_rollback_plan,
     load_plan,
-    load_publications,
+    load_publication_history,
+    observed_current,
     observed_current_generation,
     save_plan,
-    summarize_plan,
+    summarise_plan,
 )
 from .lifecycle.publish import (
     PublishResult,
@@ -51,6 +54,7 @@ from .review.preparations import (
     DirectoryPreparationSource,
     GitPreparationSource,
     Preparation,
+    PreparedSkill,
     approve_preparation,
     load_preparation,
     prepare_directory,
@@ -66,7 +70,7 @@ from .storage.locks import LockGuard, hold_locks
 type PromptFn = Callable[[str], str]
 
 _HEX_CHARS = frozenset("0123456789abcdef")
-_FALLBACK_VERSION = "0.5.1"
+_FALLBACK_VERSION = "0.5.2"
 
 _UNKNOWN_COMMAND = "unknown command {command!a}"
 _UNKNOWN_PROVIDER = "Provider is not configured in sources"
@@ -102,7 +106,7 @@ def main(
     if isinstance(paths, LoadoutError):
         return _emit_error(args.command or "cli", paths, args.as_json, out, err)
 
-    outcome = _dispatch(args, paths, out, ask)
+    outcome = _dispatch(args, paths, out, err, ask)
     if isinstance(outcome, LoadoutError):
         return _emit_error(args.command, outcome, args.as_json, out, err)
 
@@ -185,6 +189,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     rec = sub.add_parser("recover", help="idempotently resolve an interrupted Attempt")
     rec.add_argument("--confirm", default=None, help="exact 32-hex Attempt ID confirmation")
+    rec.add_argument(
+        "--abandon-revoked",
+        action="store_true",
+        help="detach all managed links when the interrupted predecessor is revoked",
+    )
 
     sub.add_parser("verify", help="audit active Generation hashes, views, links, and Reviews")
 
@@ -199,6 +208,7 @@ def _dispatch(
     args: argparse.Namespace,
     paths: ResolvedPaths,
     out: TextIO,
+    err: TextIO,
     prompt: PromptFn,
 ) -> dict[str, object] | LoadoutError:
     cmd = args.command
@@ -209,17 +219,17 @@ def _dispatch(
     if cmd == "prepare":
         return _cmd_prepare(paths, args.provider, args.revision, tuple(args.path))
     if cmd == "review":
-        return _cmd_review(args, paths, out, prompt)
+        return _cmd_review(args, paths, out, err, prompt)
     if cmd == "revoke":
         return _cmd_revoke(paths, args.tree_sha256, args.reason)
     if cmd == "plan":
         return _cmd_plan(paths, args.plan_intent, getattr(args, "publication_id", None))
     if cmd == "apply":
-        return _cmd_apply(paths, args.plan_id, args.confirm, args.as_json, out, prompt)
+        return _cmd_apply(paths, args.plan_id, args.confirm, args.as_json, out, err, prompt)
     if cmd == "rollback":
-        return _cmd_rollback(paths, args.publication_id, args.as_json, out, prompt)
+        return _cmd_rollback(paths, args.publication_id, args.as_json, out, err, prompt)
     if cmd == "recover":
-        return _cmd_recover(paths, args.confirm)
+        return _cmd_recover(paths, args.confirm, args.abandon_revoked)
     if cmd == "verify":
         return _cmd_verify(paths)
     if cmd == "prune":
@@ -266,27 +276,47 @@ def _cmd_status(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
 
     pending_soaks = _collect_pending_soaks(paths)
 
-    pubs = load_publications(paths)
-    if isinstance(pubs, LoadoutError):
-        return pubs
-    current = observed_current_generation(paths)
-    if isinstance(current, LoadoutError):
-        return current
-    if not pubs:
+    history = load_publication_history(paths)
+    if isinstance(history, LoadoutError):
+        return history
+    observed = observed_current(paths)
+    if isinstance(observed, LoadoutError):
+        return observed
+    current_pub = None if observed is None else observed.publication_id
+    current_gen = None if observed is None else observed.generation_id
+
+    if history.is_detached:
         return {
-            "state": "uninitialized",
-            "current_generation_id": current,
+            "state": "detached" if observed is None else "drifted",
+            "detached_after": history.detached_after,
+            "current_publication_id": current_pub,
+            "current_generation_id": current_gen,
+            "publication_count": len(history.records),
             "pending_soaks": pending_soaks,
         }
 
-    latest = pubs[-1]
+    if not history.records:
+        return {
+            "state": "uninitialised",
+            "current_publication_id": current_pub,
+            "current_generation_id": current_gen,
+            "pending_soaks": pending_soaks,
+        }
+
+    latest = history.records[-1]
+    is_active = (
+        observed is not None
+        and observed.generation_id == latest.generation_id
+        and (observed.publication_id is None or observed.publication_id == latest.publication_id)
+    )
     return {
-        "state": "active" if current == latest.generation_id else "drifted",
+        "state": "active" if is_active else "drifted",
         "publication_id": latest.publication_id,
         "generation_id": latest.generation_id,
-        "current_generation_id": current,
+        "current_publication_id": current_pub,
+        "current_generation_id": current_gen,
         "binding_count": len(latest.bindings),
-        "publication_count": len(pubs),
+        "publication_count": len(history.records),
         "pending_soaks": pending_soaks,
     }
 
@@ -355,14 +385,13 @@ def _cmd_prepare(
     revision: str | None,
     explicit_paths: tuple[str, ...],
 ) -> dict[str, object] | LoadoutError:
-    config = _load_config(paths)
-    if isinstance(config, LoadoutError):
-        return config
-    desired, locations = config
-
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+        config = _load_config(guard.paths)
+        if isinstance(config, LoadoutError):
+            return config
+        desired, locations = config
         prep = _prepare_provider(guard, desired, locations, provider, revision, explicit_paths)
         if isinstance(prep, LoadoutError):
             return prep
@@ -371,21 +400,23 @@ def _cmd_prepare(
 
 
 def _cmd_review(
-    args: argparse.Namespace, paths: ResolvedPaths, out: TextIO, prompt: PromptFn
+    args: argparse.Namespace,
+    paths: ResolvedPaths,
+    out: TextIO,
+    err: TextIO,
+    prompt: PromptFn,
 ) -> dict[str, object] | LoadoutError:
-    config = _load_config(paths)
-    if isinstance(config, LoadoutError):
-        return config
-    desired, locations = config
-
     is_prep_id = len(args.target) == 64 and all(ch in _HEX_CHARS for ch in args.target)
-
-    with hold_locks(paths) as guard:
-        if isinstance(guard, LoadoutError):
-            return guard
-        if is_prep_id:
+    if is_prep_id:
+        with hold_locks(paths) as guard:
+            if isinstance(guard, LoadoutError):
+                return guard
+            config = _load_config(guard.paths)
+            if isinstance(config, LoadoutError):
+                return config
+            desired, locations = config
             return _review_saved_preparation(guard, desired, locations, args)
-        return _review_provider_interactive(guard, desired, locations, args, out, prompt)
+    return _review_provider_interactive(paths, args, out, err, prompt)
 
 
 def _review_saved_preparation(
@@ -448,43 +479,60 @@ def _prepare_provider(
 
 
 def _review_provider_interactive(
-    guard: LockGuard,
-    desired: DesiredPolicy,
-    locations: MachineBindings,
+    paths: ResolvedPaths,
     args: argparse.Namespace,
     out: TextIO,
+    err: TextIO,
     prompt: PromptFn,
 ) -> dict[str, object] | LoadoutError:
-    prep = _prepare_provider(
-        guard, desired, locations, args.target, args.revision, tuple(args.path)
-    )
-    if isinstance(prep, LoadoutError):
-        return prep
+    with hold_locks(paths) as guard:
+        if isinstance(guard, LoadoutError):
+            return guard
+        config = _load_config(guard.paths)
+        if isinstance(config, LoadoutError):
+            return config
+        desired, locations = config
+        prep = _prepare_provider(
+            guard, desired, locations, args.target, args.revision, tuple(args.path)
+        )
+        if isinstance(prep, LoadoutError):
+            return prep
+
     if not prep.skills:
         return {"kind": "empty", "preparation_id": prep.preparation_id, "skills": []}
 
     selectors = (
         list(args.approve) if args.approve is not None else [skill.path for skill in prep.skills]
     )
+    chosen = resolve_selection(prep, selectors)
+    if isinstance(chosen, LoadoutError):
+        return chosen
     if args.propose:
-        return _propose_payload(desired, prep, selectors)
+        return _propose_payload(desired, prep, [item.path for item in chosen])
 
-    if args.approve is None and not args.as_json:
-        _print_preparation(prep, out)
-        answer = prompt("Approve all shown Skills? [y/N] ").strip().lower()
-        if answer not in ("y", "yes"):
-            return {"kind": "declined", "preparation_id": prep.preparation_id}
+    review_stream = err if args.as_json else out
+    _print_review_subjects(prep, chosen, desired, review_stream)
+    answer = prompt(f"Approve {len(chosen)} shown Skill(s)? [y/N] ").strip().lower()
+    if answer not in ("y", "yes"):
+        return {"kind": "declined", "preparation_id": prep.preparation_id}
 
-    result = approve_preparation(
-        guard,
-        desired,
-        locations,
-        prep.preparation_id,
-        selectors,
-        write_desired=args.write_desired,
-    )
-    if isinstance(result, LoadoutError):
-        return result
+    with hold_locks(paths) as guard:
+        if isinstance(guard, LoadoutError):
+            return guard
+        fresh_config = _load_config(guard.paths)
+        if isinstance(fresh_config, LoadoutError):
+            return fresh_config
+        fresh_desired, fresh_locations = fresh_config
+        result = approve_preparation(
+            guard,
+            fresh_desired,
+            fresh_locations,
+            prep.preparation_id,
+            [item.path for item in chosen],
+            write_desired=args.write_desired,
+        )
+        if isinstance(result, LoadoutError):
+            return result
     return _approval_payload(result)
 
 
@@ -567,6 +615,7 @@ def _cmd_apply(
     confirm: str | None,
     as_json: bool,
     out: TextIO,
+    err: TextIO,
     prompt: PromptFn,
 ) -> dict[str, object] | LoadoutError:
     if plan_id is not None:
@@ -587,8 +636,7 @@ def _cmd_apply(
     if plan.is_noop:
         return {"kind": "no_op", "generation_id": plan.target_generation_id}
 
-    if not as_json:
-        _print_plan_summary(paths, plan, out)
+    _print_plan_summary(paths, plan, err if as_json else out)
     answer = prompt("Apply this Plan? [y/N] ").strip().lower()
     if answer not in ("y", "yes"):
         return {"kind": "declined", "plan_id": plan.plan_id}
@@ -601,14 +649,14 @@ def _cmd_rollback(
     pub_id: str | None,
     as_json: bool,
     out: TextIO,
+    err: TextIO,
     prompt: PromptFn,
 ) -> dict[str, object] | LoadoutError:
     plan = build_rollback_plan(paths, target_publication_id=pub_id)
     if isinstance(plan, LoadoutError):
         return plan
 
-    if not as_json:
-        _print_plan_summary(paths, plan, out)
+    _print_plan_summary(paths, plan, err if as_json else out)
     answer = prompt("Apply this Rollback? [y/N] ").strip().lower()
     if answer not in ("y", "yes"):
         return {"kind": "declined", "plan_id": plan.plan_id}
@@ -626,11 +674,15 @@ def _execute_under_lock(paths: ResolvedPaths, plan: Plan) -> dict[str, object] |
     return _publish_payload(result)
 
 
-def _cmd_recover(paths: ResolvedPaths, confirm: str | None) -> dict[str, object] | LoadoutError:
+def _cmd_recover(
+    paths: ResolvedPaths, confirm: str | None, abandon_revoked: bool
+) -> dict[str, object] | LoadoutError:
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
-        result = recover_interrupted(guard, confirm_attempt_id=confirm)
+        result = recover_interrupted(
+            guard, confirm_attempt_id=confirm, abandon_revoked=abandon_revoked
+        )
         if isinstance(result, LoadoutError):
             return result
     return _recovery_payload(result)
@@ -651,15 +703,15 @@ def _cmd_verify(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
 
 
 def _cmd_prune(paths: ResolvedPaths, keep: int, confirm: bool) -> dict[str, object] | LoadoutError:
-    prune = plan_prune(paths, keep_recent=keep)
-    if isinstance(prune, LoadoutError):
-        return prune
-    assert isinstance(prune, PrunePlan)
-
     if not confirm:
+        prune = plan_prune(paths, keep_recent=keep)
+        if isinstance(prune, LoadoutError):
+            return prune
+        assert isinstance(prune, PrunePlan)
         return {
             "kind": "prune_preview",
             "generations": [str(p) for p in prune.generations],
+            "publications": [str(p) for p in prune.publications],
             "preparations": [str(p) for p in prune.preparations],
             "staging": [str(p) for p in prune.staging],
         }
@@ -667,6 +719,10 @@ def _cmd_prune(paths: ResolvedPaths, keep: int, confirm: bool) -> dict[str, obje
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+        prune = plan_prune(guard.paths, keep_recent=keep)
+        if isinstance(prune, LoadoutError):
+            return prune
+        assert isinstance(prune, PrunePlan)
         result = apply_prune(guard, prune)
         if isinstance(result, LoadoutError):
             return result
@@ -674,6 +730,7 @@ def _cmd_prune(paths: ResolvedPaths, keep: int, confirm: bool) -> dict[str, obje
     return {
         "kind": "pruned",
         "removed_generations": [str(p) for p in result.removed_generations],
+        "removed_publications": [str(p) for p in result.removed_publications],
         "removed_preparations": [str(p) for p in result.removed_preparations],
         "removed_staging": [str(p) for p in result.removed_staging],
     }
@@ -744,21 +801,18 @@ def _preparation_payload(
 
     skills_list: list[dict[str, object]] = []
     for skill in prep.skills:
-        if skill.subject.name not in installed_names:
-            status = "new"
-        elif skill.changes:
-            status = "changed"
-        else:
-            status = "unchanged"
-        skills_list.append(
-            {
-                "name": skill.subject.name,
-                "path": skill.path,
-                "status": status,
-                "tree_sha256": skill.subject.tree.sha256,
-                "changed_files": [change.path for change in skill.changes],
-            }
-        )
+        status, old_prov, new_prov = _classify_prepared_skill(skill, desired, installed_names)
+        entry_payload: dict[str, object] = {
+            "name": skill.subject.name,
+            "path": skill.path,
+            "status": status,
+            "provenance": new_prov,
+            "tree_sha256": skill.subject.tree.sha256,
+            "changed_files": [change.path for change in skill.changes],
+        }
+        if old_prov is not None and old_prov != new_prov:
+            entry_payload["previous_provenance"] = old_prov
+        skills_list.append(entry_payload)
 
     payload: dict[str, object] = {
         "kind": "prepared",
@@ -786,7 +840,7 @@ def _approval_payload(result: ApprovalResult) -> dict[str, object]:
 
 
 def _plan_payload(paths: ResolvedPaths, plan: Plan) -> dict[str, object]:
-    summary = summarize_plan(paths, plan)
+    summary = summarise_plan(paths, plan)
     return {
         "kind": "saved_plan",
         "plan_id": plan.plan_id,
@@ -832,15 +886,81 @@ def _emit_error(command: str, error: LoadoutError, as_json: bool, out: TextIO, e
     return 1
 
 
-def _print_preparation(prep: Preparation, out: TextIO) -> None:
-    changed = [skill for skill in prep.skills if skill.changes]
-    unchanged = len(prep.skills) - len(changed)
+def _format_subject_provenance(skill: PreparedSkill) -> str:
+    prov = skill.subject.provenance
+    match prov:
+        case DirectoryProvenance(path=path):
+            return f"{skill.subject.provider}:{path}"
+        case GitProvenance(repository=repo, revision=rev, path=path):
+            return f"{skill.subject.provider}:{repo}@{rev[:12]}:{path}"
+        case _:
+            assert_never(prov)
+
+
+def _desired_entry_provenance(desired: DesiredPolicy, name: str) -> tuple[str, str] | None:
+    for provider, policy in desired.providers.items():
+        match policy:
+            case DirectoryPolicy(entries=entries):
+                entry = entries.get(name)
+                if entry is not None:
+                    return f"{provider}:{entry.selection.path}", entry.tree_sha256
+            case GitPolicy(repository=repo, entries=entries):
+                entry = entries.get(name)
+                if entry is not None:
+                    rev = entry.selection.revision[:12]
+                    return f"{provider}:{repo}@{rev}:{entry.selection.path}", entry.tree_sha256
+            case _:
+                assert_never(policy)
+    return None
+
+
+def _classify_prepared_skill(
+    skill: PreparedSkill,
+    desired: DesiredPolicy,
+    installed_names: set[str] | None = None,
+) -> tuple[str, str | None, str]:
+    new_prov = _format_subject_provenance(skill)
+    existing = _desired_entry_provenance(desired, skill.subject.name)
+    if existing is None:
+        if installed_names is not None and skill.subject.name not in installed_names:
+            return "new", None, new_prov
+        return "new", None, new_prov
+
+    old_prov, old_sha = existing
+    content_changed = bool(skill.changes) or old_sha != skill.subject.tree.sha256
+    prov_changed = old_prov != new_prov
+    if content_changed and prov_changed:
+        return "changed+relocated", old_prov, new_prov
+    if content_changed:
+        return "changed", old_prov, new_prov
+    if prov_changed:
+        return "relocated", old_prov, new_prov
+    if installed_names is not None and skill.subject.name not in installed_names:
+        return "new", old_prov, new_prov
+    return "unchanged", old_prov, new_prov
+
+
+def _print_review_subjects(
+    prep: Preparation,
+    chosen: Sequence[PreparedSkill],
+    desired: DesiredPolicy,
+    out: TextIO,
+) -> None:
     out.write(
         f"Preparation {prep.preparation_id[:12]} ({prep.provider}): "
-        f"{len(changed)} changed, {unchanged} unchanged\n"
+        f"{len(chosen)} skill(s) selected for approval\n"
     )
-    for skill in changed:
-        out.write(f"  - {skill.subject.name} ({skill.path}) [{skill.subject.tree.sha256[:12]}]\n")
+    for skill in chosen:
+        status, old_prov, new_prov = _classify_prepared_skill(skill, desired)
+        prov_display = (
+            f"{old_prov} -> {new_prov}"
+            if old_prov is not None and old_prov != new_prov
+            else new_prov
+        )
+        out.write(
+            f"  [{status}] {skill.subject.name} | {prov_display} "
+            f"[{skill.subject.tree.sha256[:12]}]\n"
+        )
         for change in skill.changes:
             if change.text_diff:
                 out.write(change.text_diff)
@@ -849,7 +969,7 @@ def _print_preparation(prep: Preparation, out: TextIO) -> None:
 
 
 def _print_plan_summary(paths: ResolvedPaths, plan: Plan, out: TextIO) -> None:
-    summary = summarize_plan(paths, plan)
+    summary = summarise_plan(paths, plan)
     out.write(f"Plan {plan.plan_id[:12]} ({plan.intent}) -> {plan.target_generation_id[:12]}\n")
     for name in summary.added_skills:
         out.write(f"  + {name}\n")
@@ -886,7 +1006,11 @@ def _print_human(command: str, payload: dict[str, object], out: TextIO) -> None:
         pub = str(payload["publication_id"])[:12]
         reused = " (reused)" if payload.get("reused_generation") else ""
         out.write(f"Published generation {gen}{reused} [publication {pub}]\n")
-    elif payload.get("kind") in ("recovered_committed", "recovered_restored"):
+    elif payload.get("kind") in (
+        "recovered_committed",
+        "recovered_restored",
+        "recovered_abandoned",
+    ):
         action = str(payload["kind"]).removeprefix("recovered_")
         gen = payload.get("generation_id")
         target = "none" if gen is None else str(gen)[:12]
@@ -916,8 +1040,12 @@ def _print_status(payload: dict[str, object], out: TextIO) -> None:
         out.write("Run `agent-loadout recover` to finish or restore cleanly.\n")
         return
 
-    if state == "uninitialized":
-        out.write("Status: uninitialized (no Publication applied yet)\n")
+    if state == "uninitialised":
+        out.write("Status: uninitialised (no Publication applied yet)\n")
+    elif state == "detached":
+        out.write("Status: detached (revoked Recovery abandoned; edit desired.json and apply)\n")
+    elif payload.get("publication_id") is None:
+        out.write(f"Status: {state} (detached history with unexpected current pointer)\n")
     else:
         gen = str(payload["generation_id"])[:12]
         pub = str(payload["publication_id"])[:12]
@@ -997,23 +1125,26 @@ def _print_saved_plan(payload: dict[str, object], out: TextIO) -> None:
 def _print_prune(payload: dict[str, object], out: TextIO) -> None:
     if payload["kind"] == "prune_preview":
         gens = cast(list[str], payload["generations"])
+        pubs = cast(list[str], payload.get("publications", []))
         preps = cast(list[str], payload["preparations"])
         staging = cast(list[str], payload["staging"])
-        total = len(gens) + len(preps) + len(staging)
+        total = len(gens) + len(pubs) + len(preps) + len(staging)
         if total == 0:
             out.write("Nothing to prune.\n")
             return
         out.write(
-            f"Would prune {len(gens)} generation(s), {len(preps)} preparation(s), "
-            f"{len(staging)} staging dir(s). Re-run with --confirm to delete.\n"
+            f"Would prune {len(gens)} generation(s), {len(pubs)} publication(s), "
+            f"{len(preps)} preparation(s), {len(staging)} staging dir(s). "
+            "Re-run with --confirm to delete.\n"
         )
         return
     gens = cast(list[str], payload["removed_generations"])
+    pubs = cast(list[str], payload.get("removed_publications", []))
     preps = cast(list[str], payload["removed_preparations"])
     staging = cast(list[str], payload["removed_staging"])
     out.write(
-        f"Pruned {len(gens)} generation(s), {len(preps)} preparation(s), "
-        f"{len(staging)} staging dir(s).\n"
+        f"Pruned {len(gens)} generation(s), {len(pubs)} publication(s), "
+        f"{len(preps)} preparation(s), {len(staging)} staging dir(s).\n"
     )
 
 

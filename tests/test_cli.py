@@ -211,3 +211,82 @@ class CliWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(ver_proc.returncode, 0)
         self.assertTrue(ver_proc.stdout.startswith("agent-loadout "))
+
+    def test_json_review_requires_approval_and_displays_provenance_relocation(self) -> None:
+        # --json must NEVER bypass human confirmation in interactive review.
+        code, declined, err = self._run("review", "local", "--write-desired", answer="n")
+        self.assertEqual(code, 0, declined)
+        self.assertEqual(cast(dict[str, object], declined["result"])["kind"], "declined")
+        self.assertIn("alpha", err)
+        desired_after_decline = json.loads((self.cfg / "desired.json").read_bytes())
+        self.assertEqual(desired_after_decline["library"], {})
+
+        # Empty/EOF prompt also declines.
+        code, declined_eof, _ = self._run("review", "local", "--write-desired", answer="")
+        self.assertEqual(code, 0, declined_eof)
+        self.assertEqual(cast(dict[str, object], declined_eof["result"])["kind"], "declined")
+
+        # Approve, expose, and publish alpha from source/alpha.
+        code, approved, _ = self._run("review", "local", "--write-desired", answer="y")
+        self.assertEqual(code, 0, approved)
+        desired = json.loads((self.cfg / "desired.json").read_bytes())
+        desired["loadout"]["shared"] = ["alpha"]
+        (self.cfg / "desired.json").write_bytes(json.dumps(desired).encode("utf-8"))
+        code, applied, _ = self._run("apply", answer="y")
+        self.assertEqual(code, 0, applied)
+
+        # Relocate alpha to moved/alpha with identical bytes (provenance-only change).
+        (self.source / "moved").mkdir()
+        (self.source / "alpha").rename(self.source / "moved" / "alpha")
+
+        out = io.StringIO()
+        err_stream = io.StringIO()
+        code = main(
+            ["review", "local"],
+            env=self.env,
+            stdout=out,
+            stderr=err_stream,
+            prompt=lambda _: "n",
+        )
+        self.assertEqual(code, 0, err_stream.getvalue())
+        self.assertIn("[relocated]", out.getvalue())
+        self.assertIn("local:alpha -> local:moved/alpha", out.getvalue())
+
+    def test_interactive_review_preserves_concurrent_desired_updates(self) -> None:
+        # Prepare a second skill beta so we can simulate another Review writing desired.json
+        # while the first Review is waiting at the confirmation prompt.
+        (self.source / "beta").mkdir(parents=True)
+        (self.source / "beta" / "SKILL.md").write_bytes(b"---\nname: beta\n---\nBeta skill\n")
+
+        code, prep_beta, _ = self._run("prepare", "local", "--path", "beta")
+        self.assertEqual(code, 0, prep_beta)
+        beta_prep_id = str(cast(dict[str, object], prep_beta["result"])["preparation_id"])
+
+        def concurrent_prompt(_message: str) -> str:
+            # While review of alpha waits for confirmation, another review commits beta.
+            c_code, c_res, _ = self._run(
+                "review",
+                beta_prep_id,
+                "--approve",
+                "beta",
+                "--confirm",
+                beta_prep_id,
+                "--write-desired",
+            )
+            self.assertEqual(c_code, 0, c_res)
+            return "y"
+
+        out = io.StringIO()
+        err = io.StringIO()
+        code = main(
+            ["--json", "review", "local", "--path", "alpha", "--write-desired"],
+            env=self.env,
+            stdout=out,
+            stderr=err,
+            prompt=concurrent_prompt,
+        )
+        self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+
+        final_desired = json.loads((self.cfg / "desired.json").read_bytes())
+        self.assertIn("alpha", final_desired["library"])
+        self.assertIn("beta", final_desired["library"])

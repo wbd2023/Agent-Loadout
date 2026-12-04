@@ -1,5 +1,6 @@
 """Inspect selected Skill content through bound Source readers."""
 
+import hashlib
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -8,7 +9,12 @@ from typing import Protocol, final
 
 from ..core.errors import ErrorCode, LoadoutError
 from ..core.fields import JSON_ROOT, Address, ValueNode
-from ..core.integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsumer
+from ..core.integrity import (
+    TREE_HASH_VERSION,
+    DirectoryHashConsumer,
+    FileHashConsumer,
+    file_node_digest,
+)
 from ..core.metadata import SkillMetadataConsumer
 from ..core.model import (
     DesiredPolicy,
@@ -28,6 +34,7 @@ from ..core.paths import ResolvedPaths
 from ..core.schema import DIRECTORY_ROOTS, LIBRARY, SOURCES, LibraryEntry, Source
 from ..storage.filesystem import (
     ChangedTreeError,
+    DirectoryConsumer,
     FileConsumer,
     UnsafeTreeError,
     UnsupportedRuntimeError,
@@ -35,7 +42,7 @@ from ..storage.filesystem import (
     inspect_tree,
     open_directory_root,
 )
-from .git import ensure_commit, observe_git_skill, path_within_skill_roots
+from .git import ensure_commit, observe_git_skill_trees, path_within_skill_roots
 
 _UNKNOWN_PROVIDER = "Provider is not configured in sources"
 _GIT_CACHE_REQUIRED = "Git Source inspection requires resolved cache paths"
@@ -48,6 +55,7 @@ _SKILL_TREE_MISMATCH = "Skill tree differs from selected hash"
 
 _SKILL_NOT_UTF8 = "SKILL.md is not UTF-8: {cause}"
 _TREE_TOO_DEEP = "Skill tree exceeds supported nesting depth"
+_WRITABLE_INSTALLED_ENTRY = "installed Skill tree contains a writable file or directory"
 _CANNOT_INSPECT_SKILL = "cannot inspect Skill: {cause}"
 _DIRECTORY_ROOT_CHANGED = "Directory root changed during inspection"
 _CANNOT_INSPECT_DIRECTORY_ROOT = "cannot inspect Directory root: {cause}"
@@ -58,6 +66,7 @@ class _Observation:
     provenance: SourceProvenance
     declared_name: str
     tree: TreeIdentity
+    installed_tree: TreeIdentity
 
 
 class _Tree(Protocol):
@@ -98,17 +107,24 @@ def inspect_skill(
             provider=provider,
             provenance=observed.provenance,
             tree=observed.tree,
-        )
+        ),
+        installed_tree=observed.installed_tree,
     )
 
 
 def observe_directory_skill(
-    root_fd: int, relative_path: str, *, diagnostic_path: str
+    root_fd: int,
+    relative_path: str,
+    *,
+    diagnostic_path: str,
+    require_read_only: bool = False,
 ) -> tuple[str, TreeIdentity] | LoadoutError:
     """Hash a checked Skill directory and extract its declared SKILL.md name."""
     metadata = SkillMetadataConsumer()
     try:
-        digest = _inspect_skill_tree(root_fd, relative_path, metadata)
+        digest = _inspect_single_tree(
+            root_fd, relative_path, metadata, require_read_only=require_read_only
+        )
     except (
         UnsupportedRuntimeError,
         UnsafeTreeError,
@@ -238,7 +254,7 @@ class _GitTree:
         if isinstance(cache_dir, LoadoutError):
             return cache_dir
 
-        observed = observe_git_skill(
+        observed = observe_git_skill_trees(
             cache_dir,
             self.selection.revision,
             self.selection.path,
@@ -246,7 +262,7 @@ class _GitTree:
         )
         if isinstance(observed, LoadoutError):
             return observed
-        declared_name, tree = observed
+        declared_name, tree, installed_tree = observed
 
         return _Observation(
             provenance=GitProvenance(
@@ -256,6 +272,7 @@ class _GitTree:
             ),
             declared_name=declared_name,
             tree=tree,
+            installed_tree=installed_tree,
         )
 
 
@@ -273,14 +290,14 @@ class _DirectoryTree:
             self.skill_address,
         )
 
-    def _read(self, metadata: FileConsumer[None]) -> bytes | LoadoutError:
+    def _read(self, metadata: FileConsumer[None]) -> tuple[bytes, bytes] | LoadoutError:
         inspecting_skill = False
         try:
             with open_directory_root(self.root) as root_fd:
                 initial_state = os.fstat(root_fd)
                 # Preserve the primary exception and its attribution through root cleanup.
                 inspecting_skill = True
-                digest = _inspect_skill_tree(root_fd, self.selection.path, metadata)
+                digests = _inspect_dual_skill_tree(root_fd, self.selection.path, metadata)
                 inspecting_skill = False
 
                 with open_directory_root(self.root) as reopened_fd:
@@ -306,19 +323,20 @@ class _DirectoryTree:
                 raise
             return _mismatch_error(self.skill_address, _SKILL_NOT_UTF8.format(cause=exc))
 
-        return digest
+        return digests
 
 
 def _observe_tree(
-    read: Callable[[FileConsumer[None]], bytes | LoadoutError],
+    read: Callable[[FileConsumer[None]], tuple[bytes, bytes] | LoadoutError],
     provenance: SourceProvenance,
     error_address: Address[ValueNode],
 ) -> _Observation | LoadoutError:
     """Share processing and defer name parsing until acquisition and binding checks finish."""
     metadata = SkillMetadataConsumer()
-    digest = read(metadata)
-    if isinstance(digest, LoadoutError):
-        return digest
+    digests = read(metadata)
+    if isinstance(digests, LoadoutError):
+        return digests
+    source_digest, frozen_digest = digests
 
     # Keep tree and binding refusals ahead of frontmatter errors.
     try:
@@ -326,29 +344,104 @@ def _observe_tree(
     except ValueError as exc:
         return _mismatch_error(error_address, str(exc))
 
-    return _Observation(provenance, declared_name, TreeIdentity(TREE_HASH_VERSION, digest.hex()))
+    return _Observation(
+        provenance,
+        declared_name,
+        TreeIdentity(TREE_HASH_VERSION, source_digest.hex()),
+        TreeIdentity(TREE_HASH_VERSION, frozen_digest.hex()),
+    )
 
 
-def _inspect_skill_tree(
+def _inspect_single_tree(
     root_fd: int,
     relative_path: str,
     metadata: FileConsumer[None],
+    *,
+    require_read_only: bool,
 ) -> bytes:
-    """Return the checked tree digest, collecting Skill metadata during traversal."""
+    """Return one checked tree digest, optionally refusing any writable file or directory."""
 
     def file_consumer_factory(name: str, mode: int, is_root_entry: bool) -> FileConsumer[bytes]:
+        if require_read_only and mode & 0o222:
+            raise UnsafeTreeError(_WRITABLE_INSTALLED_ENTRY)
         primary = FileHashConsumer(mode)
         if is_root_entry and name == "SKILL.md":
             return _ObservedFileConsumer(primary, observers=(metadata,))
+        return primary
 
+    def directory_consumer_factory(mode: int) -> DirectoryConsumer[bytes]:
+        if require_read_only and mode & 0o222:
+            raise UnsafeTreeError(_WRITABLE_INSTALLED_ENTRY)
+        return DirectoryHashConsumer(mode)
+
+    return inspect_tree(
+        root_fd,
+        relative_path,
+        file_consumer_factory=file_consumer_factory,
+        directory_consumer_factory=directory_consumer_factory,
+    )
+
+
+def _inspect_dual_skill_tree(
+    root_fd: int,
+    relative_path: str,
+    metadata: FileConsumer[None],
+) -> tuple[bytes, bytes]:
+    """Return (source_digest, read_only_digest) in a single pinned traversal pass."""
+
+    def file_consumer_factory(
+        name: str, mode: int, is_root_entry: bool
+    ) -> FileConsumer[tuple[bytes, bytes]]:
+        primary = _DualFileHashConsumer(mode)
+        if is_root_entry and name == "SKILL.md":
+            return _ObservedFileConsumer(primary, observers=(metadata,))
         return primary
 
     return inspect_tree(
         root_fd,
         relative_path,
         file_consumer_factory=file_consumer_factory,
-        directory_consumer_factory=DirectoryHashConsumer,
+        directory_consumer_factory=_DualDirectoryHashConsumer,
     )
+
+
+@final
+class _DualFileHashConsumer:
+    """Hash file bytes once and frame both source-mode and read-only-mode v2 digests."""
+
+    __slots__ = ("_hasher", "_mode")
+
+    def __init__(self, mode: int) -> None:
+        self._hasher = hashlib.sha256()
+        self._mode = mode
+
+    def update(self, chunk: bytes) -> None:
+        self._hasher.update(chunk)
+
+    def finish(self) -> tuple[bytes, bytes]:
+        content_sha = self._hasher.digest()
+        return (
+            file_node_digest(content_sha, mode=self._mode),
+            file_node_digest(content_sha, mode=self._mode & ~0o222),
+        )
+
+
+@final
+class _DualDirectoryHashConsumer:
+    """Frame both source-mode and read-only-mode v2 directory digests in one pass."""
+
+    __slots__ = ("_source", "_frozen")
+
+    def __init__(self, mode: int) -> None:
+        self._source = DirectoryHashConsumer(mode)
+        self._frozen = DirectoryHashConsumer(mode & ~0o222)
+
+    def add(self, name: str, value: tuple[bytes, bytes]) -> None:
+        self._source.add(name, value[0])
+        self._frozen.add(name, value[1])
+
+    def finish(self) -> tuple[bytes, bytes]:
+        return self._source.finish(), self._frozen.finish()
 
 
 @final

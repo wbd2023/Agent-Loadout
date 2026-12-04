@@ -40,7 +40,12 @@ class _DirEntry:
     children: tuple[tuple[str, _FileEntry | _DirEntry], ...]
 
 
-def diff_skill_trees(before_dir: Path | None, after_dir: Path | None) -> tuple[FileDiff, ...]:
+def diff_skill_trees(
+    before_dir: Path | None,
+    after_dir: Path | None,
+    *,
+    ignore_write_bits: bool = False,
+) -> tuple[FileDiff, ...]:
     """Compare two checked Skill trees in sorted relative path order."""
     before = _collect_files(before_dir) if before_dir is not None else {}
     after = _collect_files(after_dir) if after_dir is not None else {}
@@ -49,13 +54,11 @@ def diff_skill_trees(before_dir: Path | None, after_dir: Path | None) -> tuple[F
     for path in sorted(before.keys() | after.keys()):
         old = before.get(path)
         new = after.get(path)
-        if (
-            old is not None
-            and new is not None
-            and old.sha256 == new.sha256
-            and old.mode == new.mode
-        ):
-            continue
+        if old is not None and new is not None and old.sha256 == new.sha256:
+            old_mode = old.mode & ~0o222 if ignore_write_bits else old.mode
+            new_mode = new.mode & ~0o222 if ignore_write_bits else new.mode
+            if old_mode == new_mode:
+                continue
 
         changes.append(_build_file_diff(path, old, new))
 
@@ -183,8 +186,8 @@ def _decode_safe_lines(entry: _FileEntry | None) -> list[str] | None:
     except UnicodeDecodeError:
         return None
 
-    normalized = text.replace("\r\n", "\n")
-    if not all(char in "\t\n" or category(char) not in _UNSAFE_CATEGORIES for char in normalized):
+    normalised = text.replace("\r\n", "\n")
+    if not all(char in "\t\n" or category(char) not in _UNSAFE_CATEGORIES for char in normalised):
         return None
 
     lines = text.splitlines(keepends=True)

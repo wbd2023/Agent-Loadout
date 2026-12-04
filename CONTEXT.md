@@ -91,5 +91,5 @@ _Avoid_: Recovery
 
 **Recovery**:
 Confirmed resolution of interrupted execution: restore uncommitted state, settle committed
-selection, or complete authorized prune/cleanup work. It includes resuming interrupted resolution.
+selection, or complete authorised prune/cleanup work. It includes resuming interrupted resolution.
 _Avoid_: Rollback, continuing Publication

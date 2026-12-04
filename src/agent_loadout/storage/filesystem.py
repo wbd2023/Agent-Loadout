@@ -277,6 +277,37 @@ def remove_tree_no_follow(path: Path) -> None:
         os.close(parent_fd)
 
 
+def freeze_tree_read_only(root: Path) -> None:
+    """Strip all write bits bottom-up across a real directory tree without following symlinks."""
+    with open_directory_root(str(root)) as root_fd:
+        _freeze_directory_fd(root_fd)
+
+
+def _freeze_directory_fd(pinned_fd: int) -> None:
+    readable_fd = os.open(f"/proc/self/fd/{pinned_fd}", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        dir_mode = stat.S_IMODE(os.fstat(readable_fd).st_mode)
+        for name in os.listdir(readable_fd):
+            child_fd = os.open(name, _PIN_ENTRY_FLAGS, dir_fd=readable_fd)
+            try:
+                child_state = os.fstat(child_fd)
+                if stat.S_ISDIR(child_state.st_mode):
+                    _freeze_directory_fd(child_fd)
+                elif stat.S_ISREG(child_state.st_mode):
+                    child_mode = stat.S_IMODE(child_state.st_mode)
+                    frozen_mode = child_mode & ~0o222
+                    if frozen_mode != child_mode:
+                        os.chmod(f"/proc/self/fd/{child_fd}", frozen_mode)
+            finally:
+                os.close(child_fd)
+
+        frozen_dir_mode = dir_mode & ~0o222
+        if frozen_dir_mode != dir_mode:
+            os.fchmod(readable_fd, frozen_dir_mode)
+    finally:
+        os.close(readable_fd)
+
+
 def _require_utf8_runtime() -> None:
     if (
         sys.getfilesystemencoding() != "utf-8"

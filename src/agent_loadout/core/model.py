@@ -178,3 +178,4 @@ class SkillInspection:
     """Observed Skill identity and provenance that match the selected policy."""
 
     subject: SkillSubject
+    installed_tree: TreeIdentity | None = None

@@ -466,7 +466,10 @@ class GitLifecycleTests(unittest.TestCase):
         self.assertEqual(report.skill_count, 1)
         installed_script = self.home / ".agents" / "skills" / "reviewer" / "run.sh"
         self.assertEqual(installed_script.read_bytes(), b"echo hello\n")
-        self.assertEqual(stat.S_IMODE(os.stat(installed_script).st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(os.stat(installed_script).st_mode), 0o555)
+        self.assertTrue(os.access(installed_script, os.X_OK))
+        with self.assertRaises(PermissionError):
+            installed_script.write_bytes(b"echo tampered\n")
 
         # Provenance relocation (identical content moved from Git -> Directory) needs fresh review.
         local_skill = self.local_source / "reviewer"

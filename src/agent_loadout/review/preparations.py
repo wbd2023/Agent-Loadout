@@ -88,7 +88,9 @@ _UNKNOWN_SOURCE_KIND = "unknown Preparation source kind"
 _ARRAY_REQUIRED = "expected array"
 _EMPTY_SELECTION = "expected at least one Skill name or path to approve"
 _UNKNOWN_SELECTOR = "selector {selector!a} is not in this Preparation"
-_AMBIGUOUS_NAME = "Skill name {name!a} appears at multiple paths; select by relative path"
+_AMBIGUOUS_SELECTOR = (
+    "selector {selector!a} matches multiple Skills in this Preparation; select uniquely"
+)
 _DUPLICATE_SKILL_IN_SELECTION = "cannot approve two different paths for Skill {name!a} at once"
 _DESIRED_WRITE_ERROR = "cannot write desired.json: {cause}"
 
@@ -321,7 +323,7 @@ def prepare_directory(
             remove_tree_no_follow(stage_dir)
             return skills
 
-        return _finalize_preparation(
+        return _finalise_preparation(
             paths,
             stage_dir,
             provider,
@@ -390,7 +392,7 @@ def prepare_git(
             remove_tree_no_follow(stage_dir)
             return skills
 
-        return _finalize_preparation(
+        return _finalise_preparation(
             paths,
             stage_dir,
             provider,
@@ -673,7 +675,7 @@ def _create_stage(paths: ResolvedPaths) -> tuple[Path, Path] | LoadoutError:
         )
 
 
-def _finalize_preparation(
+def _finalise_preparation(
     paths: ResolvedPaths,
     stage_dir: Path,
     provider: str,
@@ -744,7 +746,7 @@ def _capture_directory_skills(
                 tree=tree,
             )
             installed_dir = _installed_skill_dir(paths, declared_name)
-            changes = diff_skill_trees(installed_dir, dest)
+            changes = diff_skill_trees(installed_dir, dest, ignore_write_bits=True)
             skills.append(
                 PreparedSkill(path=rel_path, material_key=key, subject=subject, changes=changes)
             )
@@ -793,7 +795,7 @@ def _capture_git_skills(
             tree=tree,
         )
         installed_dir = _installed_skill_dir(paths, declared_name)
-        changes = diff_skill_trees(installed_dir, dest)
+        changes = diff_skill_trees(installed_dir, dest, ignore_write_bits=True)
         skills.append(
             PreparedSkill(path=rel_path, material_key=key, subject=subject, changes=changes)
         )
@@ -807,7 +809,11 @@ def _attach_diffs(preparation: Preparation, paths: ResolvedPaths) -> Preparation
     for skill in preparation.skills:
         candidate_dir = material_root / skill.material_key
         installed_dir = _installed_skill_dir(paths, skill.subject.name)
-        changes = diff_skill_trees(installed_dir, candidate_dir) if candidate_dir.is_dir() else ()
+        changes = (
+            diff_skill_trees(installed_dir, candidate_dir, ignore_write_bits=True)
+            if candidate_dir.is_dir()
+            else ()
+        )
         updated.append(
             PreparedSkill(
                 path=skill.path,
@@ -830,9 +836,26 @@ def _installed_skill_dir(paths: ResolvedPaths, skill_name: str) -> Path | None:
         target = os.readlink(paths.current_path)
     except OSError:
         return None
-    if not target.startswith("generations/"):
+    if target.startswith("publications/"):
+        pub_name = target.removeprefix("publications/")
+        if "/" in pub_name:
+            return None
+        try:
+            gen_target = os.readlink(paths.publications_dir / pub_name)
+        except OSError:
+            return None
+        if not gen_target.startswith("../generations/"):
+            return None
+        gen_id = gen_target.removeprefix("../generations/")
+        if "/" in gen_id:
+            return None
+    elif target.startswith("generations/"):
+        gen_id = target.removeprefix("generations/")
+        if "/" in gen_id:
+            return None
+    else:
         return None
-    candidate = paths.data_root / target / "library" / skill_name
+    candidate = paths.generations_dir / gen_id / "library" / skill_name
     return candidate if candidate.is_dir() else None
 
 
@@ -841,20 +864,22 @@ def _resolve_one(
     by_path: Mapping[str, PreparedSkill],
     by_name: Mapping[str, list[PreparedSkill]],
 ) -> PreparedSkill | LoadoutError:
-    if selector in by_name:
-        matches = by_name[selector]
-        if len(matches) == 1:
-            return matches[0]
+    matches: dict[str, PreparedSkill] = {}
+    for item in by_name.get(selector, ()):
+        matches[item.path] = item
+    path_match = by_path.get(selector)
+    if path_match is not None:
+        matches[path_match.path] = path_match
+
+    if not matches:
         return LoadoutError(
-            ErrorCode.INVALID_POLICY, "approve", _AMBIGUOUS_NAME.format(name=selector)
+            ErrorCode.INVALID_POLICY, "approve", _UNKNOWN_SELECTOR.format(selector=selector)
         )
-
-    if selector in by_path:
-        return by_path[selector]
-
-    return LoadoutError(
-        ErrorCode.INVALID_POLICY, "approve", _UNKNOWN_SELECTOR.format(selector=selector)
-    )
+    if len(matches) > 1:
+        return LoadoutError(
+            ErrorCode.INVALID_POLICY, "approve", _AMBIGUOUS_SELECTOR.format(selector=selector)
+        )
+    return next(iter(matches.values()))
 
 
 def _parse_source(

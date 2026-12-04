@@ -2,6 +2,40 @@
 
 All notable changes to Agent Loadout are documented in this file.
 
+## [0.5.2] - 2026-12-04
+
+### Fixed
+
+- **Prune TOCTOU & bidirectional installation pairing:** Confirmed `prune` now selects candidates
+  inside the two-lock guard, `apply_prune` re-verifies live retention under lock (refusing
+  `STALE_PLAN`), and `locks.py` records and checks `(data_root, state_root)` on both
+  `state_root/installation.json` and `data_root/installation.json` (refusing unpaired pre-existing
+  data roots).
+- **Review lost-update race:** `review` now reads `desired.json`, derives the proposed policy, and
+  writes under the same lock guard (reloading `desired.json` under lock after interactive prompts),
+  preserving concurrent Library updates.
+- **Review authority & ambiguous selectors:** `--json` no longer skips human confirmation on
+  interactive `review`; selectors matching one Skill's name and another Skill's path are rejected as
+  ambiguous; interactive review prints every selected subject including provenance-only relocations.
+- **Explicit per-Publication atomic identity:** `current` now points to
+  `publications/<pub-id> -> ../generations/<gen-id>` so binding-only changes (unchanged
+  `generation_id`) are unambiguously distinguishable before and after `current` swap during crash
+  recovery.
+- **Revoked predecessor recovery escape hatch:** Added explicitly confirmed
+  `recover --abandon-revoked --confirm <attempt-id>` to detach managed links and `current`, record
+  `detached_after` in `publications.json`, and unblock publishing a clean `desired.json` while
+  keeping revocations sticky.
+- **Truly read-only installed Generations:** Stripped write bits (`0o444`/`0o555`) across installed
+  Generations (files, directories, `generation.json`, and `views/`), keeping executable scripts at
+  `0o555`, binding the frozen `installed_tree` v2 hash in `generation.json`, and enforcing read-only
+  permissions in `verify`.
+
+### Changed
+
+- Standardised active code identifiers, CLI diagnostics, and documentation on Australian English
+  (`authorise`, `summarise`, `normalised`, `materialise`, `finalise`, `uninitialised`, `serialised`,
+  `organised`).
+
 ## [0.5.1] - 2026-12-03
 
 ### Added

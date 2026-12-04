@@ -126,10 +126,30 @@ class GenerationsAndHarnessesTests(unittest.TestCase):
                 reused = build_or_reuse_generation(guard, descriptor)
                 self.assertEqual(reused, gen_dir)
 
-                # Tampering with a copied skill is caught by offline verification.
-                (gen_dir / "library" / "alpha" / "SKILL.md").write_bytes(
-                    b"---\nname: alpha\n---\nTampered\n"
-                )
+                # Installed Generations are truly read-only across dirs, files, views, and record.
+                skill_file = gen_dir / "library" / "alpha" / "SKILL.md"
+                for check_path in (
+                    gen_dir,
+                    gen_dir / "generation.json",
+                    gen_dir / "library",
+                    gen_dir / "library" / "alpha",
+                    skill_file,
+                    gen_dir / "views" / "shared",
+                ):
+                    self.assertEqual(os.lstat(check_path).st_mode & 0o222, 0, check_path)
+
+                with self.assertRaises(PermissionError):
+                    skill_file.write_bytes(b"---\nname: alpha\n---\nTampered\n")
+
+                # Restoring a write bit alone is refused as UNSAFE_TREE.
+                os.chmod(skill_file, 0o644)
+                writable_err = verify_generation(gen_dir)
+                assert isinstance(writable_err, LoadoutError)
+                self.assertEqual(writable_err.code, ErrorCode.UNSAFE_TREE)
+
+                # Tampering bytes and re-freezing is caught by installed_tree hash verification.
+                skill_file.write_bytes(b"---\nname: alpha\n---\nTampered\n")
+                os.chmod(skill_file, 0o444)
                 refused = verify_generation(gen_dir)
                 assert isinstance(refused, LoadoutError)
                 self.assertEqual(refused.code, ErrorCode.SOURCE_MISMATCH)

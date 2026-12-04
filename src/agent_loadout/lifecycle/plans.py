@@ -81,6 +81,7 @@ class _PublicationsDoc(RecordNode):
     publications: Final[Field[_PublicationsDoc, SequenceNode[_PublicationItem]]] = Field(
         "publications"
     )
+    detached_after: Final[Field[_PublicationsDoc, ValueNode]] = Field("detached_after")
 
 
 class _PlanDoc(RecordNode):
@@ -105,6 +106,7 @@ _PUB_ITEM_SPEC: Final[RecordSpec[_PublicationItem]] = RecordSpec(
 )
 _PUBS_SPEC: Final[RecordSpec[_PublicationsDoc]] = RecordSpec(
     required=(_PublicationsDoc.schema_version, _PublicationsDoc.publications),
+    optional=(_PublicationsDoc.detached_after,),
 )
 _PLAN_SPEC: Final[RecordSpec[_PlanDoc]] = RecordSpec(
     required=(
@@ -172,26 +174,54 @@ class PlanSummary:
     is_noop: bool
 
 
+@dataclass(frozen=True, slots=True)
+class ObservedCurrent:
+    """Live Publication and Generation targeted by data_root/current."""
+
+    publication_id: str | None
+    generation_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class PublicationHistory:
+    """Append-only Publication log plus optional revoked-recovery detachment marker."""
+
+    records: tuple[PublicationRecord, ...]
+    detached_after: str | None = None
+
+    @property
+    def latest(self) -> PublicationRecord | None:
+        return self.records[-1] if self.records else None
+
+    @property
+    def is_detached(self) -> bool:
+        return self.latest is not None and self.detached_after == self.latest.publication_id
+
+
 def derive_publication_id(
     generation_id: str,
     bindings: Mapping[str, HarnessBinding],
     approvals: Mapping[str, str],
     recorded_at: str,
+    *,
+    before_publication_id: str | None = None,
 ) -> str:
     """Derive a unique canonical Publication ID."""
-    payload = {
+    payload: dict[str, object] = {
         "generation_id": generation_id,
         "bindings": encode_bindings_map(bindings),
         "approvals": dict(approvals),
         "recorded_at": recorded_at,
     }
+    if before_publication_id is not None:
+        payload["before_publication_id"] = before_publication_id
     return record_id(_PUB_DOMAIN, encode_canonical_json(payload))
 
 
-def parse_publications(
+def parse_publication_history(
     data: bytes | str, *, loadouts_by_gen: Mapping[str, Loadout] | None = None
-) -> tuple[PublicationRecord, ...] | LoadoutError:
-    """Decode and validate publications.json."""
+) -> PublicationHistory | LoadoutError:
+    """Decode and validate publications.json including any detached_after marker."""
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -269,23 +299,44 @@ def parse_publications(
             )
         )
 
-    return tuple(items)
+    detached_after = _check_optional_hex(
+        record.get(_PublicationsDoc.detached_after),
+        _PUBS_ROOT[_PublicationsDoc.detached_after],
+    )
+    if isinstance(detached_after, LoadoutError):
+        return detached_after
+
+    return PublicationHistory(records=tuple(items), detached_after=detached_after)
 
 
-def encode_publications(records: tuple[PublicationRecord, ...]) -> bytes:
+def parse_publications(
+    data: bytes | str, *, loadouts_by_gen: Mapping[str, Loadout] | None = None
+) -> tuple[PublicationRecord, ...] | LoadoutError:
+    """Decode and validate publications.json records."""
+    history = parse_publication_history(data, loadouts_by_gen=loadouts_by_gen)
+    if isinstance(history, LoadoutError):
+        return history
+    return history.records
+
+
+def encode_publications(
+    records: tuple[PublicationRecord, ...], *, detached_after: str | None = None
+) -> bytes:
     """Encode publications.json in canonical form."""
     doc = Record[_PublicationsDoc]()
     doc[_PublicationsDoc.schema_version] = _PUBS_VERSION
     doc[_PublicationsDoc.publications] = [_encode_publication(item) for item in records]
+    if detached_after is not None:
+        doc[_PublicationsDoc.detached_after] = detached_after
     return encode_canonical_json(doc.value)
 
 
-def load_publications(paths: ResolvedPaths) -> tuple[PublicationRecord, ...] | LoadoutError:
-    """Read publications.json; returns an empty tuple before the first Publication."""
+def load_publication_history(paths: ResolvedPaths) -> PublicationHistory | LoadoutError:
+    """Read publications.json; returns an empty history before the first Publication."""
     try:
         raw = read_bytes_no_follow(paths.publications_path)
     except FileNotFoundError:
-        return ()
+        return PublicationHistory(records=())
     except OSError as exc:
         return LoadoutError(
             ErrorCode.IO_FAILURE,
@@ -293,21 +344,38 @@ def load_publications(paths: ResolvedPaths) -> tuple[PublicationRecord, ...] | L
             _PUBS_IO_ERROR.format(cause=exc),
         )
 
-    return parse_publications(raw)
+    return parse_publication_history(raw)
+
+
+def load_publications(paths: ResolvedPaths) -> tuple[PublicationRecord, ...] | LoadoutError:
+    """Read publications.json; returns an empty tuple before the first Publication."""
+    history = load_publication_history(paths)
+    if isinstance(history, LoadoutError):
+        return history
+    return history.records
 
 
 def append_publication(
     guard: LockGuard, record: PublicationRecord
 ) -> tuple[PublicationRecord, ...] | LoadoutError:
     """Append a committed PublicationRecord to publications.json idempotently."""
-    existing = load_publications(guard.paths)
-    if isinstance(existing, LoadoutError):
+    history = load_publication_history(guard.paths)
+    if isinstance(history, LoadoutError):
+        return history
+    existing = history.records
+
+    if (
+        existing
+        and existing[-1].publication_id == record.publication_id
+        and history.detached_after is None
+    ):
         return existing
 
-    if existing and existing[-1].publication_id == record.publication_id:
-        return existing
-
-    updated = (*existing, record)
+    updated = (
+        existing
+        if existing and existing[-1].publication_id == record.publication_id
+        else (*existing, record)
+    )
     try:
         write_bytes_atomic(guard.paths.publications_path, encode_publications(updated), mode=0o600)
     except OSError as exc:
@@ -318,6 +386,29 @@ def append_publication(
         )
 
     return updated
+
+
+def mark_publications_detached(
+    guard: LockGuard, publication_id: str | None
+) -> PublicationHistory | LoadoutError:
+    """Record explicit detachment after abandoning recovery of a revoked predecessor."""
+    history = load_publication_history(guard.paths)
+    if isinstance(history, LoadoutError):
+        return history
+    next_history = PublicationHistory(records=history.records, detached_after=publication_id)
+    try:
+        write_bytes_atomic(
+            guard.paths.publications_path,
+            encode_publications(next_history.records, detached_after=next_history.detached_after),
+            mode=0o600,
+        )
+    except OSError as exc:
+        return LoadoutError(
+            ErrorCode.IO_FAILURE,
+            str(guard.paths.publications_path),
+            _PUBS_IO_ERROR.format(cause=exc),
+        )
+    return next_history
 
 
 def encode_plan(plan: Plan) -> bytes:
@@ -443,8 +534,8 @@ def load_plan(paths: ResolvedPaths, plan_id: str) -> Plan | LoadoutError:
     return plan
 
 
-def observed_current_generation(paths: ResolvedPaths) -> str | None | LoadoutError:
-    """Read the generation ID targeted by current, or None when current is absent."""
+def observed_current(paths: ResolvedPaths) -> ObservedCurrent | None | LoadoutError:
+    """Read the Publication and Generation targeted by current, or None when absent."""
     try:
         target = os.readlink(paths.current_path)
     except FileNotFoundError:
@@ -452,15 +543,54 @@ def observed_current_generation(paths: ResolvedPaths) -> str | None | LoadoutErr
     except OSError as exc:
         return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), str(exc))
 
-    prefix = "generations/"
-    if not target.startswith(prefix) or "/" in target.removeprefix(prefix):
-        return LoadoutError(
-            ErrorCode.UNMANAGED_STATE,
-            str(paths.current_path),
-            _UNEXPECTED_CURRENT_TARGET.format(target=target),
-        )
+    pub_prefix = "publications/"
+    if target.startswith(pub_prefix):
+        pub_id = target.removeprefix(pub_prefix)
+        if not pub_id or "/" in pub_id:
+            return LoadoutError(
+                ErrorCode.UNMANAGED_STATE,
+                str(paths.current_path),
+                _UNEXPECTED_CURRENT_TARGET.format(target=target),
+            )
+        pub_link = paths.publications_dir / pub_id
+        try:
+            gen_target = os.readlink(pub_link)
+        except OSError as exc:
+            return LoadoutError(ErrorCode.UNMANAGED_STATE, str(pub_link), str(exc))
+        gen_prefix = "../generations/"
+        gen_id = gen_target.removeprefix(gen_prefix)
+        if not gen_target.startswith(gen_prefix) or not gen_id or "/" in gen_id:
+            return LoadoutError(
+                ErrorCode.UNMANAGED_STATE,
+                str(pub_link),
+                _UNEXPECTED_CURRENT_TARGET.format(target=gen_target),
+            )
+        return ObservedCurrent(publication_id=pub_id, generation_id=gen_id)
 
-    return target.removeprefix(prefix)
+    legacy_prefix = "generations/"
+    if target.startswith(legacy_prefix):
+        gen_id = target.removeprefix(legacy_prefix)
+        if not gen_id or "/" in gen_id:
+            return LoadoutError(
+                ErrorCode.UNMANAGED_STATE,
+                str(paths.current_path),
+                _UNEXPECTED_CURRENT_TARGET.format(target=target),
+            )
+        return ObservedCurrent(publication_id=None, generation_id=gen_id)
+
+    return LoadoutError(
+        ErrorCode.UNMANAGED_STATE,
+        str(paths.current_path),
+        _UNEXPECTED_CURRENT_TARGET.format(target=target),
+    )
+
+
+def observed_current_generation(paths: ResolvedPaths) -> str | None | LoadoutError:
+    """Read the generation ID targeted by current, or None when current is absent."""
+    observed = observed_current(paths)
+    if isinstance(observed, LoadoutError) or observed is None:
+        return observed
+    return observed.generation_id
 
 
 def build_publish_plan(
@@ -470,10 +600,7 @@ def build_publish_plan(
     baseline = _checked_baseline(paths)
     if isinstance(baseline, LoadoutError):
         return baseline
-    latest_pub, before_gen_id = baseline
-    before_bindings: Mapping[str, HarnessBinding] = (
-        MappingProxyType({}) if latest_pub is None else latest_pub.bindings
-    )
+    latest_pub, before_gen_id, before_bindings = baseline
 
     descriptor = measure_generation(desired, locations, paths=paths)
     if isinstance(descriptor, LoadoutError):
@@ -483,7 +610,7 @@ def build_publish_plan(
     if isinstance(authority, LoadoutError):
         return authority
 
-    approvals = authority.authorize(descriptor.subjects)
+    approvals = authority.authorise(descriptor.subjects)
     if isinstance(approvals, LoadoutError):
         return approvals
 
@@ -514,21 +641,22 @@ def build_rollback_plan(
     paths: ResolvedPaths, *, target_publication_id: str | None = None
 ) -> Plan | LoadoutError:
     """Compute an offline Rollback Plan to the immediate predecessor or a named Publication."""
-    history = load_publications(paths)
+    history = load_publication_history(paths)
     if isinstance(history, LoadoutError):
         return history
+    records = history.records
 
     baseline = _checked_baseline(paths, history=history)
     if isinstance(baseline, LoadoutError):
         return baseline
-    latest_pub, before_gen_id = baseline
-    if latest_pub is None or len(history) < 2:
+    latest_pub, before_gen_id, before_bindings = baseline
+    if latest_pub is None or len(records) < 2:
         return LoadoutError(ErrorCode.NOT_FOUND, str(paths.publications_path), _NO_PREDECESSOR)
 
     if target_publication_id is None:
-        chosen = history[-2]
+        chosen = records[-2]
     else:
-        matches = [item for item in history[:-1] if item.publication_id == target_publication_id]
+        matches = [item for item in records[:-1] if item.publication_id == target_publication_id]
         if not matches:
             return LoadoutError(
                 ErrorCode.NOT_FOUND,
@@ -545,11 +673,11 @@ def build_rollback_plan(
     if isinstance(authority, LoadoutError):
         return authority
 
-    approvals = authority.authorize(descriptor.subjects, saved_witnesses=chosen.approvals)
+    approvals = authority.authorise(descriptor.subjects, saved_witnesses=chosen.approvals)
     if isinstance(approvals, LoadoutError):
         return approvals
 
-    before_links = lower_bindings(latest_pub.bindings, paths)
+    before_links = lower_bindings(before_bindings, paths)
     if isinstance(before_links, LoadoutError):
         return before_links
 
@@ -565,15 +693,15 @@ def build_rollback_plan(
         intent="rollback",
         before_publication_id=latest_pub.publication_id,
         before_generation_id=before_gen_id,
-        before_bindings=latest_pub.bindings,
+        before_bindings=before_bindings,
         target_descriptor=descriptor,
         target_bindings=chosen.bindings,
         approvals=approvals,
     )
 
 
-def summarize_plan(paths: ResolvedPaths, plan: Plan) -> PlanSummary:
-    """Summarize added, removed, and changed Skills plus binding changes."""
+def summarise_plan(paths: ResolvedPaths, plan: Plan) -> PlanSummary:
+    """Summarise added, removed, and changed Skills plus binding changes."""
     before_library: Mapping[str, object] = {}
     if plan.before_generation_id is not None:
         before_desc = verify_generation(paths.generations_dir / plan.before_generation_id)
@@ -670,22 +798,33 @@ def parse_approvals_map(
 
 
 def _checked_baseline(
-    paths: ResolvedPaths, *, history: tuple[PublicationRecord, ...] | None = None
-) -> tuple[PublicationRecord | None, str | None] | LoadoutError:
-    pubs = load_publications(paths) if history is None else history
-    if isinstance(pubs, LoadoutError):
-        return pubs
+    paths: ResolvedPaths, *, history: PublicationHistory | None = None
+) -> tuple[PublicationRecord | None, str | None, Mapping[str, HarnessBinding]] | LoadoutError:
+    loaded = load_publication_history(paths) if history is None else history
+    if isinstance(loaded, LoadoutError):
+        return loaded
 
-    current_gen = observed_current_generation(paths)
-    if isinstance(current_gen, LoadoutError):
-        return current_gen
+    observed = observed_current(paths)
+    if isinstance(observed, LoadoutError):
+        return observed
 
-    latest = pubs[-1] if pubs else None
-    expected_gen = None if latest is None else latest.generation_id
-    if current_gen != expected_gen:
+    latest = loaded.latest
+    if latest is None:
+        if observed is not None:
+            return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
+        return None, None, MappingProxyType({})
+
+    if loaded.is_detached:
+        if observed is not None:
+            return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
+        return latest, None, MappingProxyType({})
+
+    if observed is None or observed.generation_id != latest.generation_id:
+        return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
+    if observed.publication_id is not None and observed.publication_id != latest.publication_id:
         return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
 
-    return latest, current_gen
+    return latest, observed.generation_id, latest.bindings
 
 
 def _check_optional_hex(value: object, address: Address[ValueNode]) -> str | None | LoadoutError:
@@ -708,7 +847,11 @@ def new_publication_record(plan: Plan, *, now: datetime | None = None) -> Public
     """Construct the PublicationRecord for an executed Plan."""
     recorded_at = format_utc(datetime.now(UTC) if now is None else now)
     pub_id = derive_publication_id(
-        plan.target_generation_id, plan.target_bindings, plan.approvals, recorded_at
+        plan.target_generation_id,
+        plan.target_bindings,
+        plan.approvals,
+        recorded_at,
+        before_publication_id=plan.before_publication_id,
     )
     return PublicationRecord(
         publication_id=pub_id,

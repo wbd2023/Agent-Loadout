@@ -77,18 +77,18 @@ views {
 
   dynamic view publish_and_recovery {
     title 'Plan, atomic Publication, Rollback, and Recovery'
-    description 'Dual-mode apply/rollback (interactive y/N or saved --plan --confirm) with direct current -> generations/<id> swap and idempotent Recovery.'
+    description 'Dual-mode apply/rollback (interactive y/N or saved --plan --confirm) with atomic current -> publications/<pub-id> -> ../generations/<gen-id> swap and idempotent Recovery.'
     global style implementation_status
     operator -> agent_loadout.cli_mod 'Run apply / rollback (interactive) or plan -> apply --plan <id> --confirm <id>'
     agent_loadout.cli_mod -> agent_loadout.plans_mod 'Diff observed current state vs desired.json + locations.json (or prior Publication)'
     agent_loadout.plans_mod -> agent_loadout.reviews_mod 'Require exact approvals and absence of sticky revocations'
     agent_loadout.cli_mod -> agent_loadout.publish_mod 'Execute confirmed Plan'
-    agent_loadout.publish_mod -> agent_loadout.locks_mod 'Acquire sorted two-lock guard and verify installation.json'
-    agent_loadout.publish_mod -> agent_loadout.generations_mod 'Build & verify layout-4 Generation in staging (or reuse verified existing)'
+    agent_loadout.publish_mod -> agent_loadout.locks_mod 'Acquire sorted two-lock guard and verify bidirectional installation.json'
+    agent_loadout.publish_mod -> agent_loadout.generations_mod 'Build & verify read-only layout-4 Generation in staging (or reuse verified existing)'
     agent_loadout.publish_mod -> agent_loadout.journals_store 'Write Attempt journal (status: in_progress)'
     agent_loadout.publish_mod -> agent_loadout.discovery_links 'Update HarnessBindings (only when topology changed)'
-    agent_loadout.publish_mod -> agent_loadout.current_link 'Atomically swap current -> generations/<id> (commit point)'
+    agent_loadout.publish_mod -> agent_loadout.current_link 'Atomically swap current -> publications/<pub-id> (commit point)'
     agent_loadout.publish_mod -> agent_loadout.publications_store 'Append Publication history and mark journal committed'
-    operator -> agent_loadout.recovery_mod 'If interrupted: run idempotent recover (restore before current swap, or finish after swap)'
+    operator -> agent_loadout.recovery_mod 'If interrupted: run idempotent recover (restore, finish, or --abandon-revoked)'
   }
 }

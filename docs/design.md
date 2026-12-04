@@ -23,12 +23,14 @@ desired.json + locations.json ---+-> plan -> apply -> immutable generations/<id>
 - Untrusted Skill trees are read and copied through pinned `O_NOFOLLOW` descriptors (no symlink
   escapes, special mode bits, or in-read mutation) and verified with canonical tree-hash v2 and
   `SKILL.md` frontmatter name agreement.
-- Concurrent invocations are serialized by `locks.py`: sorted `flock` on both
-  `state_root/catalog.lock` and `data_root/.lock`, verifying `(data_root, state_root)` in
-  `installation.json`.
+- Concurrent invocations are serialised by `locks.py`: sorted `flock` on both
+  `state_root/catalog.lock` and `data_root/.lock`, verifying bidirectional `(data_root, state_root)`
+  pairing in both `state_root/installation.json` and `data_root/installation.json`.
 - Every state JSON file is written atomically (`temp -> fsync -> os.replace -> fsync parent`).
-- Every Generation is immutable and content-addressed (`generations/<gen-id>/`); `current` swaps
-  atomically with one `os.replace`.
+- Every Generation is immutable, truly read-only (`0444`/`0555`, with write bits stripped before
+  verification and bound via `installed_tree` in `generation.json`), and content-addressed
+  (`generations/<gen-id>/`); `current` swaps atomically with one `os.replace` to a per-Publication
+  symlink (`publications/<pub-id> -> ../generations/<gen-id>`).
 - No Skill is published or restored without an exact matching approval in `reviews.json` and
   absence from sticky `revocations`.
 - Third-party Git commits require a configurable `minimum_soak` measured from local
@@ -50,11 +52,11 @@ $XDG_CONFIG_HOME/agent-loadout/      # human-owned configuration
 
 $XDG_STATE_HOME/agent-loadout/       # private tool state (0700 dir, 0600 files)
   catalog.lock                       # persistent advisory flock inode (never unlinked)
-  installation.json                  # recorded (data_root, state_root) association
+  installation.json                  # recorded (data_root, state_root) pairing (state side)
   reviews.json                       # append-only exact approvals & sticky revocations
   observations.json                  # Milestone 2: Git first_observed_at & clock_floor
-  publications.json                  # append-only Publication history for Rollback
-  journals/<attempt-id>.json         # per-attempt journals (in_progress -> committed | restored)
+  publications.json                  # append-only Publication history (and detached_after)
+  journals/<attempt-id>.json         # journals (in_progress -> committed | restored | abandoned)
   plans/<plan-id>.json               # saved Plans for async/agent confirmation
   preparations/<prep-id>/            # retained candidate snapshots & diffs for Review
 
@@ -63,15 +65,17 @@ $XDG_CACHE_HOME/agent-loadout/
 
 $XDG_DATA_HOME/agent-loadout/        # installed immutable data (~/.local/share/agent-loadout)
   .lock                              # data-side flock inode (paired with catalog.lock)
+  installation.json                  # recorded (data_root, state_root) pairing (data side)
   .staging/                          # temporary Generation build area (cleaned on commit/prune)
-  generations/<gen-id>/
-    generation.json                  # canonical Library + Loadout descriptor
-    library/<skill>/...              # read-only copied Skill trees
-    views/
+  generations/<gen-id>/              # read-only (0555 dirs, 0444/0555 files)
+    generation.json                  # canonical Library (source + installed_tree) & Loadout (0444)
+    library/<skill>/...              # read-only copied Skill trees (write bits stripped)
+    views/                           # read-only view directories (0555)
       shared/<skill> -> ../../library/<skill>
       additions/<group>/<skill> -> ../../../library/<skill>
       effective/<group>/<skill> -> ../../../library/<skill>
-  current -> generations/<gen-id>    # single atomic Publication & Rollback commit point
+  publications/<pub-id> -> ../generations/<gen-id>
+  current -> publications/<pub-id>   # single atomic Publication & Rollback commit point
 ```
 
 ## Configuration schemas (schema 2)
@@ -183,26 +187,34 @@ commands for async or agent-assisted handoffs:
   drift).
 - `rollback [pub-id]`: Interactive rollback to a retained Publication (defaults to immediate
   predecessor).
-- `recover [--confirm <attempt-id>]`: Idempotent resolution of an `in_progress` journal (restores
-  before `current` swap or finishes after swap; refuses restoring revoked content).
-- `verify`: Offline audit of `current` generation hashes, `SKILL.md` names, view links, harness
-  links, and current `reviews.json`.
-- `prune [--confirm]`: Explicitly delete unreferenced old generations, old preparations, and
-  leftover `.staging/` directories.
+- `recover [--confirm <attempt-id>] [--abandon-revoked]`: Idempotent resolution of an `in_progress`
+  journal (restores before `current` swap or finishes after swap; refuses restoring revoked content,
+  with an explicitly confirmed `--abandon-revoked --confirm <attempt-id>` escape hatch that detaches
+  managed links and `current` so a clean `desired.json` can be published).
+- `verify`: Offline audit of `current` Publication and read-only Generation hashes, `SKILL.md`
+  names, view links, harness links, and current `reviews.json`.
+- `prune [--confirm]`: Explicitly delete unreferenced old Generations, Publication symlinks,
+  Preparations, and leftover `.staging/` directories (re-verifying live retention under lock).
 
 ## Lifecycle and crash recovery
 
-1. **Content-only publish / rollback:** Build (or reuse verified) `generations/<id>` -> write
-   `journals/<attempt-id>.json` (`in_progress`) -> atomically `os.replace` `current` -> append to
+1. **Content-only publish / rollback:** Build (or reuse verified) read-only `generations/<id>` ->
+   create `publications/<pub-id> -> ../generations/<id>` -> write `journals/<attempt-id>.json`
+   (`in_progress`) -> atomically `os.replace` `current -> publications/<pub-id>` -> append to
    `publications.json` -> mark journal `committed`.
-2. **Topology change / first init:** Same flow, updating added/moved/removed `HarnessBinding`
-   symlinks alongside the `current` swap.
+2. **Topology / binding-only change / first init:** Same flow, updating added/moved/removed
+   `HarnessBinding` symlinks alongside the `current -> publications/<pub-id>` swap. Because every
+   Publication has a distinct `publication_id` even when `generation_id` is unchanged, pre-swap and
+   post-swap crash states remain unambiguous.
 3. **Crash recovery (`recover`):** If any `in_progress` journal exists, ordinary mutating commands
    refuse. `recover` inspects `current`:
-   - If `current` has **not** switched to the target generation: restore previous links, remove
-     staging, mark journal `restored`.
-   - If `current` **has** switched: finish remaining target links and `publications.json` entry,
-     mark journal `committed`.
+   - If `current` has **not** switched to the target Publication: restore previous links, remove
+     unused target Publication symlink and staging, mark journal `restored`. If the predecessor
+     contains a revoked Skill, `recover` refuses; `--abandon-revoked --confirm <attempt-id>`
+     detaches all managed links and `current`, records `detached_after`, and marks the journal
+     `abandoned`.
+   - If `current` **has** switched to the target Publication: finish remaining target links and
+     append the `publications.json` entry if missing, mark journal `committed`.
    - Re-running `recover` after a second interruption is idempotent.
 
 ## Delivery history
@@ -215,5 +227,6 @@ commands for async or agent-assisted handoffs:
 3. **Milestone 2:** Bare-cache Git object streaming (`sources/git.py`) and local soak ledger
    (`review/observations.py`) integrated across `sources/reader.py`, `review/preparations.py`,
    `lifecycle/generations.py`, and `cli.py`.
-4. **v0.5.0 cutover:** Verified end-to-end, backed up and retired v0.4 (tagged `v0.4.0`), and
-   organized into the 4-subpackage layout on `main`.
+4. **v0.5.0–v0.5.2:** Verified end-to-end, backed up and retired v0.4 (tagged `v0.4.0`), organised
+   into the 5-subpackage layout on `main`, and hardened trust, concurrency, read-only Generations,
+   and per-Publication crash recovery.
