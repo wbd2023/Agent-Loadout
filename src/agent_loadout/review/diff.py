@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal, final
 from unicodedata import category
 
+from ..core.integrity import canonical_mode
 from ..storage.filesystem import FileConsumer, inspect_tree, open_directory_root
 
 _MAX_DIFF_BYTES = 64 * 1024
@@ -43,10 +44,8 @@ class _DirEntry:
 def diff_skill_trees(
     before_dir: Path | None,
     after_dir: Path | None,
-    *,
-    ignore_write_bits: bool = False,
 ) -> tuple[FileDiff, ...]:
-    """Compare two checked Skill trees in sorted relative path order."""
+    """Compare two checked Skill trees in sorted relative path order (canonical modes)."""
     before = _collect_files(before_dir) if before_dir is not None else {}
     after = _collect_files(after_dir) if after_dir is not None else {}
 
@@ -54,11 +53,13 @@ def diff_skill_trees(
     for path in sorted(before.keys() | after.keys()):
         old = before.get(path)
         new = after.get(path)
-        if old is not None and new is not None and old.sha256 == new.sha256:
-            old_mode = old.mode & ~0o222 if ignore_write_bits else old.mode
-            new_mode = new.mode & ~0o222 if ignore_write_bits else new.mode
-            if old_mode == new_mode:
-                continue
+        if (
+            old is not None
+            and new is not None
+            and old.sha256 == new.sha256
+            and canonical_mode(old.mode) == canonical_mode(new.mode)
+        ):
+            continue
 
         changes.append(_build_file_diff(path, old, new))
 

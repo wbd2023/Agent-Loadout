@@ -27,7 +27,6 @@ from ..core.integrity import TREE_HASH_VERSION
 from ..core.paths import ResolvedPaths
 from ..core.records import (
     SubjectRecord,
-    TreeRecord,
     check_fields,
     check_name,
     check_object,
@@ -36,9 +35,7 @@ from ..core.records import (
     decode_json,
     encode_canonical_json,
     encode_subject,
-    encode_tree_identity,
     parse_subject,
-    parse_tree_identity,
     record_id,
 )
 from ..sources.git import ensure_commit, extract_git_skill
@@ -84,7 +81,6 @@ _WRITABLE_GENERATION_ENTRY = "Generation file or directory must be read-only"
 
 class _GenSkillRecord(RecordNode):
     subject: Final[Field[_GenSkillRecord, SubjectRecord]] = Field("subject")
-    installed_tree: Final[Field[_GenSkillRecord, TreeRecord]] = Field("installed_tree")
     state: Final[Field[_GenSkillRecord, ValueNode]] = Field("state")
     archive_reason: Final[Field[_GenSkillRecord, ValueNode]] = Field("archive_reason")
     former_names: Final[Field[_GenSkillRecord, SequenceNode[ValueNode]]] = Field("former_names")
@@ -99,7 +95,7 @@ class _GenerationDocument(RecordNode):
 
 
 _GEN_SKILL_SPEC: Final[RecordSpec[_GenSkillRecord]] = RecordSpec(
-    required=(_GenSkillRecord.subject, _GenSkillRecord.installed_tree, _GenSkillRecord.state),
+    required=(_GenSkillRecord.subject, _GenSkillRecord.state),
     optional=(_GenSkillRecord.archive_reason, _GenSkillRecord.former_names),
 )
 _GEN_SPEC: Final[RecordSpec[_GenerationDocument]] = RecordSpec(
@@ -116,10 +112,9 @@ _GEN_ROOT: Final[Address[_GenerationDocument]] = Address(context="generation")
 
 @dataclass(frozen=True, slots=True)
 class GenerationSkill:
-    """Exact subject, frozen read-only tree identity, and metadata for one Skill in a Generation."""
+    """Exact subject and portable metadata for one Skill inside a Generation."""
 
     subject: model.SkillSubject
-    installed_tree: model.TreeIdentity
     state: model.LibraryState
     former_names: tuple[str, ...] = ()
 
@@ -238,7 +233,6 @@ def measure_generation(
                 return inspected
             library[name] = GenerationSkill(
                 subject=inspected.subject,
-                installed_tree=inspected.installed_tree or inspected.subject.tree,
                 state=entry.state,
                 former_names=entry.former_names,
             )
@@ -365,7 +359,7 @@ def verify_generation(
                         str(library_dir / name),
                         _SKILL_NAME_MISMATCH.format(name=name),
                     )
-                if tree != skill.installed_tree:
+                if tree != skill.subject.tree:
                     return LoadoutError(
                         ErrorCode.SOURCE_MISMATCH,
                         str(library_dir / name),
@@ -559,12 +553,6 @@ def _parse_library(
         if subject.name != name:
             return LoadoutError.at(ErrorCode.INVALID_RECORD, item_addr, _NAME_MISMATCH)
 
-        installed_tree = parse_tree_identity(
-            record[_GenSkillRecord.installed_tree], item_addr[_GenSkillRecord.installed_tree]
-        )
-        if isinstance(installed_tree, LoadoutError):
-            return installed_tree
-
         state = _parse_state(record, item_addr)
         if isinstance(state, LoadoutError):
             return state
@@ -578,7 +566,6 @@ def _parse_library(
 
         result[name] = GenerationSkill(
             subject=subject,
-            installed_tree=installed_tree,
             state=state,
             former_names=former,
         )
@@ -638,7 +625,6 @@ def _parse_former_names(
 def _encode_gen_skill(skill: GenerationSkill) -> dict[str, object]:
     record = Record[_GenSkillRecord]()
     record[_GenSkillRecord.subject] = encode_subject(skill.subject)
-    record[_GenSkillRecord.installed_tree] = encode_tree_identity(skill.installed_tree)
     match skill.state:
         case model.Available():
             record[_GenSkillRecord.state] = schema.AVAILABLE_STATE

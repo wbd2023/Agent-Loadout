@@ -56,7 +56,7 @@ from agent_loadout.storage.filesystem import open_directory_root
 from agent_loadout.storage.locks import LockGuard, hold_locks
 
 _REPO_URL = "https://github.com/example/skills.git"
-_TREE_V2_REVIEWER = "ea1cbc8442a03209bf8428c3ad534b26f9ff46fd6c666b474defb9524d6d984a"
+_TREE_V3_REVIEWER = "8c8d28e43e9a066d3a4fe1c733f4bd8cf21d7cc03fc12d624a337e87ea93d16e"
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -264,7 +264,7 @@ class GitSourceTests(unittest.TestCase):
         assert not isinstance(observed, LoadoutError), observed
         name, tree = observed
         self.assertEqual(name, "reviewer")
-        self.assertEqual(tree, TreeIdentity(2, _TREE_V2_REVIEWER))
+        self.assertEqual(tree, TreeIdentity(3, _TREE_V3_REVIEWER))
 
         # Extracting to disk preserves 0755/0644 modes and hashes identically offline!
         extract_root = self.root / "extracted"
@@ -301,7 +301,7 @@ class GitSourceTests(unittest.TestCase):
                             "provider": "upstream",
                             "revision": rev,
                             "path": "skills/reviewer",
-                            "tree_sha256": _TREE_V2_REVIEWER,
+                            "tree_sha256": _TREE_V3_REVIEWER,
                             "state": "available",
                         }
                     },
@@ -321,7 +321,7 @@ class GitSourceTests(unittest.TestCase):
                 name="reviewer",
                 provider="upstream",
                 provenance=GitProvenance(_REPO_URL, rev, "skills/reviewer"),
-                tree=TreeIdentity(2, _TREE_V2_REVIEWER),
+                tree=TreeIdentity(3, _TREE_V3_REVIEWER),
             ),
         )
 
@@ -427,7 +427,7 @@ class GitLifecycleTests(unittest.TestCase):
             prep = prepare_git(guard, desired, "upstream", rev, now=t0)
             assert isinstance(prep, Preparation), prep
             self.assertEqual(len(prep.skills), 1)
-            self.assertEqual(prep.skills[0].subject.tree.sha256, _TREE_V2_REVIEWER)
+            self.assertEqual(prep.skills[0].subject.tree.sha256, _TREE_V3_REVIEWER)
 
             # Approval refused before 7-day soak elapses.
             early = approve_preparation(
@@ -495,7 +495,7 @@ class GitLifecycleTests(unittest.TestCase):
                         "reviewer": {
                             "provider": "local",
                             "path": "reviewer",
-                            "tree_sha256": _TREE_V2_REVIEWER,
+                            "tree_sha256": _TREE_V3_REVIEWER,
                             "state": "available",
                         }
                     },
@@ -516,7 +516,7 @@ class GitLifecycleTests(unittest.TestCase):
             revoked = append_revocation(
                 guard,
                 RevocationFact(
-                    tree=TreeIdentity(2, _TREE_V2_REVIEWER),
+                    tree=TreeIdentity(3, _TREE_V3_REVIEWER),
                     reason="compromised upstream",
                     recorded_at="2026-07-08T00:00:00Z",
                 ),

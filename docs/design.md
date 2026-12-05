@@ -21,16 +21,18 @@ desired.json + locations.json ---+-> plan -> apply -> immutable generations/<id>
 **Guaranteed:**
 
 - Untrusted Skill trees are read and copied through pinned `O_NOFOLLOW` descriptors (no symlink
-  escapes, special mode bits, or in-read mutation) and verified with canonical tree-hash v2 and
-  `SKILL.md` frontmatter name agreement.
+  escapes, special mode bits, or in-read mutation) and verified with canonical tree-hash v3
+  (write bits stripped in the hash itself so source trees and read-only installed trees share one
+  identity) and `SKILL.md` frontmatter name agreement.
 - Concurrent invocations are serialised by `locks.py`: sorted `flock` on both
   `state_root/catalog.lock` and `data_root/.lock`, verifying bidirectional `(data_root, state_root)`
-  pairing in both `state_root/installation.json` and `data_root/installation.json`.
+  pairing in both `state_root/installation.json` and `data_root/installation.json` (checked by
+  read-only commands as well).
 - Every state JSON file is written atomically (`temp -> fsync -> os.replace -> fsync parent`).
-- Every Generation is immutable, truly read-only (`0444`/`0555`, with write bits stripped before
-  verification and bound via `installed_tree` in `generation.json`), and content-addressed
-  (`generations/<gen-id>/`); `current` swaps atomically with one `os.replace` to a per-Publication
-  symlink (`publications/<pub-id> -> ../generations/<gen-id>`).
+- Every Generation is immutable, truly read-only (`0444`/`0555`, verified directly against the
+  approved tree-hash v3 identity), and content-addressed (`generations/<gen-id>/`); `current` swaps
+  atomically with one `os.replace` to a per-Publication symlink
+  (`publications/<pub-id> -> ../generations/<gen-id>`).
 - No Skill is published or restored without an exact matching approval in `reviews.json` and
   absence from sticky `revocations`.
 - Third-party Git commits require a configurable `minimum_soak` measured from local
@@ -68,7 +70,7 @@ $XDG_DATA_HOME/agent-loadout/        # installed immutable data (~/.local/share/
   installation.json                  # recorded (data_root, state_root) pairing (data side)
   .staging/                          # temporary Generation build area (cleaned on commit/prune)
   generations/<gen-id>/              # read-only (0555 dirs, 0444/0555 files)
-    generation.json                  # canonical Library (source + installed_tree) & Loadout (0444)
+    generation.json                  # canonical Library (tree-hash v3) & Loadout (0444)
     library/<skill>/...              # read-only copied Skill trees (write bits stripped)
     views/                           # read-only view directories (0555)
       shared/<skill> -> ../../library/<skill>
@@ -142,12 +144,13 @@ OMP simply configures `skills.customDirectories` once to point at
 
 ```text
 src/agent_loadout/
-  cli.py           # interactive & saved-ID CLI entrypoint
-  core/            # pure domain models, schema-2 codecs, tree-hash v2, XDG paths
-  storage/         # pinned O_NOFOLLOW traversal, atomic writes/swaps, two-lock flock
+  cli.py           # interactive & saved-ID CLI entrypoint and command dispatch
+  cli_format.py    # JSON payload builders and terminal rendering
+  core/            # pure domain models, schema-2 codecs, tree-hash v3, XDG paths
+  storage/         # pinned O_NOFOLLOW traversal, current symlink reader, two-lock flock
   sources/         # untrusted Directory & hardened bare-mirror Git readers
   review/          # soak observations, approvals/revocations, diffs, preparations
-  lifecycle/       # layout-4 generations, harness links, plans, atomic publish, recovery
+  lifecycle/       # layout-4 generations, harnesses, publications, plans, publish, recovery
 ```
 
 ## Coding and validation conventions

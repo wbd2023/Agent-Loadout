@@ -31,13 +31,12 @@ from ..storage.filesystem import (
 from ..storage.locks import LockGuard
 from .generations import build_or_reuse_generation
 from .harnesses import ResolvedLink, apply_link_delta, check_link_readiness, lower_bindings
-from .plans import (
-    Plan,
+from .plans import Plan, new_publication_record
+from .publications import (
     PublicationRecord,
     append_publication,
     encode_bindings_map,
     load_publication_history,
-    new_publication_record,
     observed_current,
     parse_approvals_map,
     parse_bindings_map,

@@ -2,6 +2,33 @@
 
 All notable changes to Agent Loadout are documented in this file.
 
+## [0.6.0] - 2026-12-05
+
+### Changed
+
+- **Tree-hash v3 (canonical read-only modes):** Stripped write bits (`mode & ~0o222`) directly in
+  `core/integrity.py` so Source trees and truly read-only (`0444`/`0555`) installed Generations
+  share one single verified identity end-to-end (removing the split `installed_tree` dual-hash
+  plumbing and `ignore_write_bits` diff flag, and making hashes `umask`-independent across
+  machines).
+- **Modularity & cohesion cleanup:**
+  - Split `lifecycle/publications.py` out of `lifecycle/plans.py`.
+  - Split `cli_format.py` (JSON payloads and terminal rendering) out of `cli.py`.
+  - Consolidated `current -> publications/<pub-id> -> ../generations/<gen-id>` symlink parsing into
+    one shared `read_current_target` helper in `storage/filesystem.py`.
+
+### Fixed
+
+- **Crash-idempotent `--abandon-revoked`:** `recover --abandon-revoked --confirm <attempt-id>` now
+  records `detached_after` before unlinking `current` and accepts an already-unlinked `current` on
+  retry.
+- **Explicit `./<path>` selector disambiguation:** Prevented double-resolution ambiguity in
+  interactive `review` when one Skill's name collides with another Skill's path, and allowed
+  explicit `./<path>` selectors to address any Skill unambiguously.
+- **Full-window prune verification & read-only installation pairing:** `apply_prune` now re-verifies
+  the full `keep_recent` retention window under lock, and read-only `status`, `verify`, `plan`, and
+  `prune` preview immediately refuse mismatched `(data_root, state_root)` installations.
+
 ## [0.5.2] - 2026-12-04
 
 ### Fixed

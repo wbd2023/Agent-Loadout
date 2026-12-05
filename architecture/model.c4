@@ -57,7 +57,7 @@ model {
 
     integrity_mod = module 'core/integrity.py' {
       #implemented #pure
-      description 'Single-use FileHashConsumer and DirectoryHashConsumer implementing canonical tree-hash v2 framing.'
+      description 'Single-use FileHashConsumer and DirectoryHashConsumer implementing canonical read-only tree-hash v3 framing.'
     }
 
     metadata_mod = module 'core/metadata.py' {
@@ -126,6 +126,11 @@ model {
       description 'Pure HarnessBinding lowering, overlap/conflict checks, and discovery link verification.'
     }
 
+    publications_mod = module 'lifecycle/publications.py' {
+      #implemented
+      description 'Append-only Publication history, detachment markers, live current-target observation, and shared binding/approval codecs.'
+    }
+
     plans_mod = module 'lifecycle/plans.py' {
       #implemented
       description 'Pure transition diffing, saved Plans, and offline Rollback selection against publications.json and reviews.json.'
@@ -144,6 +149,11 @@ model {
     cli_mod = module 'cli.py' {
       #implemented
       description 'Interactive-first CLI (review, apply, rollback) plus saved-ID prepare/plan, status, revoke, recover, verify, and prune.'
+    }
+
+    cli_format_mod = module 'cli_format.py' {
+      #implemented
+      description 'Canonical JSON payload builders and terminal rendering for all CLI commands.'
     }
 
     // --- On-disk stores & runtime geometry ---
@@ -192,7 +202,7 @@ model {
 
     generations_dir = store 'generations/<id>/' {
       #immutable
-      description 'Immutable read-only (0444/0555) layout-4 Generations: generation.json (source + installed_tree), library/<skill>/, and views/{shared,additions,effective}/.'
+      description 'Immutable read-only (0444/0555) layout-4 Generations: generation.json (tree-hash v3), library/<skill>/, and views/{shared,additions,effective}/.'
     }
 
     current_link = path 'current' {
@@ -258,23 +268,27 @@ model {
   agent_loadout.generations_mod -[writes]-> agent_loadout.generations_dir 'stages & installs'
   agent_loadout.harnesses_mod -> agent_loadout.model_mod 'lowers HarnessBindings'
   agent_loadout.harnesses_mod -[reads]-> agent_loadout.discovery_links 'checks preimages'
+  agent_loadout.publications_mod -> agent_loadout.filesystem_mod 'reads current target & writes publications.json'
+  agent_loadout.publications_mod -[writes]-> agent_loadout.publications_store 'reads & appends Publication history'
   agent_loadout.plans_mod -> agent_loadout.config_mod 'loads desired & locations'
   agent_loadout.plans_mod -> agent_loadout.reviews_mod 'checks approvals & revocations'
   agent_loadout.plans_mod -> agent_loadout.harnesses_mod 'plans link delta'
-  agent_loadout.plans_mod -[reads]-> agent_loadout.publications_store 'reads Rollback history'
+  agent_loadout.plans_mod -> agent_loadout.publications_mod 'reads baseline & Rollback history'
   agent_loadout.plans_mod -[writes]-> agent_loadout.plans_store 'saves Plan'
   agent_loadout.publish_mod -> agent_loadout.locks_mod 'holds two-lock guard'
   agent_loadout.publish_mod -> agent_loadout.generations_mod 'builds or reuses Generation'
   agent_loadout.publish_mod -> agent_loadout.reviews_mod 'rechecks witnesses under lock'
+  agent_loadout.publish_mod -> agent_loadout.publications_mod 'appends committed Publication'
   agent_loadout.publish_mod -[writes]-> agent_loadout.journals_store 'records in_progress -> committed'
   agent_loadout.publish_mod -[writes]-> agent_loadout.discovery_links 'updates links on topology change'
   agent_loadout.publish_mod -[writes]-> agent_loadout.current_link 'atomically swaps current'
-  agent_loadout.publish_mod -[writes]-> agent_loadout.publications_store 'appends Publication'
   agent_loadout.recovery_mod -> agent_loadout.locks_mod 'holds two-lock guard'
   agent_loadout.recovery_mod -> agent_loadout.reviews_mod 'refuses revoked predecessor'
+  agent_loadout.recovery_mod -> agent_loadout.publications_mod 'reads history & records detachment'
   agent_loadout.recovery_mod -[writes]-> agent_loadout.journals_store 'resolves in_progress journal'
   agent_loadout.recovery_mod -[writes]-> agent_loadout.discovery_links 'restores or finishes links'
   agent_loadout.recovery_mod -[writes]-> agent_loadout.generations_dir 'prunes unreferenced Generations'
+  agent_loadout.cli_mod -> agent_loadout.cli_format_mod 'builds payloads & renders output'
   agent_loadout.cli_mod -> agent_loadout.paths_mod 'resolves XDG roots'
   agent_loadout.cli_mod -> agent_loadout.config_mod 'loads desired & locations'
   agent_loadout.cli_mod -> agent_loadout.preparations_mod 'runs prepare & review'

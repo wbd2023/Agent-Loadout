@@ -290,3 +290,38 @@ class CliWorkflowTests(unittest.TestCase):
         final_desired = json.loads((self.cfg / "desired.json").read_bytes())
         self.assertIn("alpha", final_desired["library"])
         self.assertIn("beta", final_desired["library"])
+
+    def test_interactive_review_handles_cross_matching_name_and_path_without_double_ambiguity(
+        self,
+    ) -> None:
+        # Remove default alpha and create colliding name/path pair:
+        #   nested/a -> name: alpha
+        #   alpha    -> name: beta
+        (self.source / "alpha" / "SKILL.md").unlink()
+        (self.source / "alpha").rmdir()
+        (self.source / "nested" / "a").mkdir(parents=True)
+        (self.source / "nested" / "a" / "SKILL.md").write_bytes(b"---\nname: alpha\n---\nSkill A\n")
+        (self.source / "alpha").mkdir(parents=True)
+        (self.source / "alpha" / "SKILL.md").write_bytes(b"---\nname: beta\n---\nSkill B\n")
+
+        # Selecting beta unambiguously works even though beta's path is "alpha".
+        code, approved_beta, _ = self._run(
+            "review", "local", "--approve", "beta", "--write-desired", answer="y"
+        )
+        self.assertEqual(code, 0, approved_beta)
+
+        # Interactive review with no --approve selects all skills unambiguously.
+        code, approved_all, _ = self._run("review", "local", "--write-desired", answer="y")
+        self.assertEqual(code, 0, approved_all)
+        final_desired = json.loads((self.cfg / "desired.json").read_bytes())
+        self.assertEqual(sorted(final_desired["library"]), ["alpha", "beta"])
+
+        # Mismatched state_root is refused even on read-only status.
+        out = io.StringIO()
+        err = io.StringIO()
+        bad_env = {**self.env, "XDG_STATE_HOME": str(self.root / "rogue-state")}
+        s_code = main(["--json", "status"], env=bad_env, stdout=out, stderr=err)
+        self.assertEqual(s_code, 1)
+        payload = cast(dict[str, object], json.loads(out.getvalue()))
+        error_obj = cast(dict[str, object], payload["error"])
+        self.assertEqual(error_obj["code"], "installation-conflict")

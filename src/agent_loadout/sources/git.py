@@ -76,7 +76,7 @@ class _BlobEntry:
     oid: str
 
 
-type _TreeNode = dict[str, tuple[bytes, bytes] | _TreeNode]
+type _TreeNode = dict[str, bytes | _TreeNode]
 
 
 def repo_cache_path(paths: ResolvedPaths, repository: str) -> Path:
@@ -247,24 +247,7 @@ def observe_git_skill(
     *,
     diagnostic_path: str,
 ) -> tuple[str, TreeIdentity] | LoadoutError:
-    """Stream a Git Skill tree straight from objects to compute tree-hash v2 and SKILL.md name."""
-    streamed = _stream_git_skill(
-        cache_dir, revision, relative_path, destination=None, diagnostic_path=diagnostic_path
-    )
-    if isinstance(streamed, LoadoutError):
-        return streamed
-    declared_name, source_tree, _ = streamed
-    return declared_name, source_tree
-
-
-def observe_git_skill_trees(
-    cache_dir: Path,
-    revision: str,
-    relative_path: str,
-    *,
-    diagnostic_path: str,
-) -> tuple[str, TreeIdentity, TreeIdentity] | LoadoutError:
-    """Stream a Git Skill tree to compute (declared_name, source_tree, read_only_installed_tree)."""
+    """Stream a Git Skill tree straight from objects to compute tree-hash v3 and SKILL.md name."""
     return _stream_git_skill(
         cache_dir, revision, relative_path, destination=None, diagnostic_path=diagnostic_path
     )
@@ -278,14 +261,10 @@ def extract_git_skill(
     *,
     diagnostic_path: str,
 ) -> tuple[str, TreeIdentity] | LoadoutError:
-    """Stream a Git Skill tree into destination while computing tree-hash v2 and SKILL.md name."""
-    streamed = _stream_git_skill(
+    """Stream a Git Skill tree into destination while computing tree-hash v3 and SKILL.md name."""
+    return _stream_git_skill(
         cache_dir, revision, relative_path, destination=destination, diagnostic_path=diagnostic_path
     )
-    if isinstance(streamed, LoadoutError):
-        return streamed
-    declared_name, source_tree, _ = streamed
-    return declared_name, source_tree
 
 
 def _stream_git_skill(
@@ -295,7 +274,7 @@ def _stream_git_skill(
     *,
     destination: Path | None,
     diagnostic_path: str,
-) -> tuple[str, TreeIdentity, TreeIdentity] | LoadoutError:
+) -> tuple[str, TreeIdentity] | LoadoutError:
     if not _is_commit_sha(revision):
         return LoadoutError(ErrorCode.INVALID_POLICY, diagnostic_path, _INVALID_REVISION)
 
@@ -332,17 +311,13 @@ def _stream_git_skill(
     if isinstance(digests, LoadoutError):
         return digests
 
-    source_digest, frozen_digest = _hash_directory_tree(digests)
+    root_digest = _hash_directory_tree(digests)
     try:
         declared_name = metadata.parse_name()
     except ValueError as exc:
         return LoadoutError(ErrorCode.SOURCE_MISMATCH, diagnostic_path, str(exc))
 
-    return (
-        declared_name,
-        TreeIdentity(TREE_HASH_VERSION, source_digest.hex()),
-        TreeIdentity(TREE_HASH_VERSION, frozen_digest.hex()),
-    )
+    return declared_name, TreeIdentity(TREE_HASH_VERSION, root_digest.hex())
 
 
 def _verify_tree_path(
@@ -425,7 +400,7 @@ def _read_blobs_and_hash(
     metadata: SkillMetadataConsumer,
     destination: Path | None,
     diagnostic_path: str,
-) -> dict[str, tuple[bytes, bytes]] | LoadoutError:
+) -> dict[str, bytes] | LoadoutError:
     if not entries:
         return {}
 
@@ -444,7 +419,7 @@ def _read_blobs_and_hash(
         )
 
     assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
-    digests: dict[str, tuple[bytes, bytes]] = {}
+    digests: dict[str, bytes] = {}
     created_dirs: set[Path] = set()
     try:
         for entry in entries:
@@ -508,7 +483,7 @@ def _consume_blob_stream(
     destination: Path | None,
     created_dirs: set[Path],
     diagnostic_path: str,
-) -> tuple[bytes, bytes] | LoadoutError:
+) -> bytes | LoadoutError:
     hasher = hashlib.sha256()
     observe_meta = entry.rel_path == "SKILL.md"
     out_fd: int | None = None
@@ -561,11 +536,7 @@ def _consume_blob_stream(
         if out_fd is not None:
             os.close(out_fd)
 
-    content_sha = hasher.digest()
-    return (
-        file_node_digest(content_sha, mode=entry.mode),
-        file_node_digest(content_sha, mode=entry.mode & ~0o222),
-    )
+    return file_node_digest(hasher.digest(), mode=entry.mode)
 
 
 def _open_extract_file(destination: Path, rel_path: str, mode: int, created_dirs: set[Path]) -> int:
@@ -583,9 +554,9 @@ def _open_extract_file(destination: Path, rel_path: str, mode: int, created_dirs
     return os.open(target, _WRITE_NEW_FLAGS, mode)
 
 
-def _hash_directory_tree(file_digests: dict[str, tuple[bytes, bytes]]) -> tuple[bytes, bytes]:
+def _hash_directory_tree(file_digests: dict[str, bytes]) -> bytes:
     root: _TreeNode = {}
-    for rel_path, digest_pair in file_digests.items():
+    for rel_path, digest in file_digests.items():
         parts = rel_path.split("/")
         cursor = root
         for part in parts[:-1]:
@@ -594,20 +565,16 @@ def _hash_directory_tree(file_digests: dict[str, tuple[bytes, bytes]]) -> tuple[
                 existing = {}
                 cursor[part] = existing
             cursor = existing
-        cursor[parts[-1]] = digest_pair
+        cursor[parts[-1]] = digest
 
-    def hash_node(node: _TreeNode) -> tuple[bytes, bytes]:
-        source = DirectoryHashConsumer(_DIR_MODE)
-        frozen = DirectoryHashConsumer(_DIR_MODE & ~0o222)
+    def hash_node(node: _TreeNode) -> bytes:
+        consumer = DirectoryHashConsumer(_DIR_MODE)
         for name, value in node.items():
-            if isinstance(value, tuple):
-                source.add(name, value[0])
-                frozen.add(name, value[1])
+            if isinstance(value, bytes):
+                consumer.add(name, value)
             else:
-                child_src, child_frozen = hash_node(value)
-                source.add(name, child_src)
-                frozen.add(name, child_frozen)
-        return source.finish(), frozen.finish()
+                consumer.add(name, hash_node(value))
+        return consumer.finish()
 
     return hash_node(root)
 

@@ -1,5 +1,6 @@
-"""Tree-hash v2 filename encoding is independent of native filesystem decoding."""
+"""Tree-hash v3 filename encoding and canonical read-only mode invariants."""
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -8,7 +9,9 @@ import textwrap
 import unittest
 from pathlib import Path
 
-_MIXED_NAMES_TREE_V2 = "5a219db850d7bfade6a23442b50a7038b1257137561afc7f738e947b1b09f2a7"
+from agent_loadout.core.integrity import canonical_mode, directory_node_digest, file_node_digest
+
+_MIXED_NAMES_TREE_V3 = "8b0550f4c3895110addc5abb7f8fedd9e5e659da3d8db670247ae93b4ca20c68"
 
 
 class IntegrityTests(unittest.TestCase):
@@ -30,7 +33,7 @@ class IntegrityTests(unittest.TestCase):
         for utf8, encoding in (("0", "ascii"), ("1", "utf-8")):
             with self.subTest(filesystem_encoding=encoding):
                 result = subprocess.run(
-                    [sys.executable, "-c", script, encoding, _MIXED_NAMES_TREE_V2],
+                    [sys.executable, "-c", script, encoding, _MIXED_NAMES_TREE_V3],
                     env={
                         **os.environ,
                         "LC_ALL": "C",
@@ -44,7 +47,7 @@ class IntegrityTests(unittest.TestCase):
 
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_utf8_locale_preserves_v2_without_utf8_mode(self) -> None:
+    def test_utf8_locale_preserves_v3_without_utf8_mode(self) -> None:
         script = textwrap.dedent(
             """
             import sys
@@ -73,7 +76,7 @@ class IntegrityTests(unittest.TestCase):
                 os.chmod(path, 0o644)
 
             result = subprocess.run(
-                [sys.executable, "-c", script, directory, _MIXED_NAMES_TREE_V2],
+                [sys.executable, "-c", script, directory, _MIXED_NAMES_TREE_V3],
                 env={
                     **os.environ,
                     "LC_ALL": "C.UTF-8",
@@ -86,3 +89,29 @@ class IntegrityTests(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_v3_strips_write_bits_and_preserves_executable_bits(self) -> None:
+        digest = hashlib.sha256(b"#!/bin/sh\necho hi\n").digest()
+        self.assertEqual(canonical_mode(0o644), 0o444)
+        self.assertEqual(canonical_mode(0o755), 0o555)
+        self.assertEqual(
+            file_node_digest(digest, mode=0o644),
+            file_node_digest(digest, mode=0o444),
+        )
+        self.assertEqual(
+            file_node_digest(digest, mode=0o644),
+            file_node_digest(digest, mode=0o664),
+        )
+        self.assertEqual(
+            file_node_digest(digest, mode=0o755),
+            file_node_digest(digest, mode=0o555),
+        )
+        self.assertNotEqual(
+            file_node_digest(digest, mode=0o644),
+            file_node_digest(digest, mode=0o755),
+        )
+        child = ("SKILL.md", file_node_digest(digest, mode=0o644))
+        self.assertEqual(
+            directory_node_digest([child], mode=0o755),
+            directory_node_digest([child], mode=0o555),
+        )

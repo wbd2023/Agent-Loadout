@@ -15,8 +15,8 @@ storage layout, schemas, and CLI workflow,
   `plans/`, `preparations/`), `$XDG_CACHE_HOME` (bare Git mirrors), `$XDG_DATA_HOME` (immutable
   layout-4 `generations/<id>/` and atomic `current` symlink).
 - **Zero-checkout Git & no-follow Directory safety:** Untrusted Skills are streamed through pinned
-  `O_NOFOLLOW` descriptors or Git objects directly into canonical tree-hash v2 and `SKILL.md`
-  frontmatter checks.
+  `O_NOFOLLOW` descriptors or Git objects directly into canonical tree-hash v3 (read-only
+  canonicalised modes) and `SKILL.md` frontmatter checks.
 - **Explicit human trust boundary:** Exact approvals + sticky tree revocations in `reviews.json`,
   plus local `first_observed_at` soak enforcement with a monotonic `clock_floor` for Git commits.
 - **Harness-agnostic bindings:** Pure `HarnessBinding(path, view)` symlinks targeting
@@ -26,12 +26,13 @@ storage layout, schemas, and CLI workflow,
 
 ```text
 src/agent_loadout/
-  cli.py           # interactive & saved-ID CLI entrypoint
-  core/            # pure domain models, schema-2 codecs, tree-hash v2, XDG paths
+  cli.py           # interactive & saved-ID CLI entrypoint and command dispatch
+  cli_format.py    # JSON payload builders and terminal rendering
+  core/            # pure domain models, schema-2 codecs, tree-hash v3, XDG paths
   storage/         # pinned O_NOFOLLOW traversal, atomic writes/swaps, two-lock flock
   sources/         # untrusted Directory & hardened bare-mirror Git readers
   review/          # soak observations, approvals/revocations, diffs, preparations
-  lifecycle/       # layout-4 generations, harness links, plans, atomic publish, recovery
+  lifecycle/       # layout-4 generations, harnesses, publications, plans, publish, recovery
 ```
 
 ## Installation & usage

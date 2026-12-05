@@ -12,6 +12,7 @@ import sys
 from abc import abstractmethod
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -265,6 +266,48 @@ def replace_symlink_atomic(link_path: Path, target: str) -> None:
         raise
     finally:
         os.close(parent_fd)
+
+
+@dataclass(frozen=True, slots=True)
+class ObservedCurrent:
+    """Live Publication and Generation targeted by data_root/current."""
+
+    publication_id: str | None
+    generation_id: str
+
+
+def read_current_target(current_path: Path, publications_dir: Path) -> ObservedCurrent | None:
+    """Read data_root/current -> publications/<pub> -> ../generations/<gen> (or legacy link).
+
+    Returns None when current_path does not exist. Raises ValueError for an unexpected
+    symlink target (with the offending path and target attached) or OSError on read failure.
+    """
+    try:
+        target = os.readlink(current_path)
+    except FileNotFoundError:
+        return None
+
+    pub_prefix = "publications/"
+    if target.startswith(pub_prefix):
+        pub_id = target.removeprefix(pub_prefix)
+        if not pub_id or "/" in pub_id:
+            raise ValueError(str(current_path), target)
+        pub_link = publications_dir / pub_id
+        gen_target = os.readlink(pub_link)
+        gen_prefix = "../generations/"
+        gen_id = gen_target.removeprefix(gen_prefix)
+        if not gen_target.startswith(gen_prefix) or not gen_id or "/" in gen_id:
+            raise ValueError(str(pub_link), gen_target)
+        return ObservedCurrent(publication_id=pub_id, generation_id=gen_id)
+
+    legacy_prefix = "generations/"
+    if target.startswith(legacy_prefix):
+        gen_id = target.removeprefix(legacy_prefix)
+        if not gen_id or "/" in gen_id:
+            raise ValueError(str(current_path), target)
+        return ObservedCurrent(publication_id=None, generation_id=gen_id)
+
+    raise ValueError(str(current_path), target)
 
 
 def remove_tree_no_follow(path: Path) -> None:

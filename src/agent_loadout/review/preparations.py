@@ -1,6 +1,5 @@
 """Prepare candidate Skill snapshots, compute diffs, and record Review approvals."""
 
-import os
 import secrets
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
@@ -57,6 +56,7 @@ from ..storage.filesystem import (
     ensure_directory,
     open_directory_root,
     read_bytes_no_follow,
+    read_current_target,
     remove_tree_no_follow,
     scan_directory_skills,
     write_bytes_atomic,
@@ -89,7 +89,8 @@ _ARRAY_REQUIRED = "expected array"
 _EMPTY_SELECTION = "expected at least one Skill name or path to approve"
 _UNKNOWN_SELECTOR = "selector {selector!a} is not in this Preparation"
 _AMBIGUOUS_SELECTOR = (
-    "selector {selector!a} matches multiple Skills in this Preparation; select uniquely"
+    "selector {selector!a} matches multiple Skills in this Preparation; "
+    "use an explicit ./<path> selector to disambiguate"
 )
 _DUPLICATE_SKILL_IN_SELECTION = "cannot approve two different paths for Skill {name!a} at once"
 _DESIRED_WRITE_ERROR = "cannot write desired.json: {cause}"
@@ -746,7 +747,7 @@ def _capture_directory_skills(
                 tree=tree,
             )
             installed_dir = _installed_skill_dir(paths, declared_name)
-            changes = diff_skill_trees(installed_dir, dest, ignore_write_bits=True)
+            changes = diff_skill_trees(installed_dir, dest)
             skills.append(
                 PreparedSkill(path=rel_path, material_key=key, subject=subject, changes=changes)
             )
@@ -795,7 +796,7 @@ def _capture_git_skills(
             tree=tree,
         )
         installed_dir = _installed_skill_dir(paths, declared_name)
-        changes = diff_skill_trees(installed_dir, dest, ignore_write_bits=True)
+        changes = diff_skill_trees(installed_dir, dest)
         skills.append(
             PreparedSkill(path=rel_path, material_key=key, subject=subject, changes=changes)
         )
@@ -809,11 +810,7 @@ def _attach_diffs(preparation: Preparation, paths: ResolvedPaths) -> Preparation
     for skill in preparation.skills:
         candidate_dir = material_root / skill.material_key
         installed_dir = _installed_skill_dir(paths, skill.subject.name)
-        changes = (
-            diff_skill_trees(installed_dir, candidate_dir, ignore_write_bits=True)
-            if candidate_dir.is_dir()
-            else ()
-        )
+        changes = diff_skill_trees(installed_dir, candidate_dir) if candidate_dir.is_dir() else ()
         updated.append(
             PreparedSkill(
                 path=skill.path,
@@ -833,29 +830,12 @@ def _attach_diffs(preparation: Preparation, paths: ResolvedPaths) -> Preparation
 
 def _installed_skill_dir(paths: ResolvedPaths, skill_name: str) -> Path | None:
     try:
-        target = os.readlink(paths.current_path)
-    except OSError:
+        observed = read_current_target(paths.current_path, paths.publications_dir)
+    except OSError, ValueError:
         return None
-    if target.startswith("publications/"):
-        pub_name = target.removeprefix("publications/")
-        if "/" in pub_name:
-            return None
-        try:
-            gen_target = os.readlink(paths.publications_dir / pub_name)
-        except OSError:
-            return None
-        if not gen_target.startswith("../generations/"):
-            return None
-        gen_id = gen_target.removeprefix("../generations/")
-        if "/" in gen_id:
-            return None
-    elif target.startswith("generations/"):
-        gen_id = target.removeprefix("generations/")
-        if "/" in gen_id:
-            return None
-    else:
+    if observed is None:
         return None
-    candidate = paths.generations_dir / gen_id / "library" / skill_name
+    candidate = paths.generations_dir / observed.generation_id / "library" / skill_name
     return candidate if candidate.is_dir() else None
 
 
@@ -864,6 +844,14 @@ def _resolve_one(
     by_path: Mapping[str, PreparedSkill],
     by_name: Mapping[str, list[PreparedSkill]],
 ) -> PreparedSkill | LoadoutError:
+    if selector.startswith("./"):
+        exact = by_path.get(selector.removeprefix("./"))
+        if exact is None:
+            return LoadoutError(
+                ErrorCode.INVALID_POLICY, "approve", _UNKNOWN_SELECTOR.format(selector=selector)
+            )
+        return exact
+
     matches: dict[str, PreparedSkill] = {}
     for item in by_name.get(selector, ()):
         matches[item.path] = item

@@ -160,7 +160,17 @@ def _acquire_one(stack: ExitStack, lock_path: Path) -> LoadoutError | None:
     return None
 
 
-def _verify_or_write_installation(paths: ResolvedPaths) -> Installation | LoadoutError:
+def check_installation_pairing(paths: ResolvedPaths) -> LoadoutError | None:
+    """Verify read-only that state_root and data_root belong to the same installation."""
+    checked = _check_installation_records(paths)
+    if isinstance(checked, LoadoutError):
+        return checked
+    return None
+
+
+def _check_installation_records(
+    paths: ResolvedPaths,
+) -> tuple[Installation, Installation | None, Installation | None] | LoadoutError:
     expected = Installation(data_root=str(paths.data_root), state_root=str(paths.state_root))
     state_rec = _read_installation(paths.installation_path)
     if isinstance(state_rec, LoadoutError):
@@ -192,6 +202,15 @@ def _verify_or_write_installation(paths: ResolvedPaths) -> Installation | Loadou
         return LoadoutError(
             ErrorCode.INSTALLATION_CONFLICT, str(paths.data_root), _UNPAIRED_DATA_ROOT
         )
+
+    return expected, state_rec, data_rec
+
+
+def _verify_or_write_installation(paths: ResolvedPaths) -> Installation | LoadoutError:
+    checked = _check_installation_records(paths)
+    if isinstance(checked, LoadoutError):
+        return checked
+    expected, state_rec, data_rec = checked
 
     encoded = encode_installation(expected)
     for path, existing, mode in (

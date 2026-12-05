@@ -14,6 +14,7 @@ views {
     description 'Clean layering from pure schema-2 core to storage, sources, trust, and lifecycle. Green = implemented, amber = partial, muted = planned.'
     global style implementation_status
     include agent_loadout.cli_mod
+    include agent_loadout.cli_format_mod
     include agent_loadout.paths_mod
     include agent_loadout.locks_mod
     include agent_loadout.model_mod
@@ -34,6 +35,7 @@ views {
     include agent_loadout.preparations_mod
     include agent_loadout.generations_mod
     include agent_loadout.harnesses_mod
+    include agent_loadout.publications_mod
     include agent_loadout.plans_mod
     include agent_loadout.publish_mod
     include agent_loadout.recovery_mod
@@ -65,7 +67,7 @@ views {
     global style implementation_status
     operator -> agent_loadout.cli_mod 'Run review <provider> (interactive) or prepare <provider> (saved ID)'
     agent_loadout.cli_mod -> agent_loadout.preparations_mod 'Start candidate Preparation'
-    agent_loadout.preparations_mod -> agent_loadout.sources_mod 'Inspect & snapshot candidate Skill trees (O_NOFOLLOW, v2 hash, SKILL.md)'
+    agent_loadout.preparations_mod -> agent_loadout.sources_mod 'Inspect & snapshot candidate Skill trees (O_NOFOLLOW, v3 hash, SKILL.md)'
     agent_loadout.sources_mod -> agent_loadout.git_source_mod 'Fetch bare mirror and stream pinned commit objects'
     agent_loadout.git_source_mod -> agent_loadout.observations_mod 'Record first_observed_at in observations.json'
     agent_loadout.preparations_mod -> agent_loadout.diff_mod 'Compute file & mode diff against installed Generation'

@@ -96,8 +96,8 @@ Authoritative design artefacts:
 - **Status:** accepted (simplified by
   [ADR 0003](adr/0003-simplify-lifecycle-storage-and-harness-bindings.md))
 - **Decision:** Every Generation (`generations/<gen-id>/`) is immutable, truly read-only
-  (`0444`/`0555`, verified against `installed_tree` in `generation.json`), and complete (`library/`
-  plus derived `views/{shared,additions,effective}/`). `current` points to a per-Publication symlink
+  (`0444`/`0555`, verified directly against canonical tree-hash v3), and complete (`library/` plus
+  derived `views/{shared,additions,effective}/`). `current` points to a per-Publication symlink
   `publications/<pub-id> -> ../generations/<gen-id>` and swaps atomically via `os.replace`, keeping
   binding-only changes unambiguous across crashes. Publication history lives in append-only
   `publications.json`, and crash recovery uses simple per-attempt `journals/<attempt-id>.json`

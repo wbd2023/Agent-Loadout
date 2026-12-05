@@ -1,4 +1,4 @@
-"""Selected Directory Skills are read safely and checked against tree-hash v2."""
+"""Selected Directory Skills are read safely and checked against tree-hash v3."""
 
 import errno
 import json
@@ -28,11 +28,11 @@ from agent_loadout.core.model import (
 )
 from agent_loadout.sources.reader import inspect_skill
 
-_TREE_V2 = "ea1cbc8442a03209bf8428c3ad534b26f9ff46fd6c666b474defb9524d6d984a"
-_ROOT_TREE_V2 = "de1369629f11a84305943dda266c58ac73c3281e1dca8c615c2646aa7d844553"
-_NESTED_BINARY_TREE_V2 = "473d4918c20a7510e2b0bf06b2dc45b0dd8078dc1c8d28c2b00c6711c42b49bc"
-_SPLIT_UTF8_TREE_V2 = "5a9fc9ed850a27583eed8629e4d71de647cef78baa488167bb0d6b2cc0bcf4c3"
-_MULTIBYTE_PREFIX_TREE_V2 = "3c203273306d8f31fee065b7d58340f40ab0cbfb4ff687ced7e4e24ff7d13a44"
+_TREE_V3 = "8c8d28e43e9a066d3a4fe1c733f4bd8cf21d7cc03fc12d624a337e87ea93d16e"
+_ROOT_TREE_V3 = "c54a20663f7a7dc4c6f0aff517a48f9fe59d1f44ca2285a9352a7ae245b1f4bc"
+_NESTED_BINARY_TREE_V3 = "0b34bbb12c139e2c8c7523ffad1a6094bb4d6809fa87924f9355d0675f570de7"
+_SPLIT_UTF8_TREE_V3 = "5fb838e59161a34be161b7e7c7d8b4c5a837719ac95dd28398eb5de23c9b2f0b"
+_MULTIBYTE_PREFIX_TREE_V3 = "66ba1d8d834ab9e82fe6942e50b344f8766d4cb1c7746e0a5bb06ae6c74a2459"
 
 
 def write_skill_tree(parent: Path) -> tuple[Path, Path]:
@@ -54,7 +54,7 @@ def write_skill_tree(parent: Path) -> tuple[Path, Path]:
 
 
 def selected_directory_config(
-    root: Path, expected: str = _TREE_V2, *, relative_path: str = "skills/reviewer"
+    root: Path, expected: str = _TREE_V3, *, relative_path: str = "skills/reviewer"
 ) -> tuple[DesiredPolicy, MachineBindings]:
     desired_record: dict[str, object] = {
         "schema_version": 2,
@@ -86,7 +86,7 @@ def selected_directory_config(
 
 
 class DirectorySourceTests(unittest.TestCase):
-    def test_selected_nested_skill_matches_legacy_v2_hash_and_provenance(self) -> None:
+    def test_selected_nested_skill_matches_v3_hash_and_provenance(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, skill = write_skill_tree(Path(directory))
             desired, locations = selected_directory_config(root)
@@ -100,7 +100,7 @@ class DirectorySourceTests(unittest.TestCase):
                     name="reviewer",
                     provider="local",
                     provenance=DirectoryProvenance(str(root), "skills/reviewer"),
-                    tree=TreeIdentity(2, _TREE_V2),
+                    tree=TreeIdentity(3, _TREE_V3),
                 ),
             )
             self.assertEqual((skill / "docs" / "guide.txt").read_bytes(), b"Guide\n")
@@ -112,14 +112,14 @@ class DirectorySourceTests(unittest.TestCase):
             _ = (root / "SKILL.md").write_bytes(b"---\nname: reviewer\n---\n")
             os.chmod(root, 0o755)
             os.chmod(root / "SKILL.md", 0o644)
-            desired, locations = selected_directory_config(root, _ROOT_TREE_V2, relative_path=".")
+            desired, locations = selected_directory_config(root, _ROOT_TREE_V3, relative_path=".")
 
             result = inspect_skill(desired, locations, "local", "reviewer")
 
             assert isinstance(result, SkillInspection), result
             self.assertEqual(
                 (result.subject.provenance, result.subject.tree.sha256),
-                (DirectoryProvenance(str(root), "."), _ROOT_TREE_V2),
+                (DirectoryProvenance(str(root), "."), _ROOT_TREE_V3),
             )
 
     def test_machine_root_can_contain_a_literal_posix_backslash(self) -> None:
@@ -129,13 +129,13 @@ class DirectorySourceTests(unittest.TestCase):
             _ = (root / "SKILL.md").write_bytes(b"---\nname: reviewer\n---\n")
             os.chmod(root, 0o755)
             os.chmod(root / "SKILL.md", 0o644)
-            desired, locations = selected_directory_config(root, _ROOT_TREE_V2, relative_path=".")
+            desired, locations = selected_directory_config(root, _ROOT_TREE_V3, relative_path=".")
 
             result = inspect_skill(desired, locations, "local", "reviewer")
             assert isinstance(result, SkillInspection), result
             self.assertEqual(
                 (result.subject.provenance, result.subject.tree.sha256),
-                (DirectoryProvenance(str(root), "."), _ROOT_TREE_V2),
+                (DirectoryProvenance(str(root), "."), _ROOT_TREE_V3),
             )
 
     def test_content_and_mode_changes_refuse_the_selected_hash(self) -> None:
@@ -170,13 +170,13 @@ class DirectorySourceTests(unittest.TestCase):
             nested = skill / "docs" / "SKILL.md"
             _ = nested.write_bytes(b"\xff\x00binary\nname: other\n")
             os.chmod(nested, 0o644)
-            desired, locations = selected_directory_config(root, _NESTED_BINARY_TREE_V2)
+            desired, locations = selected_directory_config(root, _NESTED_BINARY_TREE_V3)
 
             result = inspect_skill(desired, locations, "local", "reviewer")
             assert isinstance(result, SkillInspection), result
             self.assertEqual(
                 (result.subject.name, result.subject.tree.sha256),
-                ("reviewer", _NESTED_BINARY_TREE_V2),
+                ("reviewer", _NESTED_BINARY_TREE_V3),
             )
 
     def test_root_markdown_hashes_suffix_and_decodes_across_chunk_boundary(self) -> None:
@@ -191,12 +191,12 @@ class DirectorySourceTests(unittest.TestCase):
             os.chmod(root, 0o755)
             os.chmod(root / "SKILL.md", 0o644)
             desired, locations = selected_directory_config(
-                root, _SPLIT_UTF8_TREE_V2, relative_path="."
+                root, _SPLIT_UTF8_TREE_V3, relative_path="."
             )
 
             result = inspect_skill(desired, locations, "local", "reviewer")
             assert isinstance(result, SkillInspection), result
-            self.assertEqual(result.subject.tree.sha256, _SPLIT_UTF8_TREE_V2)
+            self.assertEqual(result.subject.tree.sha256, _SPLIT_UTF8_TREE_V3)
 
             _ = (root / "SKILL.md").write_bytes(payload[:-1] + b"Z")
             changed = inspect_skill(desired, locations, "local", "reviewer")
@@ -479,12 +479,12 @@ class DirectorySourceTests(unittest.TestCase):
             os.chmod(root, 0o755)
             os.chmod(markdown, 0o644)
             desired, locations = selected_directory_config(
-                root, _MULTIBYTE_PREFIX_TREE_V2, relative_path="."
+                root, _MULTIBYTE_PREFIX_TREE_V3, relative_path="."
             )
 
             accepted = inspect_skill(desired, locations, "local", "reviewer")
             assert isinstance(accepted, SkillInspection), accepted
-            self.assertEqual(accepted.subject.tree.sha256, _MULTIBYTE_PREFIX_TREE_V2)
+            self.assertEqual(accepted.subject.tree.sha256, _MULTIBYTE_PREFIX_TREE_V3)
 
             _ = markdown.write_bytes((header + padding + "\u00e9\u00e9" + tail).encode("utf-8"))
             refused = inspect_skill(desired, locations, "local", "reviewer")
@@ -517,16 +517,16 @@ class DirectorySourceTests(unittest.TestCase):
 
     def test_retained_delimiter_requires_a_real_line_boundary(self) -> None:
         cases = (
-            ("", "0bb91e43c5791ddd12b147cebd8a6e4bebf2d0f306722be4a22fa735e46ec1a6", True),
-            ("\n", "706166393be3bcc72f7cf5c7d81c1c114c82282465f47f170a98314684ccccea", True),
-            ("\r\n", "d286804a01223b043c1d1815cbf9a0eb7342a6803d2b3af3fa0b9560667a10db", True),
-            ("\u2028", "74c633dde74fe0f72dd77b093b0157dd7ceae73dab352785e37b81db9e6d3249", True),
+            ("", "93ffc864a6bf217b60a8886a22dd1a96ef0a859b193f98a41d78142b03ae3730", True),
+            ("\n", "2495b0903b8e01cea72036fbad7652684654ffc296f1003a9b42cd16a67682a4", True),
+            ("\r\n", "97496ddc598fc53e963479354c75ff80b41e777f6883934ac29deb21384739c9", True),
+            ("\u2028", "b97d53895d171d697357becc23a0028b469f1e13bf53cf467e409090cb16dac8", True),
             (
                 "not-a-delimiter\n",
-                "2160b5c668353c7a13563aee6ca03c6f6eae7a1ab6f3f549ee7999497c74da69",
+                "379cd81988567c4f43febaf25d74468b9c2f7ed4657ff20905b9d98b4283ce24",
                 False,
             ),
-            ("\t\n", "a0f3bd406eeb62746f75bf341068d610baf8efbb01cc5ff8616b359dedfd9efb", False),
+            ("\t\n", "1a334e63a808f92783153c39344fab6391f3dab4afe07bd4bcdf2e3aa430126b", False),
         )
         header = "---\nname: reviewer\nnote: "
         prefix = header + "x" * (65_536 - len(header) - len("\n---")) + "\n---"

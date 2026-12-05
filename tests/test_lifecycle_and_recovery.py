@@ -17,9 +17,9 @@ from agent_loadout.lifecycle.plans import (
     build_publish_plan,
     build_rollback_plan,
     load_plan,
-    load_publication_history,
     save_plan,
 )
+from agent_loadout.lifecycle.publications import load_publication_history
 from agent_loadout.lifecycle.publish import PublishResult, execute_plan, find_in_progress_journal
 from agent_loadout.lifecycle.recovery import (
     PrunePlan,
@@ -218,7 +218,7 @@ class LifecycleAndRecoveryTests(unittest.TestCase):
             append_revocation(
                 guard,
                 RevocationFact(
-                    tree=TreeIdentity(2, v2_tree_sha),
+                    tree=TreeIdentity(3, v2_tree_sha),
                     reason="bad update",
                     recorded_at="2026-12-03T12:00:00Z",
                 ),
@@ -434,7 +434,7 @@ class LifecycleAndRecoveryTests(unittest.TestCase):
             append_revocation(
                 guard,
                 RevocationFact(
-                    tree=TreeIdentity(2, v1_tree_sha),
+                    tree=TreeIdentity(3, v1_tree_sha),
                     reason="compromised predecessor",
                     recorded_at="2026-12-04T00:00:00Z",
                 ),
@@ -502,3 +502,99 @@ class LifecycleAndRecoveryTests(unittest.TestCase):
 
         self.assertTrue(v1_dir.is_dir())
         self.assertIsInstance(verify_installation(self.paths), VerificationReport)
+
+    def test_abandon_revoked_is_crash_idempotent_after_current_unlinked(self) -> None:
+        first = self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
+        (self.source / "alpha" / "SKILL.md").write_bytes(b"---\nname: alpha\n---\nVersion 2\n")
+        desired, locations = self._load_config()
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            prep = prepare_directory(guard, desired, locations, "local")
+            assert isinstance(prep, Preparation)
+            approve_preparation(
+                guard, desired, locations, prep.preparation_id, ["alpha"], write_desired=True
+            )
+        desired, locations = self._load_config()
+        plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(plan, Plan)
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            save_plan(guard, plan)
+
+        killed = subprocess.run(
+            [sys.executable, "-c", _FAULT_HARNESS, "before", plan.plan_id],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(killed.returncode, 0)
+        pending = find_in_progress_journal(self.paths)
+        assert pending is not None and not isinstance(pending, LoadoutError)
+
+        v1_desc = json.loads(
+            (
+                self.paths.generations_dir / first.publication.generation_id / "generation.json"
+            ).read_bytes()
+        )
+        v1_tree_sha = v1_desc["library"]["alpha"]["subject"]["tree"]["sha256"]
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            append_revocation(
+                guard,
+                RevocationFact(
+                    tree=TreeIdentity(3, v1_tree_sha),
+                    reason="revoked before abandon crash",
+                    recorded_at="2026-12-05T00:00:00Z",
+                ),
+            )
+
+        # Simulate a crash during --abandon-revoked right after current was unlinked.
+        self.paths.current_path.unlink()
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            abandoned = recover_interrupted(
+                guard, confirm_attempt_id=pending.attempt_id, abandon_revoked=True
+            )
+            assert isinstance(abandoned, RecoveryResult), abandoned
+            self.assertEqual(abandoned.outcome, "abandoned")
+
+        self.assertIsNone(find_in_progress_journal(self.paths))
+
+    def test_apply_prune_protects_full_keep_recent_window_and_read_only_pairing(self) -> None:
+        first = self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
+        self._publish_skill_version(b"---\nname: alpha\n---\nVersion 2\n")
+        self._publish_skill_version(b"---\nname: alpha\n---\nVersion 3\n")
+
+        # keep_recent=2 marks Version 1 for pruning (retains V2 and V3).
+        stale_prune = plan_prune(self.paths, keep_recent=2)
+        assert isinstance(stale_prune, PrunePlan), stale_prune
+        v1_dir = self.paths.generations_dir / first.publication.generation_id
+        self.assertIn(v1_dir, stale_prune.generations)
+
+        # Rollback to V1, then publish V3 again -> now V1 is inside keep_recent=2 (not active,
+        # but the 2nd most recent Publication!). apply_prune must still refuse STALE_PLAN.
+        rb = build_rollback_plan(self.paths, target_publication_id=first.publication.publication_id)
+        assert isinstance(rb, Plan), rb
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            self.assertIsInstance(execute_plan(guard, rb), PublishResult)
+        self._publish_skill_version(b"---\nname: alpha\n---\nVersion 3\n")
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            refused = apply_prune(guard, stale_prune)
+            assert isinstance(refused, LoadoutError)
+            self.assertEqual(refused.code, ErrorCode.STALE_PLAN)
+        self.assertTrue(v1_dir.is_dir())
+
+        # Read-only verify_installation & plan_prune refuse a mismatched state_root.
+        mismatched = resolve_paths({**self.env, "XDG_STATE_HOME": str(self.root / "other-state")})
+        assert isinstance(mismatched, ResolvedPaths)
+        v_err = verify_installation(mismatched)
+        assert isinstance(v_err, LoadoutError)
+        self.assertEqual(v_err.code, ErrorCode.INSTALLATION_CONFLICT)
+        p_err = plan_prune(mismatched)
+        assert isinstance(p_err, LoadoutError)
+        self.assertEqual(p_err.code, ErrorCode.INSTALLATION_CONFLICT)

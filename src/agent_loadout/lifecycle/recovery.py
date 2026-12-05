@@ -16,10 +16,10 @@ from ..storage.filesystem import (
     remove_tree_no_follow,
     replace_symlink_atomic,
 )
-from ..storage.locks import LockGuard
+from ..storage.locks import LockGuard, check_installation_pairing
 from .generations import GenerationDescriptor, verify_generation
 from .harnesses import ResolvedLink, apply_link_delta, lower_bindings, verify_links
-from .plans import (
+from .publications import (
     ObservedCurrent,
     PublicationRecord,
     append_publication,
@@ -84,6 +84,7 @@ class PrunePlan:
     preparations: tuple[Path, ...]
     staging: tuple[Path, ...]
     publications: tuple[Path, ...] = ()
+    keep_recent: int = 2
 
     @property
     def is_empty(self) -> bool:
@@ -152,7 +153,7 @@ def recover_interrupted(
             return LoadoutError(ErrorCode.INVALID_POLICY, "recover", _ABANDON_ONLY_FOR_REVOKED)
         return _settle_committed_attempt(guard, journal, before_links, target_links, now=now)
 
-    if _is_attempt_uncommitted(observed, journal):
+    if _is_attempt_uncommitted(observed, journal) or (abandon_revoked and observed is None):
         return _restore_uncommitted_attempt(
             guard, journal, before_links, target_links, abandon_revoked=abandon_revoked
         )
@@ -167,6 +168,9 @@ def recover_interrupted(
 
 def verify_installation(paths: ResolvedPaths) -> VerificationReport | LoadoutError:
     """Perform a complete offline integrity, link, and Review-authority audit."""
+    pairing_error = check_installation_pairing(paths)
+    if pairing_error is not None:
+        return pairing_error
     pending_error = require_no_in_progress_journal(paths)
     if pending_error is not None:
         return pending_error
@@ -230,6 +234,9 @@ def verify_installation(paths: ResolvedPaths) -> VerificationReport | LoadoutErr
 
 def plan_prune(paths: ResolvedPaths, *, keep_recent: int = 2) -> PrunePlan | LoadoutError:
     """Identify unreferenced Generations, Publications (beyond keep_recent), Preps, and staging."""
+    pairing_error = check_installation_pairing(paths)
+    if pairing_error is not None:
+        return pairing_error
     pending_error = require_no_in_progress_journal(paths)
     if pending_error is not None:
         return pending_error
@@ -270,29 +277,24 @@ def plan_prune(paths: ResolvedPaths, *, keep_recent: int = 2) -> PrunePlan | Loa
         publications=tuple(publications),
         preparations=tuple(preparations),
         staging=tuple(staging),
+        keep_recent=keep_recent,
     )
 
 
 def apply_prune(guard: LockGuard, plan: PrunePlan) -> PruneResult | LoadoutError:
     """Re-verify live retention under lock, then delete every path in a confirmed PrunePlan."""
     paths = guard.paths
-    pending_error = require_no_in_progress_journal(paths)
-    if pending_error is not None:
-        return pending_error
+    live_plan = plan_prune(paths, keep_recent=plan.keep_recent)
+    if isinstance(live_plan, LoadoutError):
+        return live_plan
 
-    history = load_publication_history(paths)
-    if isinstance(history, LoadoutError):
-        return history
-    observed = observed_current(paths)
-    if isinstance(observed, LoadoutError):
-        return observed
-
-    active_gens, active_pubs = _retained_ids(history.records, observed, keep_recent=1)
+    live_gens = set(live_plan.generations)
+    live_pubs = set(live_plan.publications)
     for gen_path in plan.generations:
-        if gen_path.name in active_gens:
+        if gen_path not in live_gens and (gen_path.exists() or gen_path.is_symlink()):
             return LoadoutError(ErrorCode.STALE_PLAN, str(gen_path), _PRUNE_STALE)
     for pub_path in plan.publications:
-        if pub_path.name in active_pubs:
+        if pub_path not in live_pubs and (pub_path.exists() or pub_path.is_symlink()):
             return LoadoutError(ErrorCode.STALE_PLAN, str(pub_path), _PRUNE_STALE)
 
     removed_gens: list[Path] = []
@@ -488,6 +490,10 @@ def _abandon_revoked_attempt(
     target_links: tuple[ResolvedLink, ...],
 ) -> RecoveryResult | LoadoutError:
     paths = guard.paths
+    detached = mark_publications_detached(guard, journal.before_publication_id)
+    if isinstance(detached, LoadoutError):
+        return detached
+
     try:
         all_links = tuple({link.path: link for link in (*before_links, *target_links)}.values())
         apply_link_delta(all_links, ())
@@ -499,10 +505,6 @@ def _abandon_revoked_attempt(
         return LoadoutError(
             ErrorCode.IO_FAILURE, str(paths.current_path), _RECOVERY_IO_ERROR.format(cause=exc)
         )
-
-    detached = mark_publications_detached(guard, journal.before_publication_id)
-    if isinstance(detached, LoadoutError):
-        return detached
 
     written = write_journal(paths, replace(journal, status="abandoned"))
     if isinstance(written, LoadoutError):

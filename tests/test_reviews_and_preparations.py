@@ -60,7 +60,7 @@ class ReviewsTests(unittest.TestCase):
                 name="alpha",
                 provider="local",
                 provenance=DirectoryProvenance("/srv/skills", "alpha"),
-                tree=TreeIdentity(2, "a" * 64),
+                tree=TreeIdentity(3, "a" * 64),
             )
             fact = ApprovalFact(
                 subject=subject,
@@ -282,3 +282,9 @@ class DiffAndPreparationTests(unittest.TestCase):
                 by_name = resolve_selection(prep, ["beta"])
                 assert not isinstance(by_name, LoadoutError), by_name
                 self.assertEqual(by_name[0].path, "alpha")
+
+                # Explicit ./<path> disambiguates even when path collides with another Skill's name.
+                explicit_path = resolve_selection(prep, ["./alpha"])
+                assert not isinstance(explicit_path, LoadoutError), explicit_path
+                self.assertEqual(explicit_path[0].subject.name, "beta")
+                self.assertEqual(explicit_path[0].path, "alpha")

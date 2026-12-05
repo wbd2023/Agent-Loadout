@@ -1,6 +1,5 @@
 """Inspect selected Skill content through bound Source readers."""
 
-import hashlib
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,12 +8,7 @@ from typing import Protocol, final
 
 from ..core.errors import ErrorCode, LoadoutError
 from ..core.fields import JSON_ROOT, Address, ValueNode
-from ..core.integrity import (
-    TREE_HASH_VERSION,
-    DirectoryHashConsumer,
-    FileHashConsumer,
-    file_node_digest,
-)
+from ..core.integrity import TREE_HASH_VERSION, DirectoryHashConsumer, FileHashConsumer
 from ..core.metadata import SkillMetadataConsumer
 from ..core.model import (
     DesiredPolicy,
@@ -42,7 +36,7 @@ from ..storage.filesystem import (
     inspect_tree,
     open_directory_root,
 )
-from .git import ensure_commit, observe_git_skill_trees, path_within_skill_roots
+from .git import ensure_commit, observe_git_skill, path_within_skill_roots
 
 _UNKNOWN_PROVIDER = "Provider is not configured in sources"
 _GIT_CACHE_REQUIRED = "Git Source inspection requires resolved cache paths"
@@ -66,7 +60,6 @@ class _Observation:
     provenance: SourceProvenance
     declared_name: str
     tree: TreeIdentity
-    installed_tree: TreeIdentity
 
 
 class _Tree(Protocol):
@@ -107,8 +100,7 @@ def inspect_skill(
             provider=provider,
             provenance=observed.provenance,
             tree=observed.tree,
-        ),
-        installed_tree=observed.installed_tree,
+        )
     )
 
 
@@ -254,7 +246,7 @@ class _GitTree:
         if isinstance(cache_dir, LoadoutError):
             return cache_dir
 
-        observed = observe_git_skill_trees(
+        observed = observe_git_skill(
             cache_dir,
             self.selection.revision,
             self.selection.path,
@@ -262,7 +254,7 @@ class _GitTree:
         )
         if isinstance(observed, LoadoutError):
             return observed
-        declared_name, tree, installed_tree = observed
+        declared_name, tree = observed
 
         return _Observation(
             provenance=GitProvenance(
@@ -272,7 +264,6 @@ class _GitTree:
             ),
             declared_name=declared_name,
             tree=tree,
-            installed_tree=installed_tree,
         )
 
 
@@ -290,14 +281,16 @@ class _DirectoryTree:
             self.skill_address,
         )
 
-    def _read(self, metadata: FileConsumer[None]) -> tuple[bytes, bytes] | LoadoutError:
+    def _read(self, metadata: FileConsumer[None]) -> bytes | LoadoutError:
         inspecting_skill = False
         try:
             with open_directory_root(self.root) as root_fd:
                 initial_state = os.fstat(root_fd)
                 # Preserve the primary exception and its attribution through root cleanup.
                 inspecting_skill = True
-                digests = _inspect_dual_skill_tree(root_fd, self.selection.path, metadata)
+                digest = _inspect_single_tree(
+                    root_fd, self.selection.path, metadata, require_read_only=False
+                )
                 inspecting_skill = False
 
                 with open_directory_root(self.root) as reopened_fd:
@@ -323,20 +316,19 @@ class _DirectoryTree:
                 raise
             return _mismatch_error(self.skill_address, _SKILL_NOT_UTF8.format(cause=exc))
 
-        return digests
+        return digest
 
 
 def _observe_tree(
-    read: Callable[[FileConsumer[None]], tuple[bytes, bytes] | LoadoutError],
+    read: Callable[[FileConsumer[None]], bytes | LoadoutError],
     provenance: SourceProvenance,
     error_address: Address[ValueNode],
 ) -> _Observation | LoadoutError:
     """Share processing and defer name parsing until acquisition and binding checks finish."""
     metadata = SkillMetadataConsumer()
-    digests = read(metadata)
-    if isinstance(digests, LoadoutError):
-        return digests
-    source_digest, frozen_digest = digests
+    digest = read(metadata)
+    if isinstance(digest, LoadoutError):
+        return digest
 
     # Keep tree and binding refusals ahead of frontmatter errors.
     try:
@@ -347,8 +339,7 @@ def _observe_tree(
     return _Observation(
         provenance,
         declared_name,
-        TreeIdentity(TREE_HASH_VERSION, source_digest.hex()),
-        TreeIdentity(TREE_HASH_VERSION, frozen_digest.hex()),
+        TreeIdentity(TREE_HASH_VERSION, digest.hex()),
     )
 
 
@@ -380,68 +371,6 @@ def _inspect_single_tree(
         file_consumer_factory=file_consumer_factory,
         directory_consumer_factory=directory_consumer_factory,
     )
-
-
-def _inspect_dual_skill_tree(
-    root_fd: int,
-    relative_path: str,
-    metadata: FileConsumer[None],
-) -> tuple[bytes, bytes]:
-    """Return (source_digest, read_only_digest) in a single pinned traversal pass."""
-
-    def file_consumer_factory(
-        name: str, mode: int, is_root_entry: bool
-    ) -> FileConsumer[tuple[bytes, bytes]]:
-        primary = _DualFileHashConsumer(mode)
-        if is_root_entry and name == "SKILL.md":
-            return _ObservedFileConsumer(primary, observers=(metadata,))
-        return primary
-
-    return inspect_tree(
-        root_fd,
-        relative_path,
-        file_consumer_factory=file_consumer_factory,
-        directory_consumer_factory=_DualDirectoryHashConsumer,
-    )
-
-
-@final
-class _DualFileHashConsumer:
-    """Hash file bytes once and frame both source-mode and read-only-mode v2 digests."""
-
-    __slots__ = ("_hasher", "_mode")
-
-    def __init__(self, mode: int) -> None:
-        self._hasher = hashlib.sha256()
-        self._mode = mode
-
-    def update(self, chunk: bytes) -> None:
-        self._hasher.update(chunk)
-
-    def finish(self) -> tuple[bytes, bytes]:
-        content_sha = self._hasher.digest()
-        return (
-            file_node_digest(content_sha, mode=self._mode),
-            file_node_digest(content_sha, mode=self._mode & ~0o222),
-        )
-
-
-@final
-class _DualDirectoryHashConsumer:
-    """Frame both source-mode and read-only-mode v2 directory digests in one pass."""
-
-    __slots__ = ("_source", "_frozen")
-
-    def __init__(self, mode: int) -> None:
-        self._source = DirectoryHashConsumer(mode)
-        self._frozen = DirectoryHashConsumer(mode & ~0o222)
-
-    def add(self, name: str, value: tuple[bytes, bytes]) -> None:
-        self._source.add(name, value[0])
-        self._frozen.add(name, value[1])
-
-    def finish(self) -> tuple[bytes, bytes]:
-        return self._source.finish(), self._frozen.finish()
 
 
 @final
