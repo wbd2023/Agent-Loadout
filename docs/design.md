@@ -144,8 +144,7 @@ OMP simply configures `skills.customDirectories` once to point at
 
 ```text
 src/agent_loadout/
-  cli.py           # interactive & saved-ID CLI entrypoint and command dispatch
-  cli_format.py    # JSON payload builders and terminal rendering
+  cli/             # interactive & saved-ID CLI commands (`commands.py`, `output.py`)
   core/            # pure domain models, schema-2 codecs, tree-hash v3, XDG paths
   storage/         # pinned O_NOFOLLOW traversal, current symlink reader, two-lock flock
   sources/         # untrusted Directory & hardened bare-mirror Git readers

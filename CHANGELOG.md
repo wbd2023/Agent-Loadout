@@ -13,7 +13,8 @@ All notable changes to Agent Loadout are documented in this file.
   machines).
 - **Modularity & cohesion cleanup:**
   - Split `lifecycle/publications.py` out of `lifecycle/plans.py`.
-  - Split `cli_format.py` (JSON payloads and terminal rendering) out of `cli.py`.
+  - Organised the CLI into `cli/` (`commands.py` + `output.py`) matching every other layer
+    subpackage.
   - Consolidated `current -> publications/<pub-id> -> ../generations/<gen-id>` symlink parsing into
     one shared `read_current_target` helper in `storage/filesystem.py`.
 

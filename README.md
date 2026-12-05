@@ -26,8 +26,7 @@ storage layout, schemas, and CLI workflow,
 
 ```text
 src/agent_loadout/
-  cli.py           # interactive & saved-ID CLI entrypoint and command dispatch
-  cli_format.py    # JSON payload builders and terminal rendering
+  cli/             # interactive & saved-ID CLI commands and JSON/terminal output
   core/            # pure domain models, schema-2 codecs, tree-hash v3, XDG paths
   storage/         # pinned O_NOFOLLOW traversal, atomic writes/swaps, two-lock flock
   sources/         # untrusted Directory & hardened bare-mirror Git readers

@@ -600,7 +600,7 @@ class GitLifecycleTests(unittest.TestCase):
         self.assertEqual(cast(dict[str, object], status_active["result"])["pending_soaks"], [])
 
         # `check` reports up-to-date when remote HEAD matches pinned revision, and update otherwise.
-        with patch("agent_loadout.cli.resolve_remote_head", return_value=rev):
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=rev):
             code, checked_same = run_cli("check")
         self.assertEqual(code, 0, checked_same)
         items = cast(
@@ -610,7 +610,7 @@ class GitLifecycleTests(unittest.TestCase):
         self.assertFalse(items[0]["update_available"])
 
         newer = "f" * 40
-        with patch("agent_loadout.cli.resolve_remote_head", return_value=newer):
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=newer):
             out_human = io.StringIO()
             code = main(["check", "upstream"], env=self.env, stdout=out_human, stderr=io.StringIO())
         self.assertEqual(code, 0)

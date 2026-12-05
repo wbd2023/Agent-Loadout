@@ -146,12 +146,12 @@ model {
       description 'Idempotent Recovery for an in-progress Attempt journal (restore before current swap or finish after swap) and Prune.'
     }
 
-    cli_mod = module 'cli.py' {
+    cli_mod = module 'cli/commands.py' {
       #implemented
       description 'Interactive-first CLI (review, apply, rollback) plus saved-ID prepare/plan, status, revoke, recover, verify, and prune.'
     }
 
-    cli_format_mod = module 'cli_format.py' {
+    cli_output_mod = module 'cli/output.py' {
       #implemented
       description 'Canonical JSON payload builders and terminal rendering for all CLI commands.'
     }
@@ -288,7 +288,7 @@ model {
   agent_loadout.recovery_mod -[writes]-> agent_loadout.journals_store 'resolves in_progress journal'
   agent_loadout.recovery_mod -[writes]-> agent_loadout.discovery_links 'restores or finishes links'
   agent_loadout.recovery_mod -[writes]-> agent_loadout.generations_dir 'prunes unreferenced Generations'
-  agent_loadout.cli_mod -> agent_loadout.cli_format_mod 'builds payloads & renders output'
+  agent_loadout.cli_mod -> agent_loadout.cli_output_mod 'builds payloads & renders output'
   agent_loadout.cli_mod -> agent_loadout.paths_mod 'resolves XDG roots'
   agent_loadout.cli_mod -> agent_loadout.config_mod 'loads desired & locations'
   agent_loadout.cli_mod -> agent_loadout.preparations_mod 'runs prepare & review'

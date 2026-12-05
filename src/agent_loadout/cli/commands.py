@@ -7,7 +7,54 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TextIO, assert_never
 
-from .cli_format import (
+from ..core.config import parse_desired, parse_locations
+from ..core.errors import ErrorCode, LoadoutError
+from ..core.integrity import TREE_HASH_VERSION
+from ..core.model import (
+    DesiredPolicy,
+    DirectoryPolicy,
+    GitPolicy,
+    MachineBindings,
+    TreeIdentity,
+)
+from ..core.paths import ResolvedPaths, resolve_paths
+from ..core.records import encode_canonical_json, format_utc
+from ..lifecycle.plans import (
+    Plan,
+    build_publish_plan,
+    build_rollback_plan,
+    load_plan,
+    save_plan,
+)
+from ..lifecycle.publications import load_publication_history, observed_current
+from ..lifecycle.publish import (
+    execute_plan,
+    find_in_progress_journal,
+    require_no_in_progress_journal,
+)
+from ..lifecycle.recovery import (
+    PrunePlan,
+    PruneResult,
+    VerificationReport,
+    apply_prune,
+    plan_prune,
+    recover_interrupted,
+    verify_installation,
+)
+from ..review.observations import load_observations, remaining_soak
+from ..review.preparations import (
+    Preparation,
+    approve_preparation,
+    load_preparation,
+    prepare_directory,
+    prepare_git,
+    resolve_selection,
+)
+from ..review.reviews import RevocationFact, append_revocation
+from ..sources.git import resolve_remote_head
+from ..storage.filesystem import read_bytes_no_follow
+from ..storage.locks import LockGuard, check_installation_pairing, hold_locks
+from .output import (
     approval_payload,
     emit_error,
     plan_payload,
@@ -19,53 +66,6 @@ from .cli_format import (
     publish_payload,
     recovery_payload,
 )
-from .core.config import parse_desired, parse_locations
-from .core.errors import ErrorCode, LoadoutError
-from .core.integrity import TREE_HASH_VERSION
-from .core.model import (
-    DesiredPolicy,
-    DirectoryPolicy,
-    GitPolicy,
-    MachineBindings,
-    TreeIdentity,
-)
-from .core.paths import ResolvedPaths, resolve_paths
-from .core.records import encode_canonical_json, format_utc
-from .lifecycle.plans import (
-    Plan,
-    build_publish_plan,
-    build_rollback_plan,
-    load_plan,
-    save_plan,
-)
-from .lifecycle.publications import load_publication_history, observed_current
-from .lifecycle.publish import (
-    execute_plan,
-    find_in_progress_journal,
-    require_no_in_progress_journal,
-)
-from .lifecycle.recovery import (
-    PrunePlan,
-    PruneResult,
-    VerificationReport,
-    apply_prune,
-    plan_prune,
-    recover_interrupted,
-    verify_installation,
-)
-from .review.observations import load_observations, remaining_soak
-from .review.preparations import (
-    Preparation,
-    approve_preparation,
-    load_preparation,
-    prepare_directory,
-    prepare_git,
-    resolve_selection,
-)
-from .review.reviews import RevocationFact, append_revocation
-from .sources.git import resolve_remote_head
-from .storage.filesystem import read_bytes_no_follow
-from .storage.locks import LockGuard, check_installation_pairing, hold_locks
 
 type PromptFn = Callable[[str], str]
 

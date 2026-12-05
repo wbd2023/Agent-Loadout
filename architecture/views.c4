@@ -14,7 +14,7 @@ views {
     description 'Clean layering from pure schema-2 core to storage, sources, trust, and lifecycle. Green = implemented, amber = partial, muted = planned.'
     global style implementation_status
     include agent_loadout.cli_mod
-    include agent_loadout.cli_format_mod
+    include agent_loadout.cli_output_mod
     include agent_loadout.paths_mod
     include agent_loadout.locks_mod
     include agent_loadout.model_mod
