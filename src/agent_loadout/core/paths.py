@@ -1,4 +1,6 @@
-"""Resolve standard XDG placement for configuration, state, cache, and installed data."""
+"""
+Resolve standard XDG placement for configuration, state, cache, and installed data.
+"""
 
 import os
 from collections.abc import Mapping
@@ -17,7 +19,9 @@ _XDG_PATH_INVALID = "{var} must be a normalised absolute POSIX path"
 
 @dataclass(frozen=True, slots=True)
 class ResolvedPaths:
-    """Authoritative XDG directory roots for one Agent Loadout installation."""
+    """
+    Authoritative XDG directory roots for one Agent Loadout installation.
+    """
 
     config_root: Path
     state_root: Path
@@ -94,7 +98,9 @@ class ResolvedPaths:
 
 
 def resolve_paths(env: Mapping[str, str] | None = None) -> ResolvedPaths | LoadoutError:
-    """Resolve XDG config, state, cache, and data roots without touching the filesystem."""
+    """
+    Resolve XDG config, state, cache, and data roots without touching the filesystem.
+    """
     source = os.environ if env is None else env
     raw_home = source.get("HOME")
     if not raw_home or parse_absolute(raw_home) is None:

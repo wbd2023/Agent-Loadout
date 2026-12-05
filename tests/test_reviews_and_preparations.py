@@ -1,4 +1,6 @@
-"""Tests for Review authority, sticky revocations, Skill diffs, and Preparations."""
+"""
+Tests for Review authority, sticky revocations, Skill diffs, and Preparations.
+"""
 
 import json
 import os

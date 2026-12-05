@@ -1,4 +1,6 @@
-"""Desired documents become one grouped immutable policy or a refusal value."""
+"""
+Desired documents become one grouped immutable policy or a refusal value.
+"""
 
 import json
 import unittest

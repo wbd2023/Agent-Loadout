@@ -1,4 +1,6 @@
-"""Authoritative wire fields, structural groups, and addresses for schema 2."""
+"""
+Authoritative wire fields, structural groups, and addresses for schema 2.
+"""
 
 from typing import Final
 
@@ -6,14 +8,18 @@ from .fields import Address, Field, MapNode, RecordNode, RecordSpec, SequenceNod
 
 
 class Loadout(RecordNode):
-    """The shared Loadout and named portable addition sets."""
+    """
+    The shared Loadout and named portable addition sets.
+    """
 
     shared: Final[Field[Loadout, SequenceNode[ValueNode]]] = Field("shared")
     additions: Final[Field[Loadout, MapNode[SequenceNode[ValueNode]]]] = Field("additions")
 
 
 class LibraryEntry(RecordNode):
-    """One desired Skill selection in the flat wire Library."""
+    """
+    One desired Skill selection in the flat wire Library.
+    """
 
     provider: Final[Field[LibraryEntry, ValueNode]] = Field("provider")
     path: Final[Field[LibraryEntry, ValueNode]] = Field("path")
@@ -25,7 +31,9 @@ class LibraryEntry(RecordNode):
 
 
 class Source(RecordNode):
-    """The shared field vocabulary for Directory and Git Source definitions."""
+    """
+    The shared field vocabulary for Directory and Git Source definitions.
+    """
 
     kind: Final[Field[Source, ValueNode]] = Field("kind")
     repository: Final[Field[Source, ValueNode]] = Field("repository")
@@ -34,7 +42,9 @@ class Source(RecordNode):
 
 
 class Desired(RecordNode):
-    """The portable desired.json document."""
+    """
+    The portable desired.json document.
+    """
 
     schema_version: Final[Field[Desired, ValueNode]] = Field("schema_version")
     sources: Final[Field[Desired, MapNode[Source]]] = Field("sources")
@@ -43,21 +53,27 @@ class Desired(RecordNode):
 
 
 class View(RecordNode):
-    """The field vocabulary for View selection variants."""
+    """
+    The field vocabulary for View selection variants.
+    """
 
     kind: Final[Field[View, ValueNode]] = Field("kind")
     addition_set: Final[Field[View, ValueNode]] = Field("addition_set")
 
 
 class Binding(RecordNode):
-    """One machine-local Harness symlink binding."""
+    """
+    One machine-local Harness symlink binding.
+    """
 
     path: Final[Field[Binding, ValueNode]] = Field("path")
     view: Final[Field[Binding, View]] = Field("view")
 
 
 class Locations(RecordNode):
-    """Machine-local Directory roots and Harness bindings."""
+    """
+    Machine-local Directory roots and Harness bindings.
+    """
 
     schema_version: Final[Field[Locations, ValueNode]] = Field("schema_version")
     directory_roots: Final[Field[Locations, MapNode[ValueNode]]] = Field("directory_roots")

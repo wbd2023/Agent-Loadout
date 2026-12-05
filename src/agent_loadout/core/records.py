@@ -1,4 +1,6 @@
-"""Strict JSON decoding, canonical encoding, domain-separated IDs, and shared record checks."""
+"""
+Strict JSON decoding, canonical encoding, domain-separated IDs, and shared record checks.
+"""
 
 import hashlib
 import json
@@ -61,14 +63,18 @@ _GIT_REVISION_WIDTH = 40
 
 
 class TreeRecord(RecordNode):
-    """Wire vocabulary for a versioned Skill tree identity."""
+    """
+    Wire vocabulary for a versioned Skill tree identity.
+    """
 
     version: Final[Field[TreeRecord, ValueNode]] = Field("version")
     sha256: Final[Field[TreeRecord, ValueNode]] = Field("sha256")
 
 
 class ProvenanceRecord(RecordNode):
-    """Wire vocabulary for resolved Directory or Git Skill provenance."""
+    """
+    Wire vocabulary for resolved Directory or Git Skill provenance.
+    """
 
     kind: Final[Field[ProvenanceRecord, ValueNode]] = Field("kind")
     root: Final[Field[ProvenanceRecord, ValueNode]] = Field("root")
@@ -78,7 +84,9 @@ class ProvenanceRecord(RecordNode):
 
 
 class SubjectRecord(RecordNode):
-    """Wire vocabulary for a SkillSubject."""
+    """
+    Wire vocabulary for a SkillSubject.
+    """
 
     name: Final[Field[SubjectRecord, ValueNode]] = Field("name")
     provider: Final[Field[SubjectRecord, ValueNode]] = Field("provider")
@@ -111,11 +119,15 @@ _SUBJECT_SPEC: Final[RecordSpec[SubjectRecord]] = RecordSpec(
 
 
 class _ObjectPairs(list[tuple[str, object]]):
-    """Keep object pairs until duplicate keys can be located in the tree."""
+    """
+    Keep object pairs until duplicate keys can be located in the tree.
+    """
 
 
 def decode_json(data: bytes | str) -> object | LoadoutError:
-    """Decode strict UTF-8 JSON, returning an error value for malformed records."""
+    """
+    Decode strict UTF-8 JSON, returning an error value for malformed records.
+    """
     try:
         if isinstance(data, bytes):
             data = data.decode("utf-8")
@@ -135,14 +147,18 @@ def decode_json(data: bytes | str) -> object | LoadoutError:
 
 
 def encode_canonical_json(value: object) -> bytes:
-    """Encode a validated JSON value without whitespace or a trailing newline."""
+    """
+    Encode a validated JSON value without whitespace or a trailing newline.
+    """
     return json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
     ).encode("utf-8")
 
 
 def record_id(domain: bytes, payload: bytes) -> str:
-    """Hash canonical bytes under a versioned, NUL-delimited domain."""
+    """
+    Hash canonical bytes under a versioned, NUL-delimited domain.
+    """
     hasher = hashlib.sha256(domain)
     hasher.update(b"\0")
     hasher.update(payload)
@@ -151,7 +167,9 @@ def record_id(domain: bytes, payload: bytes) -> str:
 
 
 def format_utc(instant: datetime) -> str:
-    """Format an aware datetime in canonical UTC ISO-8601 Z spelling."""
+    """
+    Format an aware datetime in canonical UTC ISO-8601 Z spelling.
+    """
     if instant.tzinfo is None:
         raise ValueError(_AWARE_UTC_REQUIRED)
 
@@ -159,7 +177,9 @@ def format_utc(instant: datetime) -> str:
 
 
 def parse_utc(value: str) -> datetime:
-    """Parse a validated canonical UTC ISO-8601 Z timestamp into an aware UTC datetime."""
+    """
+    Parse a validated canonical UTC ISO-8601 Z timestamp into an aware UTC datetime.
+    """
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None or format_utc(parsed) != value:
         raise ValueError(_UTC_TIMESTAMP_REQUIRED)
@@ -168,7 +188,9 @@ def parse_utc(value: str) -> datetime:
 
 
 def check_utc(value: object, address: Address[ValueNode]) -> str | LoadoutError:
-    """Require a canonical UTC timestamp string matching format_utc()."""
+    """
+    Require a canonical UTC timestamp string matching format_utc().
+    """
     if not isinstance(value, str):
         return _record_error(address, _UTC_TIMESTAMP_REQUIRED)
 
@@ -189,7 +211,9 @@ def check_fields[Owner: RecordNode](
     *,
     spec: RecordSpec[Owner],
 ) -> Record[Owner] | LoadoutError:
-    """Validate that value is an object satisfying spec's required and allowed fields."""
+    """
+    Validate that value is an object satisfying spec's required and allowed fields.
+    """
     fields = check_object(value, address)
     if isinstance(fields, LoadoutError):
         return fields
@@ -203,7 +227,9 @@ def check_record[Owner: RecordNode](
     *,
     spec: RecordSpec[Owner],
 ) -> Record[Owner] | LoadoutError:
-    """Validate required and allowed keys on an already-constructed Record."""
+    """
+    Validate required and allowed keys on an already-constructed Record.
+    """
     for field in spec.required:
         if not record.has(field):
             return _record_error(address[field], _MISSING_REQUIRED_FIELD)
@@ -217,7 +243,9 @@ def check_record[Owner: RecordNode](
 
 
 def check_object[Node](value: object, address: Address[Node]) -> dict[str, object] | LoadoutError:
-    """Require a dictionary with string keys."""
+    """
+    Require a dictionary with string keys.
+    """
     if not isinstance(value, dict):
         return _record_error(address, _OBJECT_REQUIRED)
 
@@ -230,7 +258,9 @@ def check_object[Node](value: object, address: Address[Node]) -> dict[str, objec
 def check_string(
     value: object, address: Address[ValueNode], *, nonempty: bool = False
 ) -> str | LoadoutError:
-    """Require a string, optionally refusing blank text."""
+    """
+    Require a string, optionally refusing blank text.
+    """
     if not isinstance(value, str):
         return _record_error(address, _STRING_REQUIRED)
     if nonempty and not value.strip():
@@ -240,7 +270,9 @@ def check_string(
 
 
 def check_nonneg_int(value: object, address: Address[ValueNode]) -> int | LoadoutError:
-    """Require a nonnegative integer (rejecting booleans)."""
+    """
+    Require a nonnegative integer (rejecting booleans).
+    """
     if type(value) is not int or value < 0:
         return _record_error(address, _NONNEG_INT_REQUIRED)
 
@@ -250,7 +282,9 @@ def check_nonneg_int(value: object, address: Address[ValueNode]) -> int | Loadou
 def check_schema_version(
     value: object, address: Address[ValueNode], *, expected: int
 ) -> int | LoadoutError:
-    """Require an integer schema/format version matching expected."""
+    """
+    Require an integer schema/format version matching expected.
+    """
     if type(value) is not int:
         return _record_error(address, _INTEGER_VERSION_REQUIRED)
     if value != expected:
@@ -260,7 +294,9 @@ def check_schema_version(
 
 
 def check_name[Node](value: object, address: Address[Node]) -> str | LoadoutError:
-    """Require a clean ASCII kebab-case identifier."""
+    """
+    Require a clean ASCII kebab-case identifier.
+    """
     if not isinstance(value, str) or not is_clean_name(value):
         return _record_error(address, _CLEAN_NAME_REQUIRED)
 
@@ -268,7 +304,9 @@ def check_name[Node](value: object, address: Address[Node]) -> str | LoadoutErro
 
 
 def check_hex(value: object, address: Address[ValueNode], *, width: int) -> str | LoadoutError:
-    """Require a fixed-width lowercase hexadecimal digest or identifier."""
+    """
+    Require a fixed-width lowercase hexadecimal digest or identifier.
+    """
     if not isinstance(value, str) or len(value) != width or any(char not in _HEX for char in value):
         return _record_error(address, _LOWERCASE_HEX_REQUIRED.format(width=width))
 
@@ -276,7 +314,9 @@ def check_hex(value: object, address: Address[ValueNode], *, width: int) -> str 
 
 
 def check_absolute_path(value: object, address: Address[ValueNode]) -> str | LoadoutError:
-    """Require a lexically normalised absolute POSIX path."""
+    """
+    Require a lexically normalised absolute POSIX path.
+    """
     if not isinstance(value, str) or parse_absolute(value) is None:
         return _record_error(address, _ABSOLUTE_PATH_REQUIRED)
 
@@ -284,7 +324,9 @@ def check_absolute_path(value: object, address: Address[ValueNode]) -> str | Loa
 
 
 def check_relative_path(value: object, address: Address[ValueNode]) -> str | LoadoutError:
-    """Require a lexically normalised relative POSIX path."""
+    """
+    Require a lexically normalised relative POSIX path.
+    """
     if not isinstance(value, str) or parse_relative(value) is None:
         return _record_error(address, _RELATIVE_PATH_REQUIRED)
 
@@ -292,7 +334,9 @@ def check_relative_path(value: object, address: Address[ValueNode]) -> str | Loa
 
 
 def parse_tree_identity(value: object, address: Address[TreeRecord]) -> TreeIdentity | LoadoutError:
-    """Decode and validate a versioned TreeIdentity record."""
+    """
+    Decode and validate a versioned TreeIdentity record.
+    """
     record = check_fields(value, address, spec=_TREE_SPEC)
     if isinstance(record, LoadoutError):
         return record
@@ -315,7 +359,9 @@ def parse_tree_identity(value: object, address: Address[TreeRecord]) -> TreeIden
 
 
 def encode_tree_identity(tree: TreeIdentity) -> dict[str, object]:
-    """Encode a validated TreeIdentity into its canonical wire dict."""
+    """
+    Encode a validated TreeIdentity into its canonical wire dict.
+    """
     record = Record[TreeRecord]()
     record[TreeRecord.version] = tree.version
     record[TreeRecord.sha256] = tree.sha256
@@ -325,7 +371,9 @@ def encode_tree_identity(tree: TreeIdentity) -> dict[str, object]:
 def parse_provenance(
     value: object, address: Address[ProvenanceRecord]
 ) -> SourceProvenance | LoadoutError:
-    """Decode and validate a resolved Directory or Git provenance record."""
+    """
+    Decode and validate a resolved Directory or Git provenance record.
+    """
     fields = check_object(value, address)
     if isinstance(fields, LoadoutError):
         return fields
@@ -384,7 +432,9 @@ def parse_provenance(
 
 
 def encode_provenance(provenance: SourceProvenance) -> dict[str, object]:
-    """Encode resolved SourceProvenance into its canonical wire dict."""
+    """
+    Encode resolved SourceProvenance into its canonical wire dict.
+    """
     record = Record[ProvenanceRecord]()
     match provenance:
         case DirectoryProvenance(root=root, path=path):
@@ -403,7 +453,9 @@ def encode_provenance(provenance: SourceProvenance) -> dict[str, object]:
 
 
 def parse_subject(value: object, address: Address[SubjectRecord]) -> SkillSubject | LoadoutError:
-    """Decode and validate a SkillSubject record."""
+    """
+    Decode and validate a SkillSubject record.
+    """
     record = check_fields(value, address, spec=_SUBJECT_SPEC)
     if isinstance(record, LoadoutError):
         return record
@@ -430,7 +482,9 @@ def parse_subject(value: object, address: Address[SubjectRecord]) -> SkillSubjec
 
 
 def encode_subject(subject: SkillSubject) -> dict[str, object]:
-    """Encode a SkillSubject into its canonical wire dict."""
+    """
+    Encode a SkillSubject into its canonical wire dict.
+    """
     record = Record[SubjectRecord]()
     record[SubjectRecord.name] = subject.name
     record[SubjectRecord.provider] = subject.provider
@@ -440,7 +494,9 @@ def encode_subject(subject: SkillSubject) -> dict[str, object]:
 
 
 def _materialise(value: object, path: Address[RawJsonNode]) -> object | LoadoutError:
-    """Check decoded values and replace pair-preserving objects with dicts."""
+    """
+    Check decoded values and replace pair-preserving objects with dicts.
+    """
     if isinstance(value, _ObjectPairs):
         return _materialise_object(value, path)
 

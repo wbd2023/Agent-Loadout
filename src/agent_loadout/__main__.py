@@ -1,4 +1,6 @@
-"""Run Agent Loadout as `python -m agent_loadout`."""
+"""
+Run Agent Loadout as `python -m agent_loadout`.
+"""
 
 from .cli import main
 

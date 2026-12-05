@@ -1,4 +1,6 @@
-"""Selected Directory Skills are read safely and checked against tree-hash v3."""
+"""
+Selected Directory Skills are read safely and checked against tree-hash v3.
+"""
 
 import errno
 import json

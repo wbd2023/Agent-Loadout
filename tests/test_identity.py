@@ -1,4 +1,6 @@
-"""Canonical configuration bytes and identities come from validated policy values."""
+"""
+Canonical configuration bytes and identities come from validated policy values.
+"""
 
 import json
 import unittest

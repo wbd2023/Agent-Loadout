@@ -1,4 +1,6 @@
-"""Hardened bare-mirror Git cache and commit-object Skill streaming without checkouts."""
+"""
+Hardened bare-mirror Git cache and commit-object Skill streaming without checkouts.
+"""
 
 import hashlib
 import os
@@ -80,13 +82,17 @@ type _TreeNode = dict[str, bytes | _TreeNode]
 
 
 def repo_cache_path(paths: ResolvedPaths, repository: str) -> Path:
-    """Return the stable bare-mirror cache directory path for one canonical HTTPS repository."""
+    """
+    Return the stable bare-mirror cache directory path for one canonical HTTPS repository.
+    """
     repo_hash = record_id(_REPO_CACHE_DOMAIN, repository.encode("utf-8"))
     return paths.git_cache_dir / f"{repo_hash}.git"
 
 
 def path_within_skill_roots(relative_path: str, skill_roots: Sequence[str]) -> bool:
-    """Check whether a normalised relative Skill path falls inside configured skill_roots."""
+    """
+    Check whether a normalised relative Skill path falls inside configured skill_roots.
+    """
     return any(
         root == "." or relative_path == root or relative_path.startswith(root + "/")
         for root in skill_roots
@@ -94,7 +100,9 @@ def path_within_skill_roots(relative_path: str, skill_roots: Sequence[str]) -> b
 
 
 def build_hardened_git_env() -> dict[str, str]:
-    """Build a minimal subprocess environment disabling hooks, global config, and non-HTTPS."""
+    """
+    Build a minimal subprocess environment disabling hooks, global config, and non-HTTPS.
+    """
     env = {key: os.environ[key] for key in _FORWARDED_ENV_KEYS if key in os.environ}
     env.setdefault("PATH", "/usr/bin:/bin")
     env["HOME"] = "/nonexistent"
@@ -107,7 +115,9 @@ def build_hardened_git_env() -> dict[str, str]:
 
 
 def resolve_remote_head(repository: str, *, diagnostic_path: str = "git") -> str | LoadoutError:
-    """Query the remote repository's HEAD commit SHA over hardened HTTPS without fetching."""
+    """
+    Query the remote repository's HEAD commit SHA over hardened HTTPS without fetching.
+    """
     result = _run_git(("ls-remote", repository, "HEAD"), diagnostic_path)
     if isinstance(result, LoadoutError):
         return result
@@ -191,7 +201,9 @@ def scan_git_skills(
     *,
     diagnostic_path: str,
 ) -> tuple[str, ...] | LoadoutError:
-    """Discover candidate Skill relative paths containing SKILL.md within skill_roots."""
+    """
+    Discover candidate Skill relative paths containing SKILL.md within skill_roots.
+    """
     if not _is_commit_sha(revision):
         return LoadoutError(ErrorCode.INVALID_POLICY, diagnostic_path, _INVALID_REVISION)
     if not _has_commit(cache_dir, revision):
@@ -247,7 +259,9 @@ def observe_git_skill(
     *,
     diagnostic_path: str,
 ) -> tuple[str, TreeIdentity] | LoadoutError:
-    """Stream a Git Skill tree straight from objects to compute tree-hash v3 and SKILL.md name."""
+    """
+    Stream a Git Skill tree straight from objects to compute tree-hash v3 and SKILL.md name.
+    """
     return _stream_git_skill(
         cache_dir, revision, relative_path, destination=None, diagnostic_path=diagnostic_path
     )
@@ -261,7 +275,9 @@ def extract_git_skill(
     *,
     diagnostic_path: str,
 ) -> tuple[str, TreeIdentity] | LoadoutError:
-    """Stream a Git Skill tree into destination while computing tree-hash v3 and SKILL.md name."""
+    """
+    Stream a Git Skill tree into destination while computing tree-hash v3 and SKILL.md name.
+    """
     return _stream_git_skill(
         cache_dir, revision, relative_path, destination=destination, diagnostic_path=diagnostic_path
     )

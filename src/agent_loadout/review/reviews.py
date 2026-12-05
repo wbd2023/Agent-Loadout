@@ -1,4 +1,6 @@
-"""Read, verify, and append exact Review approvals and sticky tree revocations."""
+"""
+Read, verify, and append exact Review approvals and sticky tree revocations.
+"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -90,7 +92,9 @@ _REVIEWS_ROOT: Final[Address[_ReviewsDocument]] = Address(context="reviews")
 
 @dataclass(frozen=True, slots=True)
 class ApprovalFact:
-    """Immutable human approval binding exact Skill content, provenance, and Preparation."""
+    """
+    Immutable human approval binding exact Skill content, provenance, and Preparation.
+    """
 
     subject: SkillSubject
     preparation_id: str
@@ -103,7 +107,9 @@ class ApprovalFact:
 
 @dataclass(frozen=True, slots=True)
 class RevocationFact:
-    """Permanent refusal of a versioned Skill tree across all Providers and Sources."""
+    """
+    Permanent refusal of a versioned Skill tree across all Providers and Sources.
+    """
 
     tree: TreeIdentity
     reason: str
@@ -116,7 +122,9 @@ class RevocationFact:
 
 @dataclass(frozen=True, slots=True)
 class ReviewAuthority:
-    """Validated append-only Review authority from reviews.json."""
+    """
+    Validated append-only Review authority from reviews.json.
+    """
 
     approvals: Mapping[str, ApprovalFact]
     revocations: Mapping[TreeIdentity, RevocationFact]
@@ -127,7 +135,9 @@ class ReviewAuthority:
     def matching_approval(
         self, subject: SkillSubject, *, preparation_id: str | None = None
     ) -> str | None:
-        """Select exact retry match first, otherwise the least derived matching approval ID."""
+        """
+        Select exact retry match first, otherwise the least derived matching approval ID.
+        """
         best: str | None = None
         for identity, fact in self.approvals.items():
             if fact.subject != subject:
@@ -148,8 +158,8 @@ class ReviewAuthority:
         """
         Check sticky revocations and either verify saved witness IDs or select canonical IDs.
 
-        Revocations always take precedence over approvals. Saved witnesses are verified
-        without substituting a newer approval.
+        Revocations always take precedence over approvals. Saved witnesses are verified without
+        substituting a newer approval.
         """
         if saved_witnesses is not None and saved_witnesses.keys() != subjects.keys():
             return LoadoutError(ErrorCode.INVALID_RECORD, "reviews", _WITNESS_KEYS_MISMATCH)
@@ -189,7 +199,9 @@ EMPTY_AUTHORITY = ReviewAuthority(MappingProxyType({}), MappingProxyType({}))
 
 
 def parse_reviews(data: bytes | str) -> ReviewAuthority | LoadoutError:
-    """Decode and validate reviews.json."""
+    """
+    Decode and validate reviews.json.
+    """
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -222,7 +234,9 @@ def parse_reviews(data: bytes | str) -> ReviewAuthority | LoadoutError:
 
 
 def encode_reviews(authority: ReviewAuthority) -> bytes:
-    """Encode ReviewAuthority in canonical JSON form."""
+    """
+    Encode ReviewAuthority in canonical JSON form.
+    """
     record = Record[_ReviewsDocument]()
     record[_ReviewsDocument.schema_version] = _REVIEWS_VERSION
     record[_ReviewsDocument.approvals] = [
@@ -235,7 +249,9 @@ def encode_reviews(authority: ReviewAuthority) -> bytes:
 
 
 def load_reviews(path: Path, *, allow_absent: bool = False) -> ReviewAuthority | LoadoutError:
-    """Read and parse reviews.json without following symlinks."""
+    """
+    Read and parse reviews.json without following symlinks.
+    """
     try:
         raw = read_bytes_no_follow(path)
     except FileNotFoundError:
@@ -254,8 +270,8 @@ def append_approvals(
     """
     Append missing approval facts all-or-none under the lock.
 
-    Refuses if any requested tree is revoked. Reuses existing exact matching
-    approvals without creating duplicates.
+    Refuses if any requested tree is revoked. Reuses existing exact matching approvals without
+    creating duplicates.
     """
     path = guard.paths.reviews_path
     authority = load_reviews(path, allow_absent=True)
@@ -299,7 +315,9 @@ def append_approvals(
 
 
 def append_revocation(guard: LockGuard, fact: RevocationFact) -> ReviewAuthority | LoadoutError:
-    """Append a sticky tree revocation under the lock, preserving any existing entry."""
+    """
+    Append a sticky tree revocation under the lock, preserving any existing entry.
+    """
     path = guard.paths.reviews_path
     authority = load_reviews(path, allow_absent=True)
     if isinstance(authority, LoadoutError):

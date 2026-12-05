@@ -1,4 +1,6 @@
-"""Local Git commit observation ledger, monotonic clock_floor, and minimum soak enforcement."""
+"""
+Local Git commit observation ledger, monotonic clock_floor, and minimum soak enforcement.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -74,7 +76,9 @@ _OBS_ROOT: Final[Address[_ObservationsDocument]] = Address(context="observations
 
 @dataclass(frozen=True, slots=True)
 class RevisionObservation:
-    """Immutable first-observed timestamp for one (repository, revision) pair."""
+    """
+    Immutable first-observed timestamp for one (repository, revision) pair.
+    """
 
     repository: str
     revision: str
@@ -83,7 +87,9 @@ class RevisionObservation:
 
 @dataclass(frozen=True, slots=True)
 class ObservationLedger:
-    """Validated append-only local Git observation history and monotonic clock floor."""
+    """
+    Validated append-only local Git observation history and monotonic clock floor.
+    """
 
     clock_floor: str | None
     observations: Mapping[tuple[str, str], RevisionObservation]
@@ -96,7 +102,9 @@ EMPTY_LEDGER = ObservationLedger(clock_floor=None, observations=MappingProxyType
 
 
 def parse_observations(data: bytes | str) -> ObservationLedger | LoadoutError:
-    """Decode and validate observations.json."""
+    """
+    Decode and validate observations.json.
+    """
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -134,7 +142,9 @@ def parse_observations(data: bytes | str) -> ObservationLedger | LoadoutError:
 
 
 def encode_observations(ledger: ObservationLedger) -> bytes:
-    """Encode ObservationLedger in canonical JSON form."""
+    """
+    Encode ObservationLedger in canonical JSON form.
+    """
     doc = Record[_ObservationsDocument]()
     doc[_ObservationsDocument.schema_version] = _OBSERVATIONS_VERSION
     doc[_ObservationsDocument.clock_floor] = ledger.clock_floor
@@ -145,7 +155,9 @@ def encode_observations(ledger: ObservationLedger) -> bytes:
 
 
 def load_observations(path: Path) -> ObservationLedger | LoadoutError:
-    """Read and parse observations.json, returning EMPTY_LEDGER when absent."""
+    """
+    Read and parse observations.json, returning EMPTY_LEDGER when absent.
+    """
     try:
         raw = read_bytes_no_follow(path)
     except FileNotFoundError:
@@ -168,8 +180,8 @@ def record_observation(
     """
     Record first_observed_at for (repository, revision) under lock and advance clock_floor.
 
-    Preserves the original first_observed_at when the revision was already seen, and fails
-    closed if the current time is earlier than the recorded clock_floor.
+    Preserves the original first_observed_at when the revision was already seen, and fails closed if
+    the current time is earlier than the recorded clock_floor.
     """
     path = guard.paths.observations_path
     ledger = load_observations(path)
@@ -220,8 +232,8 @@ def remaining_soak(
     """
     Compute remaining soak duration for (repository, revision).
 
-    Returns timedelta(0) when soak is satisfied, a positive timedelta while still soaking,
-    or a LoadoutError on clock rollback or missing observation.
+    Returns timedelta(0) when soak is satisfied, a positive timedelta while still soaking, or a
+    LoadoutError on clock rollback or missing observation.
     """
     instant = (datetime.now(UTC) if now is None else now).astimezone(UTC)
     clock_error = _check_clock_floor(ledger, instant, "observations")
@@ -257,7 +269,9 @@ def check_soak(
     *,
     now: datetime | None = None,
 ) -> RevisionObservation | LoadoutError:
-    """Require that (repository, revision) was observed locally and satisfied minimum_soak."""
+    """
+    Require that (repository, revision) was observed locally and satisfied minimum_soak.
+    """
     remaining = remaining_soak(ledger, repository, revision, minimum_soak, now=now)
     if isinstance(remaining, LoadoutError):
         return remaining

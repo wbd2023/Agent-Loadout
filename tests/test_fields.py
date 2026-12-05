@@ -1,4 +1,6 @@
-"""Schema navigation preserves diagnostic spelling without validating input values."""
+"""
+Schema navigation preserves diagnostic spelling without validating input values.
+"""
 
 import unittest
 

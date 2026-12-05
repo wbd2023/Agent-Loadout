@@ -1,10 +1,14 @@
-"""Parse canonical POSIX path syntax without resolving or inspecting filesystem entries."""
+"""
+Parse canonical POSIX path syntax without resolving or inspecting filesystem entries.
+"""
 
 from pathlib import PurePosixPath
 
 
 def parse_absolute(value: str) -> PurePosixPath | None:
-    """Accept a normalised absolute path, including literal POSIX backslashes."""
+    """
+    Accept a normalised absolute path, including literal POSIX backslashes.
+    """
     path = PurePosixPath(value)
     if (
         not path.is_absolute()
@@ -19,7 +23,9 @@ def parse_absolute(value: str) -> PurePosixPath | None:
 
 
 def parse_relative(value: str) -> PurePosixPath | None:
-    """Accept a normalised relative path, including '.', but never a backslash."""
+    """
+    Accept a normalised relative path, including '.', but never a backslash.
+    """
     path = PurePosixPath(value)
     if (
         not value

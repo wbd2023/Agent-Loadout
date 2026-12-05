@@ -1,4 +1,6 @@
-"""Lightweight two-lock exclusion and (data_root, state_root) binding verification."""
+"""
+Lightweight two-lock exclusion and (data_root, state_root) binding verification.
+"""
 
 import errno
 import fcntl
@@ -54,7 +56,9 @@ _INSTALLATION_ROOT: Final[Address[_InstallationRecord]] = Address(context="insta
 
 @dataclass(frozen=True, slots=True)
 class Installation:
-    """Recorded pairing of one state_root and one data_root."""
+    """
+    Recorded pairing of one state_root and one data_root.
+    """
 
     data_root: str
     state_root: str
@@ -62,13 +66,17 @@ class Installation:
 
 @dataclass(frozen=True, slots=True)
 class LockGuard:
-    """Proof that this process holds exclusive locks on both state_root and data_root."""
+    """
+    Proof that this process holds exclusive locks on both state_root and data_root.
+    """
 
     paths: ResolvedPaths
 
 
 def parse_installation(data: bytes | str) -> Installation | LoadoutError:
-    """Decode and validate installation.json."""
+    """
+    Decode and validate installation.json.
+    """
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -101,7 +109,9 @@ def parse_installation(data: bytes | str) -> Installation | LoadoutError:
 
 
 def encode_installation(installation: Installation) -> bytes:
-    """Encode installation.json in canonical form."""
+    """
+    Encode installation.json in canonical form.
+    """
     record = Record[_InstallationRecord]()
     record[_InstallationRecord.schema_version] = _INSTALLATION_VERSION
     record[_InstallationRecord.data_root] = installation.data_root
@@ -114,8 +124,8 @@ def hold_locks(paths: ResolvedPaths) -> Generator[LockGuard | LoadoutError]:
     """
     Acquire exclusive locks on state_root and data_root in sorted path order.
 
-    Creates missing state/data roots on first use and records or verifies
-    the (data_root, state_root) pairing in installation.json.
+    Creates missing state/data roots on first use and records or verifies the (data_root,
+    state_root) pairing in installation.json.
     """
     try:
         ensure_directory(paths.state_root, mode=0o700)
@@ -161,7 +171,9 @@ def _acquire_one(stack: ExitStack, lock_path: Path) -> LoadoutError | None:
 
 
 def check_installation_pairing(paths: ResolvedPaths) -> LoadoutError | None:
-    """Verify read-only that state_root and data_root belong to the same installation."""
+    """
+    Verify read-only that state_root and data_root belong to the same installation.
+    """
     checked = _check_installation_records(paths)
     if isinstance(checked, LoadoutError):
         return checked

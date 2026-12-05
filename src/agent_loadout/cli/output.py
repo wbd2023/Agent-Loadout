@@ -1,9 +1,11 @@
-"""JSON payload builders and human terminal formatters for the Agent Loadout CLI."""
+"""
+JSON payload builders and human terminal formatters for the Agent Loadout CLI.
+"""
 
 import json
 from collections.abc import Sequence
 from datetime import timedelta
-from typing import TextIO, assert_never, cast
+from typing import Literal, NotRequired, TextIO, TypedDict, assert_never
 
 from ..core.config import encode_desired
 from ..core.errors import LoadoutError
@@ -16,8 +18,8 @@ from ..core.model import (
 )
 from ..core.paths import ResolvedPaths
 from ..core.records import encode_canonical_json
-from ..lifecycle.plans import Plan, summarise_plan
-from ..lifecycle.publications import observed_current_generation
+from ..lifecycle.plans import Plan, PlanIntent, summarise_plan
+from ..lifecycle.publications import observed_current
 from ..lifecycle.publish import PublishResult
 from ..lifecycle.recovery import RecoveryResult
 from ..review.observations import load_observations, remaining_soak
@@ -32,16 +34,305 @@ from ..review.preparations import (
 )
 
 
+class PendingSoakItem(TypedDict):
+    """
+    One Git commit currently awaiting minimum soak completion.
+    """
+
+    provider: str
+    repository: str
+    revision: str
+    first_observed_at: str
+    remaining_seconds: int
+
+
+class RecoveryRequiredStatusPayload(TypedDict):
+    """
+    Status payload when an interrupted Attempt journal blocks ordinary commands.
+    """
+
+    state: Literal["recovery_required"]
+    attempt_id: str
+    plan_id: str
+    target_generation_id: str
+
+
+class DetachedStatusPayload(TypedDict):
+    """
+    Status payload after abandoning recovery of a revoked predecessor.
+    """
+
+    state: Literal["detached", "drifted"]
+    detached_after: str | None
+    current_publication_id: str | None
+    current_generation_id: str | None
+    publication_count: int
+    pending_soaks: list[PendingSoakItem]
+
+
+class UninitialisedStatusPayload(TypedDict):
+    """
+    Status payload before any Publication has been applied.
+    """
+
+    state: Literal["uninitialised"]
+    current_publication_id: str | None
+    current_generation_id: str | None
+    pending_soaks: list[PendingSoakItem]
+
+
+class ActiveStatusPayload(TypedDict):
+    """
+    Status payload when a Publication history exists and is not detached.
+    """
+
+    state: Literal["active", "drifted"]
+    publication_id: str
+    generation_id: str
+    current_publication_id: str | None
+    current_generation_id: str | None
+    binding_count: int
+    publication_count: int
+    pending_soaks: list[PendingSoakItem]
+
+
+type StatusPayload = (
+    RecoveryRequiredStatusPayload
+    | DetachedStatusPayload
+    | UninitialisedStatusPayload
+    | ActiveStatusPayload
+)
+
+
+class CheckedProviderItem(TypedDict):
+    """
+    Upstream HEAD comparison for one configured Git Provider.
+    """
+
+    provider: str
+    repository: str
+    pinned_revisions: list[str]
+    upstream_head: str
+    update_available: bool
+    observed_at: str | None
+    remaining_soak_seconds: int | None
+
+
+class CheckedPayload(TypedDict):
+    """
+    Payload for `agent-loadout check`.
+    """
+
+    kind: Literal["checked"]
+    providers: list[CheckedProviderItem]
+
+
+class PreparedSkillItem(TypedDict):
+    """
+    Summary of one candidate Skill inside a Preparation.
+    """
+
+    name: str
+    path: str
+    status: str
+    provenance: str
+    tree_sha256: str
+    changed_files: list[str]
+    previous_provenance: NotRequired[str]
+
+
+class PreparedPayload(TypedDict):
+    """
+    Payload for `agent-loadout prepare`.
+    """
+
+    kind: Literal["prepared"]
+    preparation_id: str
+    provider: str
+    source: dict[str, str]
+    skills: list[PreparedSkillItem]
+    remaining_soak_seconds: NotRequired[int]
+
+
+class EmptyPreparationPayload(TypedDict):
+    """
+    Payload when a Preparation finds no candidate Skills.
+    """
+
+    kind: Literal["empty"]
+    preparation_id: str
+    skills: list[PreparedSkillItem]
+
+
+class ApprovalItem(TypedDict):
+    """
+    Recorded approval ID for one approved Skill.
+    """
+
+    skill: str
+    approval_id: str
+
+
+class ApprovedPayload(TypedDict):
+    """
+    Payload for confirmed Skill approvals in `agent-loadout review`.
+    """
+
+    kind: Literal["approved"]
+    preparation_id: str
+    wrote_desired: bool
+    approvals: list[ApprovalItem]
+    desired: dict[str, object]
+
+
+class ProposedPayload(TypedDict):
+    """
+    Payload for read-only `agent-loadout review --propose`.
+    """
+
+    kind: Literal["proposed"]
+    preparation_id: str
+    desired: dict[str, object]
+
+
+class RevokedPayload(TypedDict):
+    """
+    Payload for `agent-loadout revoke`.
+    """
+
+    kind: Literal["revoked"]
+    revocation_id: str
+    tree_sha256: str
+    reason: str
+
+
+class SavedPlanPayload(TypedDict):
+    """
+    Payload for `agent-loadout plan`.
+    """
+
+    kind: Literal["saved_plan"]
+    plan_id: str
+    intent: PlanIntent
+    target_generation_id: str
+    added_skills: list[str]
+    removed_skills: list[str]
+    changed_skills: list[str]
+    bindings_changed: bool
+    is_noop: bool
+
+
+class PublishedPayload(TypedDict):
+    """
+    Payload for `agent-loadout apply` and `agent-loadout rollback`.
+    """
+
+    kind: Literal["published"]
+    attempt_id: str
+    plan_id: str
+    publication_id: str
+    generation_id: str
+    reused_generation: bool
+
+
+class RecoveredPayload(TypedDict):
+    """
+    Payload for `agent-loadout recover`.
+    """
+
+    kind: Literal["recovered_committed", "recovered_restored", "recovered_abandoned"]
+    attempt_id: str
+    generation_id: str | None
+
+
+class VerifiedPayload(TypedDict):
+    """
+    Payload for `agent-loadout verify`.
+    """
+
+    kind: Literal["verified"]
+    publication_id: str
+    generation_id: str
+    skill_count: int
+    binding_count: int
+
+
+class PrunePreviewPayload(TypedDict):
+    """
+    Dry-run preview payload for `agent-loadout prune`.
+    """
+
+    kind: Literal["prune_preview"]
+    generations: list[str]
+    publications: list[str]
+    preparations: list[str]
+    staging: list[str]
+
+
+class PrunedPayload(TypedDict):
+    """
+    Confirmed deletion payload for `agent-loadout prune --confirm`.
+    """
+
+    kind: Literal["pruned"]
+    removed_generations: list[str]
+    removed_publications: list[str]
+    removed_preparations: list[str]
+    removed_staging: list[str]
+
+
+class NoOpPayload(TypedDict):
+    """
+    Payload when `agent-loadout apply` finds no changes to publish.
+    """
+
+    kind: Literal["no_op"]
+    generation_id: str
+
+
+class DeclinedPayload(TypedDict):
+    """
+    Payload when the operator declines an interactive confirmation prompt.
+    """
+
+    kind: Literal["declined"]
+    preparation_id: NotRequired[str]
+    plan_id: NotRequired[str]
+
+
+type CommandPayload = (
+    StatusPayload
+    | CheckedPayload
+    | PreparedPayload
+    | EmptyPreparationPayload
+    | ApprovedPayload
+    | ProposedPayload
+    | RevokedPayload
+    | SavedPlanPayload
+    | PublishedPayload
+    | RecoveredPayload
+    | VerifiedPayload
+    | PrunePreviewPayload
+    | PrunedPayload
+    | NoOpPayload
+    | DeclinedPayload
+)
+
+
 def propose_payload(
     desired: DesiredPolicy, prep: Preparation, selectors: Sequence[str]
-) -> dict[str, object] | LoadoutError:
-    """Build the read-only --propose payload for selected Skills in a Preparation."""
+) -> ProposedPayload | LoadoutError:
+    """
+    Build the read-only --propose payload for selected Skills in a Preparation.
+    """
     chosen = resolve_selection(prep, selectors)
     if isinstance(chosen, LoadoutError):
         return chosen
+
     proposed = propose_desired(desired, [item.subject for item in chosen])
     if isinstance(proposed, LoadoutError):
         return proposed
+
     return {
         "kind": "proposed",
         "preparation_id": prep.preparation_id,
@@ -51,9 +342,11 @@ def propose_payload(
 
 def preparation_payload(
     prep: Preparation, *, paths: ResolvedPaths, desired: DesiredPolicy
-) -> dict[str, object]:
-    """Build the canonical payload for `agent-loadout prepare`."""
-    source_obj: dict[str, object]
+) -> PreparedPayload:
+    """
+    Build the canonical payload for `agent-loadout prepare`.
+    """
+    source_obj: dict[str, str]
     soak_remaining: int | None = None
     match prep.source:
         case DirectoryPreparationSource(root=root):
@@ -69,17 +362,17 @@ def preparation_payload(
         case _:
             assert_never(prep.source)
 
-    current_gen = observed_current_generation(paths)
+    observed = observed_current(paths)
     installed_names: set[str] = set()
-    if isinstance(current_gen, str):
-        lib_dir = paths.generations_dir / current_gen / "library"
+    if observed is not None and not isinstance(observed, LoadoutError):
+        lib_dir = paths.generations_dir / observed.generation_id / "library"
         if lib_dir.is_dir():
             installed_names = {entry.name for entry in lib_dir.iterdir()}
 
-    skills_list: list[dict[str, object]] = []
+    skills_list: list[PreparedSkillItem] = []
     for skill in prep.skills:
         status, old_prov, new_prov = _classify_prepared_skill(skill, desired, installed_names)
-        entry_payload: dict[str, object] = {
+        entry_payload: PreparedSkillItem = {
             "name": skill.subject.name,
             "path": skill.path,
             "status": status,
@@ -91,7 +384,7 @@ def preparation_payload(
             entry_payload["previous_provenance"] = old_prov
         skills_list.append(entry_payload)
 
-    payload: dict[str, object] = {
+    payload: PreparedPayload = {
         "kind": "prepared",
         "preparation_id": prep.preparation_id,
         "provider": prep.provider,
@@ -100,11 +393,14 @@ def preparation_payload(
     }
     if soak_remaining is not None:
         payload["remaining_soak_seconds"] = soak_remaining
+
     return payload
 
 
-def approval_payload(result: ApprovalResult) -> dict[str, object]:
-    """Build the canonical payload for `agent-loadout review` approval."""
+def approval_payload(result: ApprovalResult) -> ApprovedPayload:
+    """
+    Build the canonical payload for `agent-loadout review` approval.
+    """
     return {
         "kind": "approved",
         "preparation_id": result.preparation_id,
@@ -117,8 +413,10 @@ def approval_payload(result: ApprovalResult) -> dict[str, object]:
     }
 
 
-def plan_payload(paths: ResolvedPaths, plan: Plan) -> dict[str, object]:
-    """Build the canonical payload for `agent-loadout plan`."""
+def plan_payload(paths: ResolvedPaths, plan: Plan) -> SavedPlanPayload:
+    """
+    Build the canonical payload for `agent-loadout plan`.
+    """
     summary = summarise_plan(paths, plan)
     return {
         "kind": "saved_plan",
@@ -133,8 +431,10 @@ def plan_payload(paths: ResolvedPaths, plan: Plan) -> dict[str, object]:
     }
 
 
-def publish_payload(result: PublishResult) -> dict[str, object]:
-    """Build the canonical payload for `agent-loadout apply` / `rollback`."""
+def publish_payload(result: PublishResult) -> PublishedPayload:
+    """
+    Build the canonical payload for `agent-loadout apply` / `rollback`.
+    """
     return {
         "kind": "published",
         "attempt_id": result.attempt_id,
@@ -145,17 +445,29 @@ def publish_payload(result: PublishResult) -> dict[str, object]:
     }
 
 
-def recovery_payload(result: RecoveryResult) -> dict[str, object]:
-    """Build the canonical payload for `agent-loadout recover`."""
+def recovery_payload(result: RecoveryResult) -> RecoveredPayload:
+    """
+    Build the canonical payload for `agent-loadout recover`.
+    """
+    kind: Literal["recovered_committed", "recovered_restored", "recovered_abandoned"]
+    if result.outcome == "committed":
+        kind = "recovered_committed"
+    elif result.outcome == "restored":
+        kind = "recovered_restored"
+    else:
+        kind = "recovered_abandoned"
+
     return {
-        "kind": f"recovered_{result.outcome}",
+        "kind": kind,
         "attempt_id": result.attempt_id,
         "generation_id": result.generation_id,
     }
 
 
 def emit_error(command: str, error: LoadoutError, as_json: bool, out: TextIO, err: TextIO) -> int:
-    """Emit a structured LoadoutError in JSON or terminal format and return exit status 1."""
+    """
+    Emit a structured LoadoutError in JSON or terminal format and return exit status 1.
+    """
     if as_json:
         envelope = {
             "output_version": 1,
@@ -165,6 +477,7 @@ def emit_error(command: str, error: LoadoutError, as_json: bool, out: TextIO, er
         out.write(encode_canonical_json(envelope).decode("utf-8") + "\n")
     else:
         err.write(f"error [{error.code.value}] {error.path}: {error.message}\n")
+
     return 1
 
 
@@ -174,7 +487,9 @@ def print_review_subjects(
     desired: DesiredPolicy,
     out: TextIO,
 ) -> None:
-    """Print every selected Skill subject (including provenance-only relocations) and its diffs."""
+    """
+    Print every selected Skill subject (including provenance-only relocations) and its diffs.
+    """
     out.write(
         f"Preparation {prep.preparation_id[:12]} ({prep.provider}): "
         f"{len(chosen)} skill(s) selected for approval\n"
@@ -198,7 +513,9 @@ def print_review_subjects(
 
 
 def print_plan_summary(paths: ResolvedPaths, plan: Plan, out: TextIO) -> None:
-    """Print a concise diff summary for an interactive Plan or Rollback confirmation."""
+    """
+    Print a concise diff summary for an interactive Plan or Rollback confirmation.
+    """
     summary = summarise_plan(paths, plan)
     out.write(f"Plan {plan.plan_id[:12]} ({plan.intent}) -> {plan.target_generation_id[:12]}\n")
     for name in summary.added_skills:
@@ -211,54 +528,53 @@ def print_plan_summary(paths: ResolvedPaths, plan: Plan, out: TextIO) -> None:
         out.write("  ~ harness bindings updated\n")
 
 
-def print_human(command: str, payload: dict[str, object], out: TextIO) -> None:
-    """Render any successful CLI payload for interactive terminal reading."""
-    if command == "status":
+def print_human(command: str, payload: CommandPayload, out: TextIO) -> None:
+    """
+    Render any successful CLI payload for interactive terminal reading.
+    """
+    if "state" in payload:
         _print_status(payload, out)
-    elif command == "check":
+        return
+
+    if payload["kind"] == "checked":
         _print_check(payload, out)
-    elif command == "prepare":
+    elif payload["kind"] == "prepared":
         _print_prepared_payload(payload, out)
-    elif command == "verify":
-        gen = str(payload["generation_id"])[:12]
+    elif payload["kind"] == "verified":
+        gen = payload["generation_id"][:12]
         out.write(
             f"Verified generation {gen} "
             f"({payload['skill_count']} skills, {payload['binding_count']} bindings)\n"
         )
-    elif payload.get("kind") == "approved":
-        approvals = cast(list[dict[str, object]], payload["approvals"])
-        names = ", ".join(str(item["skill"]) for item in approvals)
-        suffix = " (updated desired.json)" if payload.get("wrote_desired") else ""
+    elif payload["kind"] == "approved":
+        approvals = payload["approvals"]
+        names = ", ".join(item["skill"] for item in approvals)
+        suffix = " (updated desired.json)" if payload["wrote_desired"] else ""
         out.write(f"Approved {len(approvals)} skill(s): {names}{suffix}\n")
-    elif payload.get("kind") == "saved_plan":
+    elif payload["kind"] == "saved_plan":
         _print_saved_plan(payload, out)
-    elif payload.get("kind") == "published":
-        gen = str(payload["generation_id"])[:12]
-        pub = str(payload["publication_id"])[:12]
-        reused = " (reused)" if payload.get("reused_generation") else ""
+    elif payload["kind"] == "published":
+        gen = payload["generation_id"][:12]
+        pub = payload["publication_id"][:12]
+        reused = " (reused)" if payload["reused_generation"] else ""
         out.write(f"Published generation {gen}{reused} [publication {pub}]\n")
-    elif payload.get("kind") in (
-        "recovered_committed",
-        "recovered_restored",
-        "recovered_abandoned",
-    ):
-        action = str(payload["kind"]).removeprefix("recovered_")
-        gen = payload.get("generation_id")
-        target = "none" if gen is None else str(gen)[:12]
-        out.write(f"Recovered attempt {str(payload['attempt_id'])[:12]}: {action} ({target})\n")
-    elif payload.get("kind") == "revoked":
-        sha = str(payload["tree_sha256"])[:12]
+    elif payload["kind"] == "revoked":
+        sha = payload["tree_sha256"][:12]
         out.write(f"Revoked tree {sha} ({payload['reason']})\n")
-    elif payload.get("kind") in ("prune_preview", "pruned"):
-        _print_prune(payload, out)
-    elif payload.get("kind") == "no_op":
-        out.write(f"Already up to date (generation {str(payload['generation_id'])[:12]})\n")
-    elif payload.get("kind") == "declined":
+    elif payload["kind"] == "prune_preview":
+        _print_prune_preview(payload, out)
+    elif payload["kind"] == "pruned":
+        _print_pruned(payload, out)
+    elif payload["kind"] == "no_op":
+        out.write(f"Already up to date (generation {payload['generation_id'][:12]})\n")
+    elif payload["kind"] == "declined":
         out.write("Aborted.\n")
-    elif payload.get("kind") == "proposed":
+    elif payload["kind"] == "proposed":
         out.write(json.dumps(payload["desired"], indent=2, sort_keys=True) + "\n")
+    elif payload["kind"] == "empty":
+        out.write(f"{command}: no candidate skills found\n")
     else:
-        out.write(f"{command}: {json.dumps(payload, sort_keys=True)}\n")
+        _print_recovered(payload, out)
 
 
 def _format_subject_provenance(skill: PreparedSkill) -> str:
@@ -286,6 +602,7 @@ def _desired_entry_provenance(desired: DesiredPolicy, name: str) -> tuple[str, s
                     return f"{provider}:{repo}@{rev}:{entry.selection.path}", entry.tree_sha256
             case _:
                 assert_never(policy)
+
     return None
 
 
@@ -310,66 +627,71 @@ def _classify_prepared_skill(
         return "relocated", old_prov, new_prov
     if installed_names is not None and skill.subject.name not in installed_names:
         return "new", old_prov, new_prov
+
     return "unchanged", old_prov, new_prov
 
 
-def _print_status(payload: dict[str, object], out: TextIO) -> None:
-    state = str(payload["state"])
-    if state == "recovery_required":
+def _print_status(payload: StatusPayload, out: TextIO) -> None:
+    if payload["state"] == "recovery_required":
         out.write(
-            f"Recovery required: attempt {str(payload['attempt_id'])[:12]} "
-            f"(target {str(payload['target_generation_id'])[:12]})\n"
+            f"Recovery required: attempt {payload['attempt_id'][:12]} "
+            f"(target {payload['target_generation_id'][:12]})\n"
         )
         out.write("Run `agent-loadout recover` to finish or restore cleanly.\n")
         return
 
-    if state == "uninitialised":
+    if payload["state"] == "uninitialised":
         out.write("Status: uninitialised (no Publication applied yet)\n")
-    elif state == "detached":
-        out.write("Status: detached (revoked Recovery abandoned; edit desired.json and apply)\n")
-    elif payload.get("publication_id") is None:
-        out.write(f"Status: {state} (detached history with unexpected current pointer)\n")
+    elif "detached_after" in payload:
+        if payload["state"] == "detached":
+            out.write(
+                "Status: detached (revoked Recovery abandoned; edit desired.json and apply)\n"
+            )
+        else:
+            out.write("Status: drifted (detached history with unexpected current pointer)\n")
     else:
-        gen = str(payload["generation_id"])[:12]
-        pub = str(payload["publication_id"])[:12]
+        gen = payload["generation_id"][:12]
+        pub = payload["publication_id"][:12]
         out.write(
-            f"Status: {state} | generation {gen} | publication {pub} "
+            f"Status: {payload['state']} | generation {gen} | publication {pub} "
             f"({payload['binding_count']} bindings, {payload['publication_count']} total)\n"
         )
 
-    pending = cast(list[dict[str, object]], payload.get("pending_soaks", []))
+    pending = payload["pending_soaks"]
     if pending:
         out.write("Pending Git soaks:\n")
         for item in pending:
-            rem = _format_seconds(cast(int, item["remaining_seconds"]))
+            rem = _format_seconds(item["remaining_seconds"])
             out.write(
-                f"  - {item['provider']} @ {str(item['revision'])[:12]} "
+                f"  - {item['provider']} @ {item['revision'][:12]} "
                 f"({rem} remaining, first observed {item['first_observed_at']})\n"
             )
 
 
-def _print_check(payload: dict[str, object], out: TextIO) -> None:
-    providers = cast(list[dict[str, object]], payload["providers"])
+def _print_check(payload: CheckedPayload, out: TextIO) -> None:
+    providers = payload["providers"]
     if not providers:
         out.write("No Git Providers configured.\n")
         return
+
     for item in providers:
-        name = str(item["provider"])
-        head = str(item["upstream_head"])
+        name = item["provider"]
+        head = item["upstream_head"]
         if not item["update_available"]:
             out.write(f"  ok      {name:20} {head[:12]} (up to date)\n")
             continue
-        rem = item.get("remaining_soak_seconds")
+
+        rem = item["remaining_soak_seconds"]
         note = ""
-        if isinstance(rem, int):
+        if rem is not None:
             note = " (soak ready)" if rem == 0 else f" (soaking: {_format_seconds(rem)} left)"
         out.write(f"  update  {name:20} -> {head[:12]}{note}\n")
         out.write(f"          run: agent-loadout prepare {name} --revision {head}\n")
 
 
-def _print_prepared_payload(payload: dict[str, object], out: TextIO) -> None:
-    prep_id = str(payload["preparation_id"])
-    skills = cast(list[dict[str, object]], payload["skills"])
+def _print_prepared_payload(payload: PreparedPayload, out: TextIO) -> None:
+    prep_id = payload["preparation_id"]
+    skills = payload["skills"]
     changed = [item for item in skills if item["status"] != "unchanged"]
     unchanged = len(skills) - len(changed)
     out.write(
@@ -378,53 +700,62 @@ def _print_prepared_payload(payload: dict[str, object], out: TextIO) -> None:
     )
     for item in changed:
         out.write(
-            f"  [{item['status']:7}] {item['name']} ({item['path']}) "
-            f"[{str(item['tree_sha256'])[:12]}]\n"
+            f"  [{item['status']:7}] {item['name']} ({item['path']}) [{item['tree_sha256'][:12]}]\n"
         )
+
     rem = payload.get("remaining_soak_seconds")
-    if isinstance(rem, int) and rem > 0:
+    if rem is not None and rem > 0:
         out.write(f"  soak: {_format_seconds(rem)} remaining before approval\n")
     out.write(f"Preparation ID: {prep_id}\n")
 
 
-def _print_saved_plan(payload: dict[str, object], out: TextIO) -> None:
-    plan_id = str(payload["plan_id"])
-    gen = str(payload["target_generation_id"])[:12]
+def _print_saved_plan(payload: SavedPlanPayload, out: TextIO) -> None:
+    plan_id = payload["plan_id"]
+    gen = payload["target_generation_id"][:12]
     if payload["is_noop"]:
         out.write(f"Plan {plan_id[:12]} ({payload['intent']}): no changes (generation {gen})\n")
         return
+
     out.write(f"Saved {payload['intent']} plan {plan_id[:12]} -> generation {gen}\n")
-    for name in cast(list[str], payload["added_skills"]):
+    for name in payload["added_skills"]:
         out.write(f"  + {name}\n")
-    for name in cast(list[str], payload["removed_skills"]):
+    for name in payload["removed_skills"]:
         out.write(f"  - {name}\n")
-    for name in cast(list[str], payload["changed_skills"]):
+    for name in payload["changed_skills"]:
         out.write(f"  ~ {name}\n")
     if payload["bindings_changed"]:
         out.write("  ~ harness bindings updated\n")
     out.write(f"Apply with: agent-loadout apply --plan {plan_id} --confirm {plan_id}\n")
 
 
-def _print_prune(payload: dict[str, object], out: TextIO) -> None:
-    if payload["kind"] == "prune_preview":
-        gens = cast(list[str], payload["generations"])
-        pubs = cast(list[str], payload.get("publications", []))
-        preps = cast(list[str], payload["preparations"])
-        staging = cast(list[str], payload["staging"])
-        total = len(gens) + len(pubs) + len(preps) + len(staging)
-        if total == 0:
-            out.write("Nothing to prune.\n")
-            return
-        out.write(
-            f"Would prune {len(gens)} generation(s), {len(pubs)} publication(s), "
-            f"{len(preps)} preparation(s), {len(staging)} staging dir(s). "
-            "Re-run with --confirm to delete.\n"
-        )
+def _print_recovered(payload: RecoveredPayload, out: TextIO) -> None:
+    action = payload["kind"].removeprefix("recovered_")
+    gen = payload["generation_id"]
+    target = "none" if gen is None else gen[:12]
+    out.write(f"Recovered attempt {payload['attempt_id'][:12]}: {action} ({target})\n")
+
+
+def _print_prune_preview(payload: PrunePreviewPayload, out: TextIO) -> None:
+    gens = payload["generations"]
+    pubs = payload["publications"]
+    preps = payload["preparations"]
+    staging = payload["staging"]
+    if not (gens or pubs or preps or staging):
+        out.write("Nothing to prune.\n")
         return
-    gens = cast(list[str], payload["removed_generations"])
-    pubs = cast(list[str], payload.get("removed_publications", []))
-    preps = cast(list[str], payload["removed_preparations"])
-    staging = cast(list[str], payload["removed_staging"])
+
+    out.write(
+        f"Would prune {len(gens)} generation(s), {len(pubs)} publication(s), "
+        f"{len(preps)} preparation(s), {len(staging)} staging dir(s). "
+        "Re-run with --confirm to delete.\n"
+    )
+
+
+def _print_pruned(payload: PrunedPayload, out: TextIO) -> None:
+    gens = payload["removed_generations"]
+    pubs = payload["removed_publications"]
+    preps = payload["removed_preparations"]
+    staging = payload["removed_staging"]
     out.write(
         f"Pruned {len(gens)} generation(s), {len(pubs)} publication(s), "
         f"{len(preps)} preparation(s), {len(staging)} staging dir(s).\n"
@@ -444,4 +775,5 @@ def _format_seconds(total: int) -> str:
         parts.append(f"{minutes}m")
     if seconds or not parts:
         parts.append(f"{seconds}s")
+
     return " ".join(parts)

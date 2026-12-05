@@ -1,4 +1,6 @@
-"""Tests for Plans, Publication, Rollback, Revocation blocking, Prune, and SIGKILL Recovery."""
+"""
+Tests for Plans, Publication, Rollback, Revocation blocking, Prune, and SIGKILL Recovery.
+"""
 
 import json
 import os

@@ -1,4 +1,6 @@
-"""Structured, non-exceptional refusals returned at policy and lifecycle boundaries."""
+"""
+Structured, non-exceptional refusals returned at policy and lifecycle boundaries.
+"""
 
 from dataclasses import dataclass
 from enum import StrEnum

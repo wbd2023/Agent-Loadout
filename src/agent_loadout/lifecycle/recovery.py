@@ -1,4 +1,6 @@
-"""Idempotent crash Recovery, offline installation verification, and confirmed Prune."""
+"""
+Idempotent crash Recovery, offline installation verification, and confirmed Prune.
+"""
 
 import os
 from contextlib import suppress
@@ -59,7 +61,9 @@ _RECOVERY_IO_ERROR = "Recovery failed: {cause}"
 
 @dataclass(frozen=True, slots=True)
 class RecoveryResult:
-    """Outcome of idempotent Recovery for an interrupted Attempt."""
+    """
+    Outcome of idempotent Recovery for an interrupted Attempt.
+    """
 
     attempt_id: str
     outcome: Literal["committed", "restored", "abandoned"]
@@ -68,7 +72,9 @@ class RecoveryResult:
 
 @dataclass(frozen=True, slots=True)
 class VerificationReport:
-    """Offline integrity and authority check of the active installation."""
+    """
+    Offline integrity and authority check of the active installation.
+    """
 
     publication_id: str
     generation_id: str
@@ -78,7 +84,9 @@ class VerificationReport:
 
 @dataclass(frozen=True, slots=True)
 class PrunePlan:
-    """Unreferenced Generations, Publications, Preparations, and staging dirs safe to delete."""
+    """
+    Unreferenced Generations, Publications, Preparations, and staging dirs safe to delete.
+    """
 
     generations: tuple[Path, ...]
     preparations: tuple[Path, ...]
@@ -93,7 +101,9 @@ class PrunePlan:
 
 @dataclass(frozen=True, slots=True)
 class PruneResult:
-    """Paths deleted by confirmed Prune."""
+    """
+    Paths deleted by confirmed Prune.
+    """
 
     removed_generations: tuple[Path, ...]
     removed_preparations: tuple[Path, ...]
@@ -167,10 +177,13 @@ def recover_interrupted(
 
 
 def verify_installation(paths: ResolvedPaths) -> VerificationReport | LoadoutError:
-    """Perform a complete offline integrity, link, and Review-authority audit."""
+    """
+    Perform a complete offline integrity, link, and Review-authority audit.
+    """
     pairing_error = check_installation_pairing(paths)
     if pairing_error is not None:
         return pairing_error
+
     pending_error = require_no_in_progress_journal(paths)
     if pending_error is not None:
         return pending_error
@@ -178,6 +191,7 @@ def verify_installation(paths: ResolvedPaths) -> VerificationReport | LoadoutErr
     history = load_publication_history(paths)
     if isinstance(history, LoadoutError):
         return history
+
     latest = history.latest
     if latest is None:
         return LoadoutError(ErrorCode.NOT_FOUND, str(paths.publications_path), _NOT_INITIALISED)
@@ -189,6 +203,7 @@ def verify_installation(paths: ResolvedPaths) -> VerificationReport | LoadoutErr
     observed = observed_current(paths)
     if isinstance(observed, LoadoutError):
         return observed
+
     if observed is None or observed.generation_id != latest.generation_id:
         actual = None if observed is None else observed.generation_id
         return LoadoutError(
@@ -213,6 +228,7 @@ def verify_installation(paths: ResolvedPaths) -> VerificationReport | LoadoutErr
     links = lower_bindings(latest.bindings, paths)
     if isinstance(links, LoadoutError):
         return links
+
     link_error = verify_links(links)
     if link_error is not None:
         return link_error
@@ -220,6 +236,7 @@ def verify_installation(paths: ResolvedPaths) -> VerificationReport | LoadoutErr
     authority = load_reviews(paths.reviews_path)
     if isinstance(authority, LoadoutError):
         return authority
+
     auth_check = authority.authorise(descriptor.subjects, saved_witnesses=latest.approvals)
     if isinstance(auth_check, LoadoutError):
         return auth_check
@@ -233,10 +250,13 @@ def verify_installation(paths: ResolvedPaths) -> VerificationReport | LoadoutErr
 
 
 def plan_prune(paths: ResolvedPaths, *, keep_recent: int = 2) -> PrunePlan | LoadoutError:
-    """Identify unreferenced Generations, Publications (beyond keep_recent), Preps, and staging."""
+    """
+    Identify unreferenced Generations, Publications (beyond keep_recent), Preps, and staging.
+    """
     pairing_error = check_installation_pairing(paths)
     if pairing_error is not None:
         return pairing_error
+
     pending_error = require_no_in_progress_journal(paths)
     if pending_error is not None:
         return pending_error
@@ -244,6 +264,7 @@ def plan_prune(paths: ResolvedPaths, *, keep_recent: int = 2) -> PrunePlan | Loa
     history = load_publication_history(paths)
     if isinstance(history, LoadoutError):
         return history
+
     observed = observed_current(paths)
     if isinstance(observed, LoadoutError):
         return observed
@@ -282,7 +303,9 @@ def plan_prune(paths: ResolvedPaths, *, keep_recent: int = 2) -> PrunePlan | Loa
 
 
 def apply_prune(guard: LockGuard, plan: PrunePlan) -> PruneResult | LoadoutError:
-    """Re-verify live retention under lock, then delete every path in a confirmed PrunePlan."""
+    """
+    Re-verify live retention under lock, then delete every path in a confirmed PrunePlan.
+    """
     paths = guard.paths
     live_plan = plan_prune(paths, keep_recent=plan.keep_recent)
     if isinstance(live_plan, LoadoutError):

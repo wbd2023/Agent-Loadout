@@ -1,4 +1,6 @@
-"""Prepare candidate Skill snapshots, compute diffs, and record Review approvals."""
+"""
+Prepare candidate Skill snapshots, compute diffs, and record Review approvals.
+"""
 
 import secrets
 from collections.abc import Mapping, Sequence
@@ -156,14 +158,18 @@ _PREP_ROOT: Final[Address[_PreparationDocument]] = Address(context="preparation"
 
 @dataclass(frozen=True, slots=True)
 class DirectoryPreparationSource:
-    """Resolved Directory root for a Preparation."""
+    """
+    Resolved Directory root for a Preparation.
+    """
 
     root: str
 
 
 @dataclass(frozen=True, slots=True)
 class GitPreparationSource:
-    """Resolved Git repository and pinned commit revision for a Preparation."""
+    """
+    Resolved Git repository and pinned commit revision for a Preparation.
+    """
 
     repository: str
     revision: str
@@ -174,7 +180,9 @@ type PreparationSource = DirectoryPreparationSource | GitPreparationSource
 
 @dataclass(frozen=True, slots=True)
 class PreparedSkill:
-    """One snapshotted candidate Skill inside a Preparation."""
+    """
+    One snapshotted candidate Skill inside a Preparation.
+    """
 
     path: str
     material_key: str
@@ -184,7 +192,9 @@ class PreparedSkill:
 
 @dataclass(frozen=True, slots=True)
 class Preparation:
-    """Retained candidate Skills and provenance awaiting Review."""
+    """
+    Retained candidate Skills and provenance awaiting Review.
+    """
 
     preparation_id: str
     provider: str
@@ -195,7 +205,9 @@ class Preparation:
 
 @dataclass(frozen=True, slots=True)
 class ApprovalResult:
-    """Outcome of approving one or more Skills from a Preparation."""
+    """
+    Outcome of approving one or more Skills from a Preparation.
+    """
 
     preparation_id: str
     approvals: tuple[tuple[SkillSubject, str], ...]
@@ -205,14 +217,18 @@ class ApprovalResult:
 
 
 def material_key(relative_path: str) -> str:
-    """Derive a stable filesystem-safe directory name for a candidate relative path."""
+    """
+    Derive a stable filesystem-safe directory name for a candidate relative path.
+    """
     return record_id(_MATERIAL_DOMAIN, relative_path.encode("utf-8"))[:16]
 
 
 def preparation_id_for(
     provider: str, source: PreparationSource, skills: Sequence[PreparedSkill]
 ) -> str:
-    """Derive the content-addressed Preparation ID from its immutable body."""
+    """
+    Derive the content-addressed Preparation ID from its immutable body.
+    """
     body = {
         "schema_version": _PREP_VERSION,
         "provider": provider,
@@ -223,7 +239,9 @@ def preparation_id_for(
 
 
 def parse_preparation(data: bytes | str) -> Preparation | LoadoutError:
-    """Decode and validate preparation.json."""
+    """
+    Decode and validate preparation.json.
+    """
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -275,7 +293,9 @@ def parse_preparation(data: bytes | str) -> Preparation | LoadoutError:
 
 
 def encode_preparation(preparation: Preparation) -> bytes:
-    """Encode Preparation metadata into canonical JSON."""
+    """
+    Encode Preparation metadata into canonical JSON.
+    """
     record = Record[_PreparationDocument]()
     record[_PreparationDocument.schema_version] = _PREP_VERSION
     record[_PreparationDocument.provider] = preparation.provider
@@ -296,7 +316,9 @@ def prepare_directory(
     explicit_paths: Sequence[str] = (),
     now: datetime | None = None,
 ) -> Preparation | LoadoutError:
-    """Snapshot candidate Directory Skills and diff them against the active Generation."""
+    """
+    Snapshot candidate Directory Skills and diff them against the active Generation.
+    """
     policy = desired.providers.get(provider)
     if not isinstance(policy, DirectoryPolicy):
         return LoadoutError(
@@ -349,8 +371,8 @@ def prepare_git(
     """
     Fetch/verify a pinned Git commit, record first_observed_at, and snapshot candidate Skills.
 
-    Preparation succeeds immediately while a commit is still soaking so the operator can
-    inspect diffs right away; approval refuses until minimum_soak has elapsed.
+    Preparation succeeds immediately while a commit is still soaking so the operator can inspect
+    diffs right away; approval refuses until minimum_soak has elapsed.
     """
     policy = desired.providers.get(provider)
     if not isinstance(policy, GitPolicy):
@@ -407,7 +429,9 @@ def prepare_git(
 
 
 def load_preparation(paths: ResolvedPaths, prep_id: str) -> Preparation | LoadoutError:
-    """Load and verify a saved Preparation and compute current diffs against current."""
+    """
+    Load and verify a saved Preparation and compute current diffs against current.
+    """
     prep_dir = paths.preparations_dir / prep_id
     record_path = prep_dir / _PREP_RECORD
     try:
@@ -434,7 +458,9 @@ def load_preparation(paths: ResolvedPaths, prep_id: str) -> Preparation | Loadou
 def resolve_selection(
     preparation: Preparation, selectors: Sequence[str]
 ) -> tuple[PreparedSkill, ...] | LoadoutError:
-    """Resolve Skill names (when unambiguous) or relative paths from a Preparation."""
+    """
+    Resolve Skill names (when unambiguous) or relative paths from a Preparation.
+    """
     if not selectors:
         return LoadoutError(ErrorCode.INVALID_POLICY, "approve", _EMPTY_SELECTION)
 
@@ -464,7 +490,9 @@ def resolve_selection(
 def propose_desired(
     desired: DesiredPolicy, selected: Sequence[SkillSubject]
 ) -> DesiredPolicy | LoadoutError:
-    """Return an updated DesiredPolicy adopting the selected Directory or Git SkillSubjects."""
+    """
+    Return an updated DesiredPolicy adopting the selected Directory or Git SkillSubjects.
+    """
     existing_meta: dict[str, tuple[str, LibraryState, tuple[str, ...]]] = {}
     dir_entries: dict[str, dict[str, LibraryEntry[DirectorySelection]]] = {}
     git_entries: dict[str, dict[str, LibraryEntry[GitSelection]]] = {}
@@ -569,7 +597,9 @@ def approve_preparation(
     write_desired: bool = False,
     now: datetime | None = None,
 ) -> ApprovalResult | LoadoutError:
-    """Record approvals for selected Skills (enforcing Git soak) and optionally write desired."""
+    """
+    Record approvals for selected Skills (enforcing Git soak) and optionally write desired.
+    """
     preparation = load_preparation(guard.paths, prep_id)
     if isinstance(preparation, LoadoutError):
         return preparation

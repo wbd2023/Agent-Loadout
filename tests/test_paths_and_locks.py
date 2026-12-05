@@ -1,4 +1,6 @@
-"""Tests for XDG path resolution, two-lock exclusion, and checked filesystem operations."""
+"""
+Tests for XDG path resolution, two-lock exclusion, and checked filesystem operations.
+"""
 
 import os
 import stat

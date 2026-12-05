@@ -1,4 +1,6 @@
-"""Pure transition Plan construction, saved Plans, and offline Rollback selection."""
+"""
+Pure transition Plan construction, saved Plans, and offline Rollback selection.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -85,7 +87,9 @@ _PLAN_ROOT: Final[Address[_PlanDoc]] = Address(context="plan")
 
 @dataclass(frozen=True, slots=True)
 class Plan:
-    """Exact transition from observed state to a verified target Generation and bindings."""
+    """
+    Exact transition from observed state to a verified target Generation and bindings.
+    """
 
     intent: PlanIntent
     before_publication_id: str | None
@@ -112,7 +116,9 @@ class Plan:
 
 @dataclass(frozen=True, slots=True)
 class PlanSummary:
-    """Human-friendly delta summary derived from a Plan."""
+    """
+    Human-friendly delta summary derived from a Plan.
+    """
 
     added_skills: tuple[str, ...]
     removed_skills: tuple[str, ...]
@@ -122,7 +128,9 @@ class PlanSummary:
 
 
 def encode_plan(plan: Plan) -> bytes:
-    """Encode a Plan into canonical JSON bytes."""
+    """
+    Encode a Plan into canonical JSON bytes.
+    """
     raw_gen = decode_json(encode_generation(plan.target_descriptor))
     assert not isinstance(raw_gen, LoadoutError)
 
@@ -139,7 +147,9 @@ def encode_plan(plan: Plan) -> bytes:
 
 
 def parse_plan(data: bytes | str) -> Plan | LoadoutError:
-    """Decode and validate a saved Plan JSON document."""
+    """
+    Decode and validate a saved Plan JSON document.
+    """
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -209,7 +219,9 @@ def parse_plan(data: bytes | str) -> Plan | LoadoutError:
 
 
 def save_plan(guard: LockGuard, plan: Plan) -> Path | LoadoutError:
-    """Persist a Plan under plans/<plan-id>.json."""
+    """
+    Persist a Plan under plans/<plan-id>.json.
+    """
     try:
         ensure_directory(guard.paths.plans_dir, mode=0o700)
         plan_path = guard.paths.plans_dir / f"{plan.plan_id}.json"
@@ -223,7 +235,9 @@ def save_plan(guard: LockGuard, plan: Plan) -> Path | LoadoutError:
 
 
 def load_plan(paths: ResolvedPaths, plan_id: str) -> Plan | LoadoutError:
-    """Read and verify a saved Plan by its exact ID."""
+    """
+    Read and verify a saved Plan by its exact ID.
+    """
     plan_path = paths.plans_dir / f"{plan_id}.json"
     try:
         raw = read_bytes_no_follow(plan_path)
@@ -247,7 +261,9 @@ def load_plan(paths: ResolvedPaths, plan_id: str) -> Plan | LoadoutError:
 def build_publish_plan(
     paths: ResolvedPaths, desired: DesiredPolicy, locations: MachineBindings
 ) -> Plan | LoadoutError:
-    """Compute a complete Publish Plan from desired policy, locations, and current state."""
+    """
+    Compute a complete Publish Plan from desired policy, locations, and current state.
+    """
     pairing_error = check_installation_pairing(paths)
     if pairing_error is not None:
         return pairing_error
@@ -295,7 +311,9 @@ def build_publish_plan(
 def build_rollback_plan(
     paths: ResolvedPaths, *, target_publication_id: str | None = None
 ) -> Plan | LoadoutError:
-    """Compute an offline Rollback Plan to the immediate predecessor or a named Publication."""
+    """
+    Compute an offline Rollback Plan to the immediate predecessor or a named Publication.
+    """
     pairing_error = check_installation_pairing(paths)
     if pairing_error is not None:
         return pairing_error
@@ -360,7 +378,9 @@ def build_rollback_plan(
 
 
 def summarise_plan(paths: ResolvedPaths, plan: Plan) -> PlanSummary:
-    """Summarise added, removed, and changed Skills plus binding changes."""
+    """
+    Summarise added, removed, and changed Skills plus binding changes.
+    """
     before_library: Mapping[str, object] = {}
     if plan.before_generation_id is not None:
         before_desc = verify_generation(paths.generations_dir / plan.before_generation_id)
@@ -387,7 +407,9 @@ def summarise_plan(paths: ResolvedPaths, plan: Plan) -> PlanSummary:
 
 
 def new_publication_record(plan: Plan, *, now: datetime | None = None) -> PublicationRecord:
-    """Construct the PublicationRecord for an executed Plan."""
+    """
+    Construct the PublicationRecord for an executed Plan.
+    """
     recorded_at = format_utc(datetime.now(UTC) if now is None else now)
     pub_id = derive_publication_id(
         plan.target_generation_id,

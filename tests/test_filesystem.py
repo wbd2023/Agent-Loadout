@@ -1,4 +1,6 @@
-"""Checked traversal preserves complete content, descendant safety and consumer failures."""
+"""
+Checked traversal preserves complete content, descendant safety and consumer failures.
+"""
 
 import errno
 import os

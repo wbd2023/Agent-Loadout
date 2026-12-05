@@ -1,4 +1,6 @@
-"""Parse and encode portable desired policy and machine-local bindings."""
+"""
+Parse and encode portable desired policy and machine-local bindings.
+"""
 
 import ipaddress
 from collections.abc import Mapping
@@ -116,7 +118,9 @@ _MISSING_REQUIRED_FIELD = "missing required field"
 
 @dataclass(frozen=True, slots=True)
 class _LibraryFields:
-    """Validated common fields awaiting a Source-specific selection."""
+    """
+    Validated common fields awaiting a Source-specific selection.
+    """
 
     path: str
     tree_sha256: str
@@ -130,7 +134,9 @@ class _LibraryFields:
 
 
 class _ProviderDraft(Protocol):
-    """Own typed entries during parsing and finish only after global validation."""
+    """
+    Own typed entries during parsing and finish only after global validation.
+    """
 
     __slots__ = ()
 
@@ -146,7 +152,9 @@ class _ProviderDraft(Protocol):
 
 
 def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
-    """Parse strict desired.json bytes or text; never return a partial policy."""
+    """
+    Parse strict desired.json bytes or text; never return a partial policy.
+    """
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -179,7 +187,9 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
 
 
 def encode_desired(policy: DesiredPolicy) -> bytes:
-    """Encode parser-validated policy in canonical desired.json form."""
+    """
+    Encode parser-validated policy in canonical desired.json form.
+    """
     sources: dict[str, object] = {}
     library: dict[str, object] = {}
 
@@ -195,7 +205,9 @@ def encode_desired(policy: DesiredPolicy) -> bytes:
 
 
 def encode_loadout(loadout: model.Loadout) -> dict[str, object]:
-    """Project a validated Loadout into its canonical wire record."""
+    """
+    Project a validated Loadout into its canonical wire record.
+    """
     record = Record[Loadout]()
     record[Loadout.shared] = loadout.shared
     record[Loadout.additions] = dict(loadout.additions)
@@ -203,14 +215,18 @@ def encode_loadout(loadout: model.Loadout) -> dict[str, object]:
 
 
 def desired_id(policy: DesiredPolicy) -> str:
-    """Identify canonical portable policy independently of machine locations."""
+    """
+    Identify canonical portable policy independently of machine locations.
+    """
     return record_id(_DESIRED_ID_DOMAIN, encode_desired(policy))
 
 
 def parse_locations(
     data: bytes | str | None, desired: DesiredPolicy
 ) -> MachineBindings | LoadoutError:
-    """Parse locations.json and bind roots and Harness links to desired policy."""
+    """
+    Parse locations.json and bind roots and Harness links to desired policy.
+    """
     raw_roots: dict[str, object] | LoadoutError = {}
     raw_bindings: dict[str, object] | LoadoutError = {}
 
@@ -286,7 +302,9 @@ def parse_locations(
 
 
 def encode_locations(locations: MachineBindings) -> bytes:
-    """Encode parser-validated machine-local bindings without a trailing newline."""
+    """
+    Encode parser-validated machine-local bindings without a trailing newline.
+    """
     bindings = {
         name: _binding_record(binding).value for name, binding in locations.harness_bindings.items()
     }
@@ -299,7 +317,9 @@ def encode_locations(locations: MachineBindings) -> bytes:
 
 
 def locations_id(locations: MachineBindings) -> str:
-    """Identify canonical machine-local bindings."""
+    """
+    Identify canonical machine-local bindings.
+    """
     return record_id(_LOCATIONS_ID_DOMAIN, encode_locations(locations))
 
 
@@ -309,7 +329,9 @@ def parse_view(
     *,
     address: Address[View] = schema.VIEW_CONTEXT,
 ) -> ViewSelection | LoadoutError:
-    """Validate a View selector, checking addition_set membership when loadout is given."""
+    """
+    Validate a View selector, checking addition_set membership when loadout is given.
+    """
     fields = _check_object(value, address)
     if isinstance(fields, LoadoutError):
         return fields
@@ -351,7 +373,9 @@ def parse_view(
 
 
 def encode_view(selection: ViewSelection) -> dict[str, object]:
-    """Project a validated View selector into its canonical wire record."""
+    """
+    Project a validated View selector into its canonical wire record.
+    """
     record = Record[View]()
     match selection:
         case Shared():
@@ -407,7 +431,9 @@ def _check_addition_set(
 
 
 def _parse_sources(value: object) -> dict[str, _ProviderDraft] | LoadoutError:
-    """Validate Provider identities and construct private Source-specific drafts."""
+    """
+    Validate Provider identities and construct private Source-specific drafts.
+    """
     records = _check_object(value, schema.SOURCES)
     if isinstance(records, LoadoutError):
         return records
@@ -429,7 +455,9 @@ def _parse_sources(value: object) -> dict[str, _ProviderDraft] | LoadoutError:
 
 
 def _parse_source(value: object, address: Address[Source]) -> _ProviderDraft | LoadoutError:
-    """Choose a Source draft after validating its kind and metadata."""
+    """
+    Choose a Source draft after validating its kind and metadata.
+    """
     candidate_value = _check_object(value, address)
     if isinstance(candidate_value, LoadoutError):
         return candidate_value
@@ -625,7 +653,9 @@ def _parse_skill_roots(
 def _populate_library(
     value: object, drafts: Mapping[str, _ProviderDraft]
 ) -> dict[str, LibraryState] | LoadoutError:
-    """Populate Provider drafts and return Library states after global name checks."""
+    """
+    Populate Provider drafts and return Library states after global name checks.
+    """
     records = _check_object(value, schema.LIBRARY)
     if isinstance(records, LoadoutError):
         return records
@@ -666,7 +696,9 @@ def _add_library_entry(
     name: str,
     drafts: Mapping[str, _ProviderDraft],
 ) -> _LibraryFields | LoadoutError:
-    """Validate shared fields, then let the owning draft validate and insert its selection."""
+    """
+    Validate shared fields, then let the owning draft validate and insert its selection.
+    """
     record = _check_fields(value, address, spec=schema.LIBRARY_ENTRY_SPEC)
     if isinstance(record, LoadoutError):
         return record
@@ -693,7 +725,9 @@ def _add_library_entry(
 def _parse_library_fields(
     record: Record[LibraryEntry], address: Address[LibraryEntry]
 ) -> _LibraryFields | LoadoutError:
-    """Validate common entry fields before Source-specific selection checks."""
+    """
+    Validate common entry fields before Source-specific selection checks.
+    """
     path = _check_relative_path(record[LibraryEntry.path], address[LibraryEntry.path])
     if isinstance(path, LoadoutError):
         return path
@@ -744,7 +778,9 @@ def _parse_library_state(
 def parse_loadout(
     value: object, states: Mapping[str, LibraryState]
 ) -> model.Loadout | LoadoutError:
-    """Validate the portable Loadout against the complete Library states."""
+    """
+    Validate the portable Loadout against the complete Library states.
+    """
     record = _check_fields(value, schema.LOADOUT, spec=schema.LOADOUT_SPEC)
     if isinstance(record, LoadoutError):
         return record
@@ -830,7 +866,9 @@ def _add_provider_records(
     sources: dict[str, object],
     library: dict[str, object],
 ) -> None:
-    """Project one Provider policy and its matching selections into the flat wire maps."""
+    """
+    Project one Provider policy and its matching selections into the flat wire maps.
+    """
     source_record = Record[Source]()
     match source:
         case DirectoryPolicy():
@@ -861,7 +899,9 @@ def _add_provider_records(
 def _library_entry_record[Selection: model.SkillSelection](
     provider: str, entry: model.LibraryEntry[Selection]
 ) -> Record[LibraryEntry]:
-    """Project common fields; the narrowed Provider encoder adds selection-specific fields."""
+    """
+    Project common fields; the narrowed Provider encoder adds selection-specific fields.
+    """
     record = Record[LibraryEntry]()
     record[LibraryEntry.provider] = provider
     record[LibraryEntry.path] = entry.selection.path

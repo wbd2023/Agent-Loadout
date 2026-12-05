@@ -1,4 +1,6 @@
-"""Consume Skill markdown and interpret its declared frontmatter name."""
+"""
+Consume Skill markdown and interpret its declared frontmatter name.
+"""
 
 import codecs
 from io import StringIO
@@ -18,8 +20,8 @@ class SkillMetadataConsumer:
     """
     Validate one SKILL.md stream and retain text for deferred name extraction.
 
-    Use a fresh instance for each stream. Call finish() only after successful EOF.
-    Name parsing is a separate operation on the completed stream.
+    Use a fresh instance for each stream. Call finish() only after successful EOF. Name parsing is a
+    separate operation on the completed stream.
     """
 
     __slots__ = ("_decoder", "_buffer", "_prefix")
@@ -30,14 +32,18 @@ class SkillMetadataConsumer:
         self._prefix: str | None = None
 
     def update(self, chunk: bytes) -> None:
-        """Decode chunks, retaining the prefix and one character of boundary evidence."""
+        """
+        Decode chunks, retaining the prefix and one character of boundary evidence.
+        """
         text = self._decoder.decode(chunk)  # Validate UTF-8 even after the buffer fills.
         remaining = _MARKDOWN_PREFIX_CHARS + 1 - self._buffer.tell()
         if remaining and text:
             _ = self._buffer.write(text[:remaining])
 
     def finish(self) -> None:
-        """Validate EOF and discard any retained line cut by the prefix limit."""
+        """
+        Validate EOF and discard any retained line cut by the prefix limit.
+        """
         _ = self._decoder.decode(b"", final=True)
 
         text = self._buffer.getvalue()
@@ -52,7 +58,9 @@ class SkillMetadataConsumer:
         self._prefix = text[:end]
 
     def parse_name(self) -> str:
-        """Extract one name: value between literal --- delimiters, or raise ValueError."""
+        """
+        Extract one name: value between literal --- delimiters, or raise ValueError.
+        """
         prefix = self._prefix
         if prefix is None:
             raise ValueError(_MISSING_SKILL_MARKDOWN)

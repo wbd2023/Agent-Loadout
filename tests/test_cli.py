@@ -1,4 +1,6 @@
-"""End-to-end tests for both interactive and saved-ID CLI workflows."""
+"""
+End-to-end tests for both interactive and saved-ID CLI workflows.
+"""
 
 import io
 import json

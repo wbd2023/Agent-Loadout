@@ -1,4 +1,6 @@
-"""Interactive-first and saved-ID CLI subpackage for Agent Loadout."""
+"""
+Interactive-first and saved-ID CLI subpackage for Agent Loadout.
+"""
 
 from .commands import PromptFn, main
 

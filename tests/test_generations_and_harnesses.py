@@ -1,4 +1,6 @@
-"""Tests for immutable layout-4 Generations and pure HarnessBinding symlinks."""
+"""
+Tests for immutable layout-4 Generations and pure HarnessBinding symlinks.
+"""
 
 import json
 import os

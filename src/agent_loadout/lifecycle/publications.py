@@ -1,4 +1,6 @@
-"""Append-only Publication history, detachment markers, and live current-target observation."""
+"""
+Append-only Publication history, detachment markers, and live current-target observation.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -84,7 +86,9 @@ _BINDING_SPEC: Final[RecordSpec[Binding]] = RecordSpec(required=(Binding.path, B
 
 @dataclass(frozen=True, slots=True)
 class PublicationRecord:
-    """One committed Publication entry in append-only publications.json."""
+    """
+    One committed Publication entry in append-only publications.json.
+    """
 
     publication_id: str
     generation_id: str
@@ -95,7 +99,9 @@ class PublicationRecord:
 
 @dataclass(frozen=True, slots=True)
 class PublicationHistory:
-    """Append-only Publication log plus optional revoked-recovery detachment marker."""
+    """
+    Append-only Publication log plus optional revoked-recovery detachment marker.
+    """
 
     records: tuple[PublicationRecord, ...]
     detached_after: str | None = None
@@ -117,7 +123,9 @@ def derive_publication_id(
     *,
     before_publication_id: str | None = None,
 ) -> str:
-    """Derive a unique canonical Publication ID."""
+    """
+    Derive a unique canonical Publication ID.
+    """
     payload: dict[str, object] = {
         "generation_id": generation_id,
         "bindings": encode_bindings_map(bindings),
@@ -132,7 +140,9 @@ def derive_publication_id(
 def parse_publication_history(
     data: bytes | str, *, loadouts_by_gen: Mapping[str, Loadout] | None = None
 ) -> PublicationHistory | LoadoutError:
-    """Decode and validate publications.json including any detached_after marker."""
+    """
+    Decode and validate publications.json including any detached_after marker.
+    """
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -220,20 +230,12 @@ def parse_publication_history(
     return PublicationHistory(records=tuple(items), detached_after=detached_after)
 
 
-def parse_publications(
-    data: bytes | str, *, loadouts_by_gen: Mapping[str, Loadout] | None = None
-) -> tuple[PublicationRecord, ...] | LoadoutError:
-    """Decode and validate publications.json records."""
-    history = parse_publication_history(data, loadouts_by_gen=loadouts_by_gen)
-    if isinstance(history, LoadoutError):
-        return history
-    return history.records
-
-
 def encode_publications(
     records: tuple[PublicationRecord, ...], *, detached_after: str | None = None
 ) -> bytes:
-    """Encode publications.json in canonical form."""
+    """
+    Encode publications.json in canonical form.
+    """
     doc = Record[_PublicationsDoc]()
     doc[_PublicationsDoc.schema_version] = _PUBS_VERSION
     doc[_PublicationsDoc.publications] = [_encode_publication(item) for item in records]
@@ -243,7 +245,9 @@ def encode_publications(
 
 
 def load_publication_history(paths: ResolvedPaths) -> PublicationHistory | LoadoutError:
-    """Read publications.json; returns an empty history before the first Publication."""
+    """
+    Read publications.json; returns an empty history before the first Publication.
+    """
     try:
         raw = read_bytes_no_follow(paths.publications_path)
     except FileNotFoundError:
@@ -258,18 +262,12 @@ def load_publication_history(paths: ResolvedPaths) -> PublicationHistory | Loado
     return parse_publication_history(raw)
 
 
-def load_publications(paths: ResolvedPaths) -> tuple[PublicationRecord, ...] | LoadoutError:
-    """Read publications.json; returns an empty tuple before the first Publication."""
-    history = load_publication_history(paths)
-    if isinstance(history, LoadoutError):
-        return history
-    return history.records
-
-
 def append_publication(
     guard: LockGuard, record: PublicationRecord
 ) -> tuple[PublicationRecord, ...] | LoadoutError:
-    """Append a committed PublicationRecord to publications.json idempotently."""
+    """
+    Append a committed PublicationRecord to publications.json idempotently.
+    """
     history = load_publication_history(guard.paths)
     if isinstance(history, LoadoutError):
         return history
@@ -302,7 +300,9 @@ def append_publication(
 def mark_publications_detached(
     guard: LockGuard, publication_id: str | None
 ) -> PublicationHistory | LoadoutError:
-    """Record explicit detachment after abandoning recovery of a revoked predecessor."""
+    """
+    Record explicit detachment after abandoning recovery of a revoked predecessor.
+    """
     history = load_publication_history(guard.paths)
     if isinstance(history, LoadoutError):
         return history
@@ -323,7 +323,9 @@ def mark_publications_detached(
 
 
 def observed_current(paths: ResolvedPaths) -> ObservedCurrent | None | LoadoutError:
-    """Read the Publication and Generation targeted by current, or None when absent."""
+    """
+    Read the Publication and Generation targeted by current, or None when absent.
+    """
     try:
         return read_current_target(paths.current_path, paths.publications_dir)
     except ValueError as exc:
@@ -337,21 +339,15 @@ def observed_current(paths: ResolvedPaths) -> ObservedCurrent | None | LoadoutEr
         return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), str(exc))
 
 
-def observed_current_generation(paths: ResolvedPaths) -> str | None | LoadoutError:
-    """Read the generation ID targeted by current, or None when current is absent."""
-    observed = observed_current(paths)
-    if isinstance(observed, LoadoutError) or observed is None:
-        return observed
-    return observed.generation_id
-
-
 def parse_bindings_map(
     value: object,
     address: Address[MapNode[Binding]],
     *,
     loadout: Loadout | None = None,
 ) -> Mapping[str, HarnessBinding] | LoadoutError:
-    """Decode a HarnessBinding map (used in publications, plans, and journals)."""
+    """
+    Decode a HarnessBinding map (used in publications, plans, and journals).
+    """
     records = check_object(value, address)
     if isinstance(records, LoadoutError):
         return records
@@ -381,7 +377,9 @@ def parse_bindings_map(
 
 
 def encode_bindings_map(bindings: Mapping[str, HarnessBinding]) -> dict[str, object]:
-    """Encode a HarnessBinding map into canonical wire dicts."""
+    """
+    Encode a HarnessBinding map into canonical wire dicts.
+    """
     encoded: dict[str, object] = {}
     for name, binding in bindings.items():
         rec = Record[Binding]()
@@ -394,7 +392,9 @@ def encode_bindings_map(bindings: Mapping[str, HarnessBinding]) -> dict[str, obj
 def parse_approvals_map(
     value: object, address: Address[MapNode[ValueNode]]
 ) -> Mapping[str, str] | LoadoutError:
-    """Decode a Skill-name -> approval-ID map."""
+    """
+    Decode a Skill-name -> approval-ID map.
+    """
     records = check_object(value, address)
     if isinstance(records, LoadoutError):
         return records
@@ -416,7 +416,9 @@ def parse_approvals_map(
 
 
 def check_optional_hex(value: object, address: Address[ValueNode]) -> str | None | LoadoutError:
-    """Check an optional 64-hex identifier field."""
+    """
+    Check an optional 64-hex identifier field.
+    """
     if value is None:
         return None
     return check_hex(value, address, width=_ID_WIDTH)

@@ -1,4 +1,6 @@
-"""Immutable layout-4 Generations: descriptor codec, staging, reuse, and offline verification."""
+"""
+Immutable layout-4 Generations: descriptor codec, staging, reuse, and offline verification.
+"""
 
 import os
 import secrets
@@ -112,7 +114,9 @@ _GEN_ROOT: Final[Address[_GenerationDocument]] = Address(context="generation")
 
 @dataclass(frozen=True, slots=True)
 class GenerationSkill:
-    """Exact subject and portable metadata for one Skill inside a Generation."""
+    """
+    Exact subject and portable metadata for one Skill inside a Generation.
+    """
 
     subject: model.SkillSubject
     state: model.LibraryState
@@ -121,7 +125,9 @@ class GenerationSkill:
 
 @dataclass(frozen=True, slots=True)
 class GenerationDescriptor:
-    """Immutable portable Library and Loadout defining one content-addressed Generation."""
+    """
+    Immutable portable Library and Loadout defining one content-addressed Generation.
+    """
 
     library: Mapping[str, GenerationSkill]
     loadout: model.Loadout
@@ -156,7 +162,9 @@ class GenerationDescriptor:
 
 
 def view_relative_path(selection: model.ViewSelection) -> str:
-    """Return the stable Generation-relative directory path for a ViewSelection."""
+    """
+    Return the stable Generation-relative directory path for a ViewSelection.
+    """
     match selection:
         case model.Shared():
             return f"{_VIEWS_DIR}/{_SHARED_DIR}"
@@ -169,7 +177,9 @@ def view_relative_path(selection: model.ViewSelection) -> str:
 
 
 def encode_generation(descriptor: GenerationDescriptor) -> bytes:
-    """Encode GenerationDescriptor into canonical generation.json bytes."""
+    """
+    Encode GenerationDescriptor into canonical generation.json bytes.
+    """
     record = Record[_GenerationDocument]()
     record[_GenerationDocument.schema_version] = _GEN_SCHEMA_VERSION
     record[_GenerationDocument.layout_version] = _LAYOUT_VERSION
@@ -182,7 +192,9 @@ def encode_generation(descriptor: GenerationDescriptor) -> bytes:
 
 
 def parse_generation(data: bytes | str) -> GenerationDescriptor | LoadoutError:
-    """Decode and validate generation.json."""
+    """
+    Decode and validate generation.json.
+    """
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -220,7 +232,9 @@ def measure_generation(
     *,
     paths: ResolvedPaths | None = None,
 ) -> GenerationDescriptor | LoadoutError:
-    """Inspect every selected Skill against policy and assemble its GenerationDescriptor."""
+    """
+    Inspect every selected Skill against policy and assemble its GenerationDescriptor.
+    """
     library: dict[str, GenerationSkill] = {}
     for provider, policy in desired.providers.items():
         for name, entry in policy.entries.items():
@@ -243,7 +257,9 @@ def measure_generation(
 def build_or_reuse_generation(
     guard: LockGuard, descriptor: GenerationDescriptor
 ) -> Path | LoadoutError:
-    """Reuse an already-verified Generation or stage, verify, and atomically install a new one."""
+    """
+    Reuse an already-verified Generation or stage, verify, and atomically install a new one.
+    """
     paths = guard.paths
     gen_id = descriptor.generation_id
     final_dir = paths.generations_dir / gen_id
@@ -296,7 +312,9 @@ def verify_generation(
     expected: GenerationDescriptor | None = None,
     check_dir_name: bool = True,
 ) -> GenerationDescriptor | LoadoutError:
-    """Verify generation.json, every Skill hash and SKILL.md name, and every View symlink."""
+    """
+    Verify generation.json, every Skill hash and SKILL.md name, and every View symlink.
+    """
     record_path = gen_dir / _RECORD_FILE
     try:
         record_stat = os.lstat(record_path)

@@ -1,4 +1,6 @@
-"""Tests for review/observations.py soak ledger, sources/git.py streaming, and Git lifecycle."""
+"""
+Tests for review/observations.py soak ledger, sources/git.py streaming, and Git lifecycle.
+"""
 
 import io
 import json
@@ -83,7 +85,9 @@ def _seed_bare_repo(
     *,
     symlinks: dict[str, str] | None = None,
 ) -> str:
-    """Create or update a working repo, commit exact files/symlinks, push into bare cache_dir."""
+    """
+    Create or update a working repo, commit exact files/symlinks, push into bare cache_dir.
+    """
     if not cache_dir.exists():
         cache_dir.parent.mkdir(parents=True, exist_ok=True)
         _git(cache_dir.parent, "init", "--bare", "--quiet", str(cache_dir))

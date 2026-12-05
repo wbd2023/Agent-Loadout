@@ -1,4 +1,6 @@
-"""Tree-hash v3 framing (read-only canonicalised modes) and fresh single-use consumers."""
+"""
+Tree-hash v3 framing (read-only canonicalised modes) and fresh single-use consumers.
+"""
 
 import hashlib
 from collections.abc import Iterable
@@ -10,12 +12,16 @@ _DOMAIN = f"agent-loadout-tree-v{TREE_HASH_VERSION}\0".encode("ascii")
 
 
 def canonical_mode(mode: int) -> int:
-    """Strip all write bits so source trees and read-only installed trees share one identity."""
+    """
+    Strip all write bits so source trees and read-only installed trees share one identity.
+    """
     return mode & ~0o222
 
 
 def file_node_digest(content_sha256: bytes, *, mode: int) -> bytes:
-    """Frame content SHA-256 and canonical read-only permissions as a v3 file node."""
+    """
+    Frame content SHA-256 and canonical read-only permissions as a v3 file node.
+    """
     hasher = _HASH()
     hasher.update(_DOMAIN)
     hasher.update(b"F")
@@ -27,7 +33,9 @@ def file_node_digest(content_sha256: bytes, *, mode: int) -> bytes:
 
 @final
 class FileHashConsumer:
-    """Hash a complete byte stream and frame its checked file permissions at EOF."""
+    """
+    Hash a complete byte stream and frame its checked file permissions at EOF.
+    """
 
     __slots__ = ("_hasher", "_mode")
 
@@ -43,7 +51,9 @@ class FileHashConsumer:
 
 
 def directory_node_digest(children: Iterable[tuple[str, bytes]], *, mode: int) -> bytes:
-    """Frame named child digests and permissions as a v2 directory node."""
+    """
+    Frame named child digests and permissions as a v2 directory node.
+    """
     consumer = DirectoryHashConsumer(mode)
     for name, child_digest in children:
         consumer.add(name, child_digest)
@@ -53,7 +63,9 @@ def directory_node_digest(children: Iterable[tuple[str, bytes]], *, mode: int) -
 
 @final
 class DirectoryHashConsumer:
-    """Collect completed child digests and frame a directory after its full traversal."""
+    """
+    Collect completed child digests and frame a directory after its full traversal.
+    """
 
     __slots__ = ("_children", "_mode")
 

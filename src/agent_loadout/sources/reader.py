@@ -1,4 +1,6 @@
-"""Inspect selected Skill content through bound Source readers."""
+"""
+Inspect selected Skill content through bound Source readers.
+"""
 
 import os
 from collections.abc import Callable
@@ -63,7 +65,9 @@ class _Observation:
 
 
 class _Tree(Protocol):
-    """Observe one bound tree without granting trust or retaining its bytes."""
+    """
+    Observe one bound tree without granting trust or retaining its bytes.
+    """
 
     __slots__ = ()
 
@@ -78,7 +82,9 @@ def inspect_skill(
     *,
     paths: ResolvedPaths | None = None,
 ) -> SkillInspection | LoadoutError:
-    """Check one selected Skill's content and provenance across Directory or Git Sources."""
+    """
+    Check one selected Skill's content and provenance across Directory or Git Sources.
+    """
     resolved = _selected_tree(desired, locations, provider, name, paths=paths)
     if isinstance(resolved, LoadoutError):
         return resolved
@@ -111,7 +117,9 @@ def observe_directory_skill(
     diagnostic_path: str,
     require_read_only: bool = False,
 ) -> tuple[str, TreeIdentity] | LoadoutError:
-    """Hash a checked Skill directory and extract its declared SKILL.md name."""
+    """
+    Hash a checked Skill directory and extract its declared SKILL.md name.
+    """
     metadata = SkillMetadataConsumer()
     try:
         digest = _inspect_single_tree(
@@ -138,7 +146,9 @@ def observe_directory_skill(
 def copy_directory_skill(
     root_fd: int, relative_path: str, destination: Path, *, diagnostic_path: str
 ) -> tuple[str, TreeIdentity] | LoadoutError:
-    """Copy a checked Skill directory while computing its v2 hash and declared name."""
+    """
+    Copy a checked Skill directory while computing its v2 hash and declared name.
+    """
     metadata = SkillMetadataConsumer()
 
     def file_consumer_factory(name: str, mode: int, is_root_entry: bool) -> FileConsumer[bytes]:
@@ -181,7 +191,9 @@ def _selected_tree(
     *,
     paths: ResolvedPaths | None = None,
 ) -> tuple[_Tree, str] | LoadoutError:
-    """Bind a typed selection after preserving Provider, entry and root refusal order."""
+    """
+    Bind a typed selection after preserving Provider, entry and root refusal order.
+    """
     provider_policy = desired.providers.get(provider)
     if provider_policy is None:
         return _policy_error(SOURCES[provider], _UNKNOWN_PROVIDER)
@@ -324,7 +336,9 @@ def _observe_tree(
     provenance: SourceProvenance,
     error_address: Address[ValueNode],
 ) -> _Observation | LoadoutError:
-    """Share processing and defer name parsing until acquisition and binding checks finish."""
+    """
+    Share processing and defer name parsing until acquisition and binding checks finish.
+    """
     metadata = SkillMetadataConsumer()
     digest = read(metadata)
     if isinstance(digest, LoadoutError):
@@ -350,7 +364,9 @@ def _inspect_single_tree(
     *,
     require_read_only: bool,
 ) -> bytes:
-    """Return one checked tree digest, optionally refusing any writable file or directory."""
+    """
+    Return one checked tree digest, optionally refusing any writable file or directory.
+    """
 
     def file_consumer_factory(name: str, mode: int, is_root_entry: bool) -> FileConsumer[bytes]:
         if require_read_only and mode & 0o222:
@@ -378,8 +394,8 @@ class _ObservedFileConsumer[Result]:
     """
     Forward file bytes to a primary consumer and synchronous observers.
 
-    Update the primary first; finish observers in order before the primary.
-    Return only the primary result. Any consumer failure aborts processing.
+    Update the primary first; finish observers in order before the primary. Return only the primary
+    result. Any consumer failure aborts processing.
     """
 
     __slots__ = ("_primary", "_observers")

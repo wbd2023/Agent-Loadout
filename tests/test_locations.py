@@ -1,4 +1,6 @@
-"""Machine-local locations bind Directory Providers and Harness symlink bindings."""
+"""
+Machine-local locations bind Directory Providers and Harness symlink bindings.
+"""
 
 import json
 import operator

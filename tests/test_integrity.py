@@ -1,4 +1,6 @@
-"""Tree-hash v3 filename encoding and canonical read-only mode invariants."""
+"""
+Tree-hash v3 filename encoding and canonical read-only mode invariants.
+"""
 
 import hashlib
 import os

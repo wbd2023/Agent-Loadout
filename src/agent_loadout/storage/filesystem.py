@@ -1,7 +1,8 @@
-"""Inspect, copy, and atomically update trees and files through no-follow descriptors.
+"""
+Inspect, copy, and atomically update trees and files through no-follow descriptors.
 
-Keep descriptor cleanup in each owning frame: entering another Python context or helper
-after acquisition can exhaust recursion before the descriptor is protected or closed.
+Keep descriptor cleanup in each owning frame: entering another Python context or helper after
+acquisition can exhaust recursion before the descriptor is protected or closed.
 """
 
 import errno
@@ -47,19 +48,27 @@ _REAL_DIRECTORY_REQUIRED = "expected a real directory without following links"
 
 
 class UnsupportedRuntimeError(Exception):
-    """Native filename handling does not satisfy the supported runtime contract."""
+    """
+    Native filename handling does not satisfy the supported runtime contract.
+    """
 
 
 class UnsafeTreeError(Exception):
-    """A link, unsupported entry or mode, or path escape was encountered."""
+    """
+    A link, unsupported entry or mode, or path escape was encountered.
+    """
 
 
 class ChangedTreeError(Exception):
-    """A filesystem entry changed while it was being inspected."""
+    """
+    A filesystem entry changed while it was being inspected.
+    """
 
 
 class FileConsumer[Result](Protocol):
-    """Consume original file bytes and finish only after successful EOF."""
+    """
+    Consume original file bytes and finish only after successful EOF.
+    """
 
     __slots__ = ()
 
@@ -71,7 +80,9 @@ class FileConsumer[Result](Protocol):
 
 
 class DirectoryConsumer[Result](Protocol):
-    """Combine completed child results and finish after every child was inspected."""
+    """
+    Combine completed child results and finish after every child was inspected.
+    """
 
     __slots__ = ()
 
@@ -84,7 +95,9 @@ class DirectoryConsumer[Result](Protocol):
 
 @contextmanager
 def open_directory_root(root: str) -> Generator[int]:
-    """Hold a real absolute root reached without following any path component."""
+    """
+    Hold a real absolute root reached without following any path component.
+    """
     _require_utf8_runtime()
     path = parse_absolute(root)
     if path is None:
@@ -105,15 +118,14 @@ def inspect_tree[Result](
     """
     Inspect a checked tree with fresh, single-use file and directory consumers.
 
-    Factories receive checked permission modes. File factories also receive the
-    entry name and whether it is an immediate child of the selected tree root.
-    The root descriptor is borrowed; inspection owns and closes its duplicate.
-    Children complete in native directory order before their parent finishes.
-    A finish result is returned only after its checked scope verifies stability.
-    Unless the selection is '.', reopen each component without following links
-    from the borrowed root and confirm the directory while its original pin is live.
-    Processing exceptions propagate without a Skill-specific interpretation.
-    Secondary native close failures become notes on the original exception.
+    Factories receive checked permission modes. File factories also receive the entry name and
+    whether it is an immediate child of the selected tree root. The root descriptor is borrowed;
+    inspection owns and closes its duplicate. Children complete in native directory order before
+    their parent finishes. A finish result is returned only after its checked scope verifies
+    stability. Unless the selection is '.', reopen each component without following links from the
+    borrowed root and confirm the directory while its original pin is live. Processing exceptions
+    propagate without a Skill-specific interpretation. Secondary native close failures become notes
+    on the original exception.
     """
     _require_utf8_runtime()
     path = parse_relative(relative_path)
@@ -147,8 +159,8 @@ def copy_tree[Result](
     """
     Copy a checked tree into a new destination directory while streaming to consumers.
 
-    Destination must not already exist; its parent must be an existing real directory.
-    File and directory permissions are preserved after children are written and synced.
+    Destination must not already exist; its parent must be an existing real directory. File and
+    directory permissions are preserved after children are written and synced.
     """
     _require_utf8_runtime()
     path = parse_relative(relative_path)
@@ -182,8 +194,8 @@ def scan_directory_skills(root_fd: int) -> tuple[str, ...]:
     """
     Discover relative paths of Skill roots (directories containing a regular SKILL.md).
 
-    Stops descending once a Skill root is found so nested files remain payload.
-    Refuses symlinks and unsupported entry types along the discovery walk.
+    Stops descending once a Skill root is found so nested files remain payload. Refuses symlinks and
+    unsupported entry types along the discovery walk.
     """
     _require_utf8_runtime()
     found: list[str] = []
@@ -195,7 +207,9 @@ def scan_directory_skills(root_fd: int) -> tuple[str, ...]:
 
 
 def ensure_directory(path: Path, *, mode: int = 0o700) -> None:
-    """Create missing directories and require the leaf to be a real directory."""
+    """
+    Create missing directories and require the leaf to be a real directory.
+    """
     path.mkdir(mode=mode, parents=True, exist_ok=True)
     state = os.lstat(path)
     if not stat.S_ISDIR(state.st_mode):
@@ -203,7 +217,9 @@ def ensure_directory(path: Path, *, mode: int = 0o700) -> None:
 
 
 def read_bytes_no_follow(path: Path) -> bytes:
-    """Read a complete regular file without following a symlink at the leaf."""
+    """
+    Read a complete regular file without following a symlink at the leaf.
+    """
     fd = os.open(path, _READ_FILE_FLAGS)
     try:
         state = os.fstat(fd)
@@ -220,7 +236,9 @@ def read_bytes_no_follow(path: Path) -> bytes:
 
 
 def write_bytes_atomic(path: Path, data: bytes, *, mode: int = 0o600) -> None:
-    """Write bytes to a sibling temporary file, fsync, atomically replace, and sync parent."""
+    """
+    Write bytes to a sibling temporary file, fsync, atomically replace, and sync parent.
+    """
     parent_fd = os.open(path.parent, _READ_DIR_FLAGS)
     temp_name = f".{path.name}.{secrets.token_hex(8)}.tmp"
     created = False
@@ -248,7 +266,9 @@ def write_bytes_atomic(path: Path, data: bytes, *, mode: int = 0o600) -> None:
 
 
 def replace_symlink_atomic(link_path: Path, target: str) -> None:
-    """Atomically create or replace a symlink via a sibling temporary link and sync parent."""
+    """
+    Atomically create or replace a symlink via a sibling temporary link and sync parent.
+    """
     parent_fd = os.open(link_path.parent, _READ_DIR_FLAGS)
     temp_name = f".{link_path.name}.{secrets.token_hex(8)}.lnk"
     created = False
@@ -270,17 +290,20 @@ def replace_symlink_atomic(link_path: Path, target: str) -> None:
 
 @dataclass(frozen=True, slots=True)
 class ObservedCurrent:
-    """Live Publication and Generation targeted by data_root/current."""
+    """
+    Live Publication and Generation targeted by data_root/current.
+    """
 
     publication_id: str | None
     generation_id: str
 
 
 def read_current_target(current_path: Path, publications_dir: Path) -> ObservedCurrent | None:
-    """Read data_root/current -> publications/<pub> -> ../generations/<gen> (or legacy link).
+    """
+    Read data_root/current -> publications/<pub> -> ../generations/<gen> (or legacy link).
 
-    Returns None when current_path does not exist. Raises ValueError for an unexpected
-    symlink target (with the offending path and target attached) or OSError on read failure.
+    Returns None when current_path does not exist. Raises ValueError for an unexpected symlink
+    target (with the offending path and target attached) or OSError on read failure.
     """
     try:
         target = os.readlink(current_path)
@@ -311,7 +334,9 @@ def read_current_target(current_path: Path, publications_dir: Path) -> ObservedC
 
 
 def remove_tree_no_follow(path: Path) -> None:
-    """Remove a real directory tree iteratively without following symlinks."""
+    """
+    Remove a real directory tree iteratively without following symlinks.
+    """
     parent_fd = os.open(path.parent, _READ_DIR_FLAGS)
     try:
         _remove_directory_at(parent_fd, path.name)
@@ -321,7 +346,9 @@ def remove_tree_no_follow(path: Path) -> None:
 
 
 def freeze_tree_read_only(root: Path) -> None:
-    """Strip all write bits bottom-up across a real directory tree without following symlinks."""
+    """
+    Strip all write bits bottom-up across a real directory tree without following symlinks.
+    """
     with open_directory_root(str(root)) as root_fd:
         _freeze_directory_fd(root_fd)
 
@@ -361,7 +388,9 @@ def _require_utf8_runtime() -> None:
 
 @contextmanager
 def _open_pinned_directory_path(root_fd: int | None, components: tuple[str, ...]) -> Generator[int]:
-    """Own the traversal pins, starting at '/' or a duplicate of the borrowed root."""
+    """
+    Own the traversal pins, starting at '/' or a duplicate of the borrowed root.
+    """
     pinned_fd = os.open("/", _PIN_DIRECTORY_FLAGS) if root_fd is None else os.dup(root_fd)
     primary: BaseException | None = None
 
@@ -402,7 +431,9 @@ def _inspect_directory[Result](
     directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]],
     is_root: bool,
 ) -> Result:
-    """Inspect every child independently of the consumer's result aggregation."""
+    """
+    Inspect every child independently of the consumer's result aggregation.
+    """
     with _open_checked_entry(pinned_fd, directory=True) as (readable_fd, mode):
         consumer = directory_consumer_factory(mode)
         for name in os.listdir(readable_fd):
@@ -426,7 +457,9 @@ def _inspect_entry[Result](
     directory_consumer_factory: Callable[[int], DirectoryConsumer[Result]],
     is_root_entry: bool,
 ) -> Result:
-    """Own one entry pin, classify it, and complete its directory or file operation."""
+    """
+    Own one entry pin, classify it, and complete its directory or file operation.
+    """
     primary: BaseException | None = None
     pinned_fd = os.open(name, _PIN_ENTRY_FLAGS, dir_fd=parent_fd)
 
@@ -618,7 +651,9 @@ def _open_removable_directory(parent_fd: int, name: str) -> int:
 
 
 def _read_chunks(fd: int) -> Iterator[bytes]:
-    """Stream the complete original bytes without interpreting them."""
+    """
+    Stream the complete original bytes without interpreting them.
+    """
     while chunk := os.read(fd, _READ_CHUNK_BYTES):
         yield chunk
 
@@ -632,7 +667,9 @@ def _write_all(fd: int, data: bytes) -> None:
 
 @contextmanager
 def _open_checked_entry(pinned_fd: int, *, directory: bool) -> Generator[tuple[int, int]]:
-    """Borrow a readable pinned entry; check its mode and stability, then close it."""
+    """
+    Borrow a readable pinned entry; check its mode and stability, then close it.
+    """
     flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK  # Avoid blocking on special entries.
     if directory:
         flags |= os.O_DIRECTORY
@@ -670,7 +707,9 @@ def _open_checked_entry(pinned_fd: int, *, directory: bool) -> Generator[tuple[i
 
 
 def _checked_permission_mode(state: os.stat_result) -> int:
-    """Return ordinary permission bits or refuse special mode bits."""
+    """
+    Return ordinary permission bits or refuse special mode bits.
+    """
     mode = stat.S_IMODE(state.st_mode)
     if mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
         raise UnsafeTreeError(_UNSUPPORTED_MODE_BITS)
@@ -679,7 +718,9 @@ def _checked_permission_mode(state: os.stat_result) -> int:
 
 
 def _check_unchanged(before: os.stat_result, after: os.stat_result) -> None:
-    """Refuse a file or directory that changed while its bytes were inspected."""
+    """
+    Refuse a file or directory that changed while its bytes were inspected.
+    """
     if (
         before.st_dev,
         before.st_ino,

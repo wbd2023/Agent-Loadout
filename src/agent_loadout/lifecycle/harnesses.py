@@ -1,4 +1,6 @@
-"""Lower pure HarnessBindings into discovery symlinks, check readiness, and apply deltas."""
+"""
+Lower pure HarnessBindings into discovery symlinks, check readiness, and apply deltas.
+"""
 
 import os
 import stat
@@ -24,7 +26,9 @@ _LINK_WRONG_TARGET = "Harness binding {path!a} points to {actual!a} instead of {
 
 @dataclass(frozen=True, slots=True)
 class ResolvedLink:
-    """One physical Harness discovery symlink derived from HarnessBindings."""
+    """
+    One physical Harness discovery symlink derived from HarnessBindings.
+    """
 
     path: Path
     target: str
@@ -34,7 +38,9 @@ class ResolvedLink:
 def lower_bindings(
     bindings: Mapping[str, HarnessBinding], paths: ResolvedPaths
 ) -> tuple[ResolvedLink, ...] | LoadoutError:
-    """Lower HarnessBindings to sorted physical symlinks, rejecting conflicts and overlaps."""
+    """
+    Lower HarnessBindings to sorted physical symlinks, rejecting conflicts and overlaps.
+    """
     protected = (paths.config_root, paths.state_root, paths.cache_root, paths.data_root)
     by_path: dict[Path, tuple[str, list[str]]] = {}
 
@@ -83,7 +89,9 @@ def check_link_readiness(
     *,
     owned_links: Sequence[ResolvedLink] = (),
 ) -> LoadoutError | None:
-    """Require existing real parent dirs and refuse unmanaged occupants at target paths."""
+    """
+    Require existing real parent dirs and refuse unmanaged occupants at target paths.
+    """
     owned_by_path = {link.path: link.target for link in owned_links}
 
     for link in target_links:
@@ -134,7 +142,9 @@ def check_link_readiness(
 def apply_link_delta(
     before_links: Sequence[ResolvedLink], after_links: Sequence[ResolvedLink]
 ) -> None:
-    """Create/retarget active symlinks and remove retired symlinks that still match before."""
+    """
+    Create/retarget active symlinks and remove retired symlinks that still match before.
+    """
     after_by_path = {link.path: link.target for link in after_links}
 
     for link in after_links:
@@ -156,7 +166,9 @@ def apply_link_delta(
 
 
 def verify_links(expected_links: Sequence[ResolvedLink]) -> LoadoutError | None:
-    """Verify every expected Harness symlink exists and points at its exact target."""
+    """
+    Verify every expected Harness symlink exists and points at its exact target.
+    """
     for link in expected_links:
         try:
             state = os.lstat(link.path)

@@ -1,4 +1,6 @@
-"""Interactive-first and saved-ID CLI for Agent Loadout."""
+"""
+Interactive-first and saved-ID CLI for Agent Loadout.
+"""
 
 import argparse
 import importlib.metadata
@@ -55,6 +57,15 @@ from ..sources.git import resolve_remote_head
 from ..storage.filesystem import read_bytes_no_follow
 from ..storage.locks import LockGuard, check_installation_pairing, hold_locks
 from .output import (
+    CheckedPayload,
+    CheckedProviderItem,
+    CommandPayload,
+    PendingSoakItem,
+    PrunedPayload,
+    PrunePreviewPayload,
+    RevokedPayload,
+    StatusPayload,
+    VerifiedPayload,
     approval_payload,
     emit_error,
     plan_payload,
@@ -91,7 +102,9 @@ def main(
     stderr: TextIO | None = None,
     prompt: PromptFn | None = None,
 ) -> int:
-    """Parse CLI arguments, dispatch the command, and return an exit status."""
+    """
+    Parse CLI arguments, dispatch the command, and return an exit status.
+    """
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
     ask = _default_prompt(err) if prompt is None else prompt
@@ -215,7 +228,7 @@ def _dispatch(
     out: TextIO,
     err: TextIO,
     prompt: PromptFn,
-) -> dict[str, object] | LoadoutError:
+) -> CommandPayload | LoadoutError:
     cmd = args.command
     if cmd == "status":
         return _cmd_status(paths)
@@ -267,7 +280,7 @@ def _load_config(paths: ResolvedPaths) -> tuple[DesiredPolicy, MachineBindings] 
     return desired, locations
 
 
-def _cmd_status(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
+def _cmd_status(paths: ResolvedPaths) -> StatusPayload | LoadoutError:
     pairing_error = check_installation_pairing(paths)
     if pairing_error is not None:
         return pairing_error
@@ -288,9 +301,11 @@ def _cmd_status(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
     history = load_publication_history(paths)
     if isinstance(history, LoadoutError):
         return history
+
     observed = observed_current(paths)
     if isinstance(observed, LoadoutError):
         return observed
+
     current_pub = None if observed is None else observed.publication_id
     current_gen = None if observed is None else observed.generation_id
 
@@ -330,13 +345,12 @@ def _cmd_status(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
     }
 
 
-def _cmd_check(
-    paths: ResolvedPaths, provider_filter: str | None
-) -> dict[str, object] | LoadoutError:
+def _cmd_check(paths: ResolvedPaths, provider_filter: str | None) -> CheckedPayload | LoadoutError:
     config = _load_config(paths)
     if isinstance(config, LoadoutError):
         return config
     desired, _ = config
+
     ledger = load_observations(paths.observations_path)
     if isinstance(ledger, LoadoutError):
         return ledger
@@ -359,11 +373,12 @@ def _cmd_check(
                 targets.append((name, policy))
 
     now = datetime.now(UTC)
-    checked: list[dict[str, object]] = []
+    checked: list[CheckedProviderItem] = []
     for name, policy in targets:
         upstream_head = resolve_remote_head(policy.repository, diagnostic_path=f"sources.{name}")
         if isinstance(upstream_head, LoadoutError):
             return upstream_head
+
         pinned = sorted({entry.selection.revision for entry in policy.entries.values()})
         obs = ledger.get(policy.repository, upstream_head)
         rem_secs: int | None = None
@@ -393,14 +408,16 @@ def _cmd_prepare(
     provider: str,
     revision: str | None,
     explicit_paths: tuple[str, ...],
-) -> dict[str, object] | LoadoutError:
+) -> CommandPayload | LoadoutError:
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+
         config = _load_config(guard.paths)
         if isinstance(config, LoadoutError):
             return config
         desired, locations = config
+
         prep = _prepare_provider(guard, desired, locations, provider, revision, explicit_paths)
         if isinstance(prep, LoadoutError):
             return prep
@@ -414,17 +431,20 @@ def _cmd_review(
     out: TextIO,
     err: TextIO,
     prompt: PromptFn,
-) -> dict[str, object] | LoadoutError:
+) -> CommandPayload | LoadoutError:
     is_prep_id = len(args.target) == 64 and all(ch in _HEX_CHARS for ch in args.target)
     if is_prep_id:
         with hold_locks(paths) as guard:
             if isinstance(guard, LoadoutError):
                 return guard
+
             config = _load_config(guard.paths)
             if isinstance(config, LoadoutError):
                 return config
             desired, locations = config
+
             return _review_saved_preparation(guard, desired, locations, args)
+
     return _review_provider_interactive(paths, args, out, err, prompt)
 
 
@@ -433,10 +453,11 @@ def _review_saved_preparation(
     desired: DesiredPolicy,
     locations: MachineBindings,
     args: argparse.Namespace,
-) -> dict[str, object] | LoadoutError:
+) -> CommandPayload | LoadoutError:
     prep = load_preparation(guard.paths, args.target)
     if isinstance(prep, LoadoutError):
         return prep
+
     if args.propose:
         selectors = args.approve or [f"./{skill.path}" for skill in prep.skills]
         return propose_payload(desired, prep, selectors)
@@ -455,6 +476,7 @@ def _review_saved_preparation(
     )
     if isinstance(result, LoadoutError):
         return result
+
     return approval_payload(result)
 
 
@@ -493,14 +515,16 @@ def _review_provider_interactive(
     out: TextIO,
     err: TextIO,
     prompt: PromptFn,
-) -> dict[str, object] | LoadoutError:
+) -> CommandPayload | LoadoutError:
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+
         config = _load_config(guard.paths)
         if isinstance(config, LoadoutError):
             return config
         desired, locations = config
+
         prep = _prepare_provider(
             guard, desired, locations, args.target, args.revision, tuple(args.path)
         )
@@ -518,6 +542,7 @@ def _review_provider_interactive(
     chosen = resolve_selection(prep, selectors)
     if isinstance(chosen, LoadoutError):
         return chosen
+
     exact_selectors = [f"./{item.path}" for item in chosen]
     if args.propose:
         return propose_payload(desired, prep, exact_selectors)
@@ -531,10 +556,12 @@ def _review_provider_interactive(
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+
         fresh_config = _load_config(guard.paths)
         if isinstance(fresh_config, LoadoutError):
             return fresh_config
         fresh_desired, fresh_locations = fresh_config
+
         result = approve_preparation(
             guard,
             fresh_desired,
@@ -545,12 +572,13 @@ def _review_provider_interactive(
         )
         if isinstance(result, LoadoutError):
             return result
+
     return approval_payload(result)
 
 
 def _cmd_revoke(
     paths: ResolvedPaths, tree_sha256: str, reason: str
-) -> dict[str, object] | LoadoutError:
+) -> RevokedPayload | LoadoutError:
     if len(tree_sha256) != 64 or not all(ch in _HEX_CHARS for ch in tree_sha256):
         return LoadoutError(ErrorCode.INVALID_RECORD, "tree_sha256", _INVALID_TREE_HASH)
     if not reason.strip():
@@ -564,6 +592,7 @@ def _cmd_revoke(
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+
         updated = append_revocation(guard, fact)
         if isinstance(updated, LoadoutError):
             return updated
@@ -578,7 +607,7 @@ def _cmd_revoke(
 
 def _cmd_plan(
     paths: ResolvedPaths, intent: str | None, pub_id: str | None
-) -> dict[str, object] | LoadoutError:
+) -> CommandPayload | LoadoutError:
     pending_error = require_no_in_progress_journal(paths)
     if pending_error is not None:
         return pending_error
@@ -598,6 +627,7 @@ def _cmd_plan(
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+
         saved = save_plan(guard, plan)
         if isinstance(saved, LoadoutError):
             return saved
@@ -613,18 +643,21 @@ def _cmd_apply(
     out: TextIO,
     err: TextIO,
     prompt: PromptFn,
-) -> dict[str, object] | LoadoutError:
+) -> CommandPayload | LoadoutError:
     if plan_id is not None:
         if confirm != plan_id:
             return LoadoutError(ErrorCode.STALE_PLAN, "confirm", _CONFIRM_PLAN_REQUIRED)
+
         plan = load_plan(paths, plan_id)
         if isinstance(plan, LoadoutError):
             return plan
+
         return _execute_under_lock(paths, plan)
 
     config = _load_config(paths)
     if isinstance(config, LoadoutError):
         return config
+
     plan = build_publish_plan(paths, config[0], config[1])
     if isinstance(plan, LoadoutError):
         return plan
@@ -647,7 +680,7 @@ def _cmd_rollback(
     out: TextIO,
     err: TextIO,
     prompt: PromptFn,
-) -> dict[str, object] | LoadoutError:
+) -> CommandPayload | LoadoutError:
     plan = build_rollback_plan(paths, target_publication_id=pub_id)
     if isinstance(plan, LoadoutError):
         return plan
@@ -660,35 +693,40 @@ def _cmd_rollback(
     return _execute_under_lock(paths, plan)
 
 
-def _execute_under_lock(paths: ResolvedPaths, plan: Plan) -> dict[str, object] | LoadoutError:
+def _execute_under_lock(paths: ResolvedPaths, plan: Plan) -> CommandPayload | LoadoutError:
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+
         result = execute_plan(guard, plan)
         if isinstance(result, LoadoutError):
             return result
+
     return publish_payload(result)
 
 
 def _cmd_recover(
     paths: ResolvedPaths, confirm: str | None, abandon_revoked: bool
-) -> dict[str, object] | LoadoutError:
+) -> CommandPayload | LoadoutError:
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+
         result = recover_interrupted(
             guard, confirm_attempt_id=confirm, abandon_revoked=abandon_revoked
         )
         if isinstance(result, LoadoutError):
             return result
+
     return recovery_payload(result)
 
 
-def _cmd_verify(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
+def _cmd_verify(paths: ResolvedPaths) -> VerifiedPayload | LoadoutError:
     report = verify_installation(paths)
     if isinstance(report, LoadoutError):
         return report
     assert isinstance(report, VerificationReport)
+
     return {
         "kind": "verified",
         "publication_id": report.publication_id,
@@ -698,12 +736,15 @@ def _cmd_verify(paths: ResolvedPaths) -> dict[str, object] | LoadoutError:
     }
 
 
-def _cmd_prune(paths: ResolvedPaths, keep: int, confirm: bool) -> dict[str, object] | LoadoutError:
+def _cmd_prune(
+    paths: ResolvedPaths, keep: int, confirm: bool
+) -> PrunePreviewPayload | PrunedPayload | LoadoutError:
     if not confirm:
         prune = plan_prune(paths, keep_recent=keep)
         if isinstance(prune, LoadoutError):
             return prune
         assert isinstance(prune, PrunePlan)
+
         return {
             "kind": "prune_preview",
             "generations": [str(p) for p in prune.generations],
@@ -715,14 +756,17 @@ def _cmd_prune(paths: ResolvedPaths, keep: int, confirm: bool) -> dict[str, obje
     with hold_locks(paths) as guard:
         if isinstance(guard, LoadoutError):
             return guard
+
         prune = plan_prune(guard.paths, keep_recent=keep)
         if isinstance(prune, LoadoutError):
             return prune
         assert isinstance(prune, PrunePlan)
+
         result = apply_prune(guard, prune)
         if isinstance(result, LoadoutError):
             return result
     assert isinstance(result, PruneResult)
+
     return {
         "kind": "pruned",
         "removed_generations": [str(p) for p in result.removed_generations],
@@ -732,21 +776,24 @@ def _cmd_prune(paths: ResolvedPaths, keep: int, confirm: bool) -> dict[str, obje
     }
 
 
-def _collect_pending_soaks(paths: ResolvedPaths) -> list[dict[str, object]]:
+def _collect_pending_soaks(paths: ResolvedPaths) -> list[PendingSoakItem]:
     if not paths.desired_path.exists():
         return []
+
     try:
         desired_bytes = read_bytes_no_follow(paths.desired_path)
     except OSError:
         return []
+
     desired = parse_desired(desired_bytes)
     if isinstance(desired, LoadoutError):
         return []
+
     ledger = load_observations(paths.observations_path)
     if isinstance(ledger, LoadoutError):
         return []
 
-    pending: list[dict[str, object]] = []
+    pending: list[PendingSoakItem] = []
     now = datetime.now(UTC)
     for provider, policy in sorted(desired.providers.items()):
         if not isinstance(policy, GitPolicy) or policy.minimum_soak <= timedelta(0):

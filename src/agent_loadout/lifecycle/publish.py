@@ -1,4 +1,6 @@
-"""Locked Plan execution, per-attempt journals, and atomic current symlink switching."""
+"""
+Locked Plan execution, per-attempt journals, and atomic current symlink switching.
+"""
 
 import os
 from collections.abc import Mapping
@@ -91,7 +93,9 @@ _JOURNAL_ROOT: Final[Address[_JournalDoc]] = Address(context="journal")
 
 @dataclass(frozen=True, slots=True)
 class AttemptJournal:
-    """Durable record of one Plan execution (in_progress -> committed | restored | abandoned)."""
+    """
+    Durable record of one Plan execution (in_progress -> committed | restored | abandoned).
+    """
 
     attempt_id: str
     plan_id: str
@@ -108,7 +112,9 @@ class AttemptJournal:
 
 @dataclass(frozen=True, slots=True)
 class PublishResult:
-    """Outcome of executing a confirmed Plan."""
+    """
+    Outcome of executing a confirmed Plan.
+    """
 
     attempt_id: str
     plan_id: str
@@ -117,7 +123,9 @@ class PublishResult:
 
 
 def parse_journal(data: bytes | str) -> AttemptJournal | LoadoutError:
-    """Decode and validate a per-attempt journal file."""
+    """
+    Decode and validate a per-attempt journal file.
+    """
     decoded = decode_json(data)
     if isinstance(decoded, LoadoutError):
         return decoded
@@ -229,7 +237,9 @@ def parse_journal(data: bytes | str) -> AttemptJournal | LoadoutError:
 
 
 def encode_journal(journal: AttemptJournal) -> bytes:
-    """Encode an AttemptJournal in canonical JSON form."""
+    """
+    Encode an AttemptJournal in canonical JSON form.
+    """
     doc = Record[_JournalDoc]()
     doc[_JournalDoc.schema_version] = _JOURNAL_VERSION
     doc[_JournalDoc.attempt_id] = journal.attempt_id
@@ -249,7 +259,9 @@ def encode_journal(journal: AttemptJournal) -> bytes:
 
 
 def write_journal(paths: ResolvedPaths, journal: AttemptJournal) -> Path | LoadoutError:
-    """Atomically write or update journals/<attempt-id>.json."""
+    """
+    Atomically write or update journals/<attempt-id>.json.
+    """
     try:
         ensure_directory(paths.journals_dir, mode=0o700)
         path = paths.journals_dir / f"{journal.attempt_id}.json"
@@ -262,7 +274,9 @@ def write_journal(paths: ResolvedPaths, journal: AttemptJournal) -> Path | Loado
 
 
 def find_in_progress_journal(paths: ResolvedPaths) -> AttemptJournal | None | LoadoutError:
-    """Return the single in_progress AttemptJournal if any, or None."""
+    """
+    Return the single in_progress AttemptJournal if any, or None.
+    """
     if not paths.journals_dir.exists():
         return None
 
@@ -299,7 +313,9 @@ def find_in_progress_journal(paths: ResolvedPaths) -> AttemptJournal | None | Lo
 
 
 def require_no_in_progress_journal(paths: ResolvedPaths) -> LoadoutError | None:
-    """Return a RECOVERY_REQUIRED (or read) error when an interrupted Attempt is pending."""
+    """
+    Return a RECOVERY_REQUIRED (or read) error when an interrupted Attempt is pending.
+    """
     pending = find_in_progress_journal(paths)
     if isinstance(pending, LoadoutError):
         return pending
@@ -315,7 +331,9 @@ def require_no_in_progress_journal(paths: ResolvedPaths) -> LoadoutError | None:
 def execute_plan(
     guard: LockGuard, plan: Plan, *, now: datetime | None = None
 ) -> PublishResult | LoadoutError:
-    """Execute a confirmed Plan under the two-lock guard with journaling and atomic switch."""
+    """
+    Execute a confirmed Plan under the two-lock guard with journaling and atomic switch.
+    """
     paths = guard.paths
     links = _check_plan_preconditions(paths, plan)
     if isinstance(links, LoadoutError):

@@ -1,4 +1,6 @@
-"""Immutable values for portable policy and machine-local bindings."""
+"""
+Immutable values for portable policy and machine-local bindings.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -8,7 +10,9 @@ _NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
 
 def is_clean_name(value: str) -> bool:
-    """Check the common ASCII name grammar for portable and machine-local keys."""
+    """
+    Check the common ASCII name grammar for portable and machine-local keys.
+    """
     return (
         bool(value)
         and value[0] != "-"
@@ -20,14 +24,18 @@ def is_clean_name(value: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class DirectorySelection:
-    """A Skill path within a Directory Source."""
+    """
+    A Skill path within a Directory Source.
+    """
 
     path: str
 
 
 @dataclass(frozen=True, slots=True)
 class GitSelection:
-    """An exact revision and Skill path within a Git Source."""
+    """
+    An exact revision and Skill path within a Git Source.
+    """
 
     revision: str
     path: str
@@ -38,12 +46,16 @@ type SkillSelection = DirectorySelection | GitSelection
 
 @dataclass(frozen=True, slots=True)
 class Available:
-    """Desired Library state without archival."""
+    """
+    Desired Library state without archival.
+    """
 
 
 @dataclass(frozen=True, slots=True)
 class Archived:
-    """Desired Library state with a reason for retaining unexposed content."""
+    """
+    Desired Library state with a reason for retaining unexposed content.
+    """
 
     reason: str
 
@@ -53,7 +65,9 @@ type LibraryState = Available | Archived
 
 @dataclass(frozen=True, slots=True)
 class LibraryEntry[Selection: SkillSelection]:
-    """One desired Skill, keyed by name within its Provider's entries."""
+    """
+    One desired Skill, keyed by name within its Provider's entries.
+    """
 
     selection: Selection
     tree_sha256: str
@@ -63,14 +77,18 @@ class LibraryEntry[Selection: SkillSelection]:
 
 @dataclass(frozen=True, slots=True)
 class DirectoryPolicy:
-    """Directory Source policy and its selected Skills."""
+    """
+    Directory Source policy and its selected Skills.
+    """
 
     entries: Mapping[str, LibraryEntry[DirectorySelection]]
 
 
 @dataclass(frozen=True, slots=True)
 class GitPolicy:
-    """Git Source policy and its selected Skills."""
+    """
+    Git Source policy and its selected Skills.
+    """
 
     repository: str
     skill_roots: tuple[str, ...]
@@ -83,7 +101,9 @@ type ProviderPolicy = DirectoryPolicy | GitPolicy
 
 @dataclass(frozen=True, slots=True)
 class Loadout:
-    """The shared Skill set and named portable addition sets."""
+    """
+    The shared Skill set and named portable addition sets.
+    """
 
     shared: tuple[str, ...]
     additions: Mapping[str, tuple[str, ...]]
@@ -91,7 +111,9 @@ class Loadout:
 
 @dataclass(frozen=True, slots=True)
 class DesiredPolicy:
-    """Portable policy grouped by Provider."""
+    """
+    Portable policy grouped by Provider.
+    """
 
     providers: Mapping[str, ProviderPolicy]
     loadout: Loadout
@@ -99,19 +121,25 @@ class DesiredPolicy:
 
 @dataclass(frozen=True, slots=True)
 class Shared:
-    """Select the shared Loadout."""
+    """
+    Select the shared Loadout.
+    """
 
 
 @dataclass(frozen=True, slots=True)
 class Additions:
-    """Select only one named addition set."""
+    """
+    Select only one named addition set.
+    """
 
     addition_set: str
 
 
 @dataclass(frozen=True, slots=True)
 class Effective:
-    """Select the shared Loadout and one named addition set."""
+    """
+    Select the shared Loadout and one named addition set.
+    """
 
     addition_set: str
 
@@ -121,7 +149,9 @@ type ViewSelection = Shared | Additions | Effective
 
 @dataclass(frozen=True, slots=True)
 class HarnessBinding:
-    """Select a View at an explicit machine-local symlink path."""
+    """
+    Select a View at an explicit machine-local symlink path.
+    """
 
     path: str
     view: ViewSelection
@@ -129,7 +159,9 @@ class HarnessBinding:
 
 @dataclass(frozen=True, slots=True)
 class MachineBindings:
-    """Machine-local Directory Source roots and Harness discovery links."""
+    """
+    Machine-local Directory Source roots and Harness discovery links.
+    """
 
     directory_roots: Mapping[str, str]
     harness_bindings: Mapping[str, HarnessBinding]
@@ -137,7 +169,9 @@ class MachineBindings:
 
 @dataclass(frozen=True, slots=True)
 class DirectoryProvenance:
-    """The exact resolved Directory origin of observed Skill content."""
+    """
+    The exact resolved Directory origin of observed Skill content.
+    """
 
     root: str
     path: str
@@ -145,7 +179,9 @@ class DirectoryProvenance:
 
 @dataclass(frozen=True, slots=True)
 class GitProvenance:
-    """The exact repository, commit and path identifying Git Skill content."""
+    """
+    The exact repository, commit and path identifying Git Skill content.
+    """
 
     repository: str
     revision: str
@@ -157,7 +193,9 @@ type SourceProvenance = DirectoryProvenance | GitProvenance
 
 @dataclass(frozen=True, slots=True)
 class TreeIdentity:
-    """The identity of Skill content under one tree hash version."""
+    """
+    The identity of Skill content under one tree hash version.
+    """
 
     version: int
     sha256: str
@@ -165,7 +203,9 @@ class TreeIdentity:
 
 @dataclass(frozen=True, slots=True)
 class SkillSubject:
-    """One exact Skill identity and resolved Source provenance."""
+    """
+    One exact Skill identity and resolved Source provenance.
+    """
 
     name: str
     provider: str
@@ -175,6 +215,8 @@ class SkillSubject:
 
 @dataclass(frozen=True, slots=True)
 class SkillInspection:
-    """Observed Skill identity and provenance that match the selected policy."""
+    """
+    Observed Skill identity and provenance that match the selected policy.
+    """
 
     subject: SkillSubject

@@ -1,4 +1,6 @@
-"""Display-safe file and permission diffs between two checked Skill trees."""
+"""
+Display-safe file and permission diffs between two checked Skill trees.
+"""
 
 import hashlib
 from dataclasses import dataclass
@@ -19,7 +21,9 @@ type ChangeKind = Literal["added", "removed", "modified", "mode_only"]
 
 @dataclass(frozen=True, slots=True)
 class FileDiff:
-    """One changed file between an installed Skill tree and a candidate Skill tree."""
+    """
+    One changed file between an installed Skill tree and a candidate Skill tree.
+    """
 
     path: str
     kind: ChangeKind
@@ -45,7 +49,9 @@ def diff_skill_trees(
     before_dir: Path | None,
     after_dir: Path | None,
 ) -> tuple[FileDiff, ...]:
-    """Compare two checked Skill trees in sorted relative path order (canonical modes)."""
+    """
+    Compare two checked Skill trees in sorted relative path order (canonical modes).
+    """
     before = _collect_files(before_dir) if before_dir is not None else {}
     after = _collect_files(after_dir) if after_dir is not None else {}
 
