@@ -81,7 +81,7 @@ from .output import (
 type PromptFn = Callable[[str], str]
 
 _HEX_CHARS = frozenset("0123456789abcdef")
-_FALLBACK_VERSION = "0.6.0"
+_FALLBACK_VERSION = "0.6.1"
 
 _UNKNOWN_COMMAND = "unknown command {command!a}"
 _UNKNOWN_PROVIDER = "Provider is not configured in sources"
@@ -92,6 +92,7 @@ _CONFIRM_PREPARATION_REQUIRED = "non-interactive review requires --confirm <exac
 _CONFIRM_PLAN_REQUIRED = "applying a saved Plan requires --confirm <exact plan_id>"
 _INVALID_TREE_HASH = "expected 64-character lowercase hex"
 _REVOCATION_REASON_REQUIRED = "revocation reason is required"
+_EXPOSE_REQUIRES_WRITE = "--expose requires --write-desired or --propose"
 
 
 def main(
@@ -153,25 +154,44 @@ def _package_version() -> str:
 
 
 def _build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="emit canonical JSON",
+    )
+
     parser = argparse.ArgumentParser(
         prog="agent-loadout",
         description="Manage a reviewed personal Skill Library and cross-Harness symlink Loadout.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {_package_version()}")
-    parser.add_argument("--json", dest="as_json", action="store_true", help="emit canonical JSON")
+    parser.add_argument(
+        "--json", dest="as_json", action="store_true", default=False, help="emit canonical JSON"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("status", help="show active Generation, bindings, or pending Recovery")
+    sub.add_parser(
+        "status", parents=[common], help="show active Generation, bindings, or pending Recovery"
+    )
 
-    chk = sub.add_parser("check", help="check upstream Git Providers for newer commits")
+    chk = sub.add_parser(
+        "check", parents=[common], help="check upstream Git Providers for newer commits"
+    )
     chk.add_argument("provider", nargs="?", default=None, help="specific Git Provider name")
 
-    prep = sub.add_parser("prepare", help="snapshot candidate Skills and save a Preparation ID")
+    prep = sub.add_parser(
+        "prepare", parents=[common], help="snapshot candidate Skills and save a Preparation ID"
+    )
     prep.add_argument("provider", help="configured Directory or Git Provider name")
     prep.add_argument("--revision", default=None, help="40-hex commit SHA for Git Providers")
     prep.add_argument("--path", action="append", default=[], help="explicit relative Skill path")
 
-    rev = sub.add_parser("review", help="inspect diffs and approve candidate Skills")
+    rev = sub.add_parser(
+        "review", parents=[common], help="inspect diffs and approve candidate Skills"
+    )
     rev.add_argument("target", help="Provider name (interactive) or 64-hex Preparation ID")
     rev.add_argument("--revision", default=None, help="40-hex commit SHA for Git Providers")
     rev.add_argument("--path", action="append", default=[], help="explicit relative Skill path")
@@ -188,24 +208,41 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="atomically write the canonical desired.json update (never publishes)",
     )
+    rev.add_argument(
+        "--expose",
+        default=None,
+        help="add approved Skills to loadout.shared or a named addition set",
+    )
 
-    revoke = sub.add_parser("revoke", help="permanently revoke a versioned Skill tree hash")
+    revoke = sub.add_parser(
+        "revoke", parents=[common], help="permanently revoke a versioned Skill tree hash"
+    )
     revoke.add_argument("tree_sha256", help="64-character lowercase SHA-256 tree hash")
     revoke.add_argument("--reason", required=True, help="reason for permanent revocation")
 
-    plan = sub.add_parser("plan", help="compute and save an exact transition Plan")
+    plan = sub.add_parser(
+        "plan", parents=[common], help="compute and save an exact transition Plan"
+    )
     plan_sub = plan.add_subparsers(dest="plan_intent")
-    rb_plan = plan_sub.add_parser("rollback", help="save an offline Rollback Plan")
+    rb_plan = plan_sub.add_parser(
+        "rollback", parents=[common], help="save an offline Rollback Plan"
+    )
     rb_plan.add_argument("publication_id", nargs="?", default=None, help="target Publication ID")
 
-    apply_cmd = sub.add_parser("apply", help="publish desired state (interactive or saved Plan)")
+    apply_cmd = sub.add_parser(
+        "apply", parents=[common], help="publish desired state (interactive or saved Plan)"
+    )
     apply_cmd.add_argument("--plan", dest="plan_id", default=None, help="saved 64-hex Plan ID")
     apply_cmd.add_argument("--confirm", default=None, help="exact Plan ID confirmation")
 
-    rb = sub.add_parser("rollback", help="interactively roll back to a retained Publication")
+    rb = sub.add_parser(
+        "rollback", parents=[common], help="interactively roll back to a retained Publication"
+    )
     rb.add_argument("publication_id", nargs="?", default=None, help="target Publication ID")
 
-    rec = sub.add_parser("recover", help="idempotently resolve an interrupted Attempt")
+    rec = sub.add_parser(
+        "recover", parents=[common], help="idempotently resolve an interrupted Attempt"
+    )
     rec.add_argument("--confirm", default=None, help="exact 32-hex Attempt ID confirmation")
     rec.add_argument(
         "--abandon-revoked",
@@ -213,9 +250,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="detach all managed links when the interrupted predecessor is revoked",
     )
 
-    sub.add_parser("verify", help="audit active Generation hashes, views, links, and Reviews")
+    sub.add_parser(
+        "verify", parents=[common], help="audit active Generation hashes, views, links, and Reviews"
+    )
 
-    prune = sub.add_parser("prune", help="delete unreferenced Generations, Preparations, staging")
+    prune = sub.add_parser(
+        "prune", parents=[common], help="delete unreferenced Generations, Preparations, staging"
+    )
     prune.add_argument("--keep", type=int, default=2, help="recent Publications to retain")
     prune.add_argument("--confirm", action="store_true", help="actually delete listed items")
 
@@ -432,6 +473,9 @@ def _cmd_review(
     err: TextIO,
     prompt: PromptFn,
 ) -> CommandPayload | LoadoutError:
+    if args.expose is not None and not (args.write_desired or args.propose):
+        return LoadoutError(ErrorCode.INVALID_POLICY, "expose", _EXPOSE_REQUIRES_WRITE)
+
     is_prep_id = len(args.target) == 64 and all(ch in _HEX_CHARS for ch in args.target)
     if is_prep_id:
         with hold_locks(paths) as guard:
@@ -460,7 +504,7 @@ def _review_saved_preparation(
 
     if args.propose:
         selectors = args.approve or [f"./{skill.path}" for skill in prep.skills]
-        return propose_payload(desired, prep, selectors)
+        return propose_payload(desired, prep, selectors, expose=args.expose)
 
     if args.confirm != prep.preparation_id:
         return LoadoutError(ErrorCode.STALE_PLAN, "confirm", _CONFIRM_PREPARATION_REQUIRED)
@@ -473,6 +517,7 @@ def _review_saved_preparation(
         prep.preparation_id,
         selectors,
         write_desired=args.write_desired,
+        expose=args.expose,
     )
     if isinstance(result, LoadoutError):
         return result
@@ -545,7 +590,7 @@ def _review_provider_interactive(
 
     exact_selectors = [f"./{item.path}" for item in chosen]
     if args.propose:
-        return propose_payload(desired, prep, exact_selectors)
+        return propose_payload(desired, prep, exact_selectors, expose=args.expose)
 
     review_stream = err if args.as_json else out
     print_review_subjects(prep, chosen, desired, review_stream)
@@ -569,6 +614,7 @@ def _review_provider_interactive(
             prep.preparation_id,
             exact_selectors,
             write_desired=args.write_desired,
+            expose=args.expose,
         )
         if isinstance(result, LoadoutError):
             return result

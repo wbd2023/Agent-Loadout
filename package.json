@@ -13,7 +13,7 @@
     "lint:md": "markdownlint-cli2 \"**/*.md\""
   },
   "devDependencies": {
-    "likec4": "1.59.3",
-    "markdownlint-cli2": "0.23.2"
+    "likec4": "1.61.1",
+    "markdownlint-cli2": "0.24.2"
   }
 }

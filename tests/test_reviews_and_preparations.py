@@ -26,6 +26,7 @@ from agent_loadout.review.preparations import (
     approve_preparation,
     load_preparation,
     prepare_directory,
+    propose_desired,
     resolve_selection,
 )
 from agent_loadout.review.reviews import (
@@ -290,3 +291,67 @@ class DiffAndPreparationTests(unittest.TestCase):
                 assert not isinstance(explicit_path, LoadoutError), explicit_path
                 self.assertEqual(explicit_path[0].subject.name, "beta")
                 self.assertEqual(explicit_path[0].path, "alpha")
+
+    def test_propose_desired_expose_moves_between_additions_and_shared_and_validates(self) -> None:
+        desired = parse_desired(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "sources": {"local": {"kind": "directory"}},
+                    "library": {
+                        "alpha": {
+                            "provider": "local",
+                            "path": "alpha",
+                            "tree_sha256": "a" * 64,
+                            "state": "available",
+                        },
+                        "old": {
+                            "provider": "local",
+                            "path": "old",
+                            "tree_sha256": "b" * 64,
+                            "state": "archived",
+                            "archive_reason": "retired",
+                        },
+                    },
+                    "loadout": {"shared": [], "additions": {"claude": ["alpha"]}},
+                }
+            )
+        )
+        assert isinstance(desired, DesiredPolicy)
+        alpha_sub = SkillSubject(
+            name="alpha",
+            provider="local",
+            provenance=DirectoryProvenance("/srv/skills", "alpha"),
+            tree=TreeIdentity(3, "c" * 64),
+        )
+        old_sub = SkillSubject(
+            name="old",
+            provider="local",
+            provenance=DirectoryProvenance("/srv/skills", "old"),
+            tree=TreeIdentity(3, "b" * 64),
+        )
+
+        # Exposing in shared promotes alpha out of additions.claude.
+        to_shared = propose_desired(desired, [alpha_sub], expose="shared")
+        assert isinstance(to_shared, DesiredPolicy), to_shared
+        self.assertEqual(to_shared.loadout.shared, ("alpha",))
+        self.assertEqual(to_shared.loadout.additions["claude"], ())
+
+        # Exposing to an already-configured addition set succeeds; unknown group refuses.
+        to_claude = propose_desired(desired, [alpha_sub], expose="claude")
+        assert isinstance(to_claude, DesiredPolicy), to_claude
+        self.assertEqual(to_claude.loadout.additions["claude"], ("alpha",))
+
+        unknown_group = propose_desired(desired, [alpha_sub], expose="omp")
+        assert isinstance(unknown_group, LoadoutError)
+        self.assertEqual(unknown_group.code, ErrorCode.INVALID_POLICY)
+
+        # Exposing into an addition set when already in shared refuses cleanly.
+        overlap = propose_desired(to_shared, [alpha_sub], expose="claude")
+        assert isinstance(overlap, LoadoutError)
+        self.assertEqual(overlap.code, ErrorCode.INVALID_POLICY)
+
+        # Exposing an archived Skill refuses cleanly.
+        archived_err = propose_desired(desired, [old_sub], expose="shared")
+        assert isinstance(archived_err, LoadoutError)
+        self.assertEqual(archived_err.code, ErrorCode.INVALID_POLICY)

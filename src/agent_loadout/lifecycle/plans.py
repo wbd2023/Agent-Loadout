@@ -11,7 +11,7 @@ from typing import Final, Literal
 
 from ..core.errors import ErrorCode, LoadoutError
 from ..core.fields import Address, Field, MapNode, Record, RecordNode, RecordSpec, ValueNode
-from ..core.model import DesiredPolicy, HarnessBinding, MachineBindings
+from ..core.model import DesiredPolicy, HarnessBinding, Loadout, MachineBindings
 from ..core.paths import ResolvedPaths
 from ..core.records import (
     check_fields,
@@ -125,6 +125,7 @@ class PlanSummary:
     changed_skills: tuple[str, ...]
     bindings_changed: bool
     is_noop: bool
+    loadout_changed: bool = False
 
 
 def encode_plan(plan: Plan) -> bytes:
@@ -382,10 +383,12 @@ def summarise_plan(paths: ResolvedPaths, plan: Plan) -> PlanSummary:
     Summarise added, removed, and changed Skills plus binding changes.
     """
     before_library: Mapping[str, object] = {}
+    before_loadout: Loadout | None = None
     if plan.before_generation_id is not None:
         before_desc = verify_generation(paths.generations_dir / plan.before_generation_id)
         if isinstance(before_desc, GenerationDescriptor):
             before_library = before_desc.library
+            before_loadout = before_desc.loadout
 
     after_library = plan.target_descriptor.library
     added = tuple(sorted(after_library.keys() - before_library.keys()))
@@ -402,6 +405,8 @@ def summarise_plan(paths: ResolvedPaths, plan: Plan) -> PlanSummary:
         removed_skills=removed,
         changed_skills=changed,
         bindings_changed=dict(plan.before_bindings) != dict(plan.target_bindings),
+        loadout_changed=before_loadout is not None
+        and before_loadout != plan.target_descriptor.loadout,
         is_noop=plan.is_noop,
     )
 

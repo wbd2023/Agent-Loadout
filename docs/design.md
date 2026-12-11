@@ -175,10 +175,10 @@ commands for async or agent-assisted handoffs:
 - `prepare <provider> [--revision <sha>] [--path ...]`: Snapshot candidate Skill(s), compute diffs
   against the installed Generation, and save `<prep-id>`.
 - `review <provider> [--revision <sha>]`: Interactive prepare, print diff, prompt to approve (by
-  clean name or relative path), with optional `--write-desired`.
-- `review <prep-id> --approve <name|path> ... --confirm <prep-id> [--write-desired]`:
-  Non-interactive approval of a saved Preparation; `--propose` prints updated `desired.json`
-  read-only.
+  clean name or relative path), with optional `--write-desired` and `--expose <shared|group>`.
+- `review <prep-id> --approve <name|path> ... --confirm <prep-id> [--write-desired]`
+  `[--expose <shared|group>]`: Non-interactive approval of a saved Preparation; `--propose` prints
+  updated `desired.json` read-only.
 - `revoke <tree-sha256> --reason "..."`: Append sticky revocation to `reviews.json` (blocks future
   publish and rollback).
 - `plan` / `plan rollback [pub-id]`: Compute and save a content-addressed `<plan-id>` without

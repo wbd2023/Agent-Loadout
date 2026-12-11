@@ -147,7 +147,7 @@ def copy_directory_skill(
     root_fd: int, relative_path: str, destination: Path, *, diagnostic_path: str
 ) -> tuple[str, TreeIdentity] | LoadoutError:
     """
-    Copy a checked Skill directory while computing its v2 hash and declared name.
+    Copy a checked Skill directory while computing its v3 hash and declared name.
     """
     metadata = SkillMetadataConsumer()
 

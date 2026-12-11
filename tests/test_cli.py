@@ -327,3 +327,71 @@ class CliWorkflowTests(unittest.TestCase):
         payload = cast(dict[str, object], json.loads(out.getvalue()))
         error_obj = cast(dict[str, object], payload["error"])
         self.assertEqual(error_obj["code"], "installation-conflict")
+
+    def test_json_after_subcommand_and_review_expose_and_loadout_diff_ux(self) -> None:
+        # 1. `--json` works after a subcommand (e.g. `status --json`).
+        out = io.StringIO()
+        err = io.StringIO()
+        code = main(["status", "--json"], env=self.env, stdout=out, stderr=err)
+        self.assertEqual(code, 0, err.getvalue())
+        status_doc = cast(dict[str, object], json.loads(out.getvalue()))
+        self.assertEqual(cast(dict[str, object], status_doc["result"])["state"], "uninitialised")
+
+        # 2. `--expose` without `--write-desired` or `--propose` is refused cleanly.
+        code, bad_expose, _ = self._run("review", "local", "--expose", "shared")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            cast(dict[str, object], bad_expose["error"])["code"],
+            "invalid-policy",
+        )
+
+        # 3. Approving with `--write-desired` without `--expose` prints an unexposed Note.
+        out_approve = io.StringIO()
+        err_approve = io.StringIO()
+        code = main(
+            ["review", "local", "--write-desired"],
+            env=self.env,
+            stdout=out_approve,
+            stderr=err_approve,
+            prompt=lambda _: "y",
+        )
+        self.assertEqual(code, 0, err_approve.getvalue())
+        self.assertIn("Note: alpha not exposed in loadout yet", out_approve.getvalue())
+
+        # Publish initial empty loadout so we can test `loadout_changed` on plan/apply.
+        code, applied_empty, _ = self._run("apply", answer="y")
+        self.assertEqual(code, 0, applied_empty)
+
+        # 4. Re-review with `--expose shared --write-desired` exposes alpha cleanly.
+        code, exposed, _ = self._run(
+            "review", "local", "--approve", "alpha", "--write-desired", "--expose", "shared"
+        )
+        self.assertEqual(code, 0, exposed)
+        desired_after = json.loads((self.cfg / "desired.json").read_bytes())
+        self.assertEqual(desired_after["loadout"]["shared"], ["alpha"])
+
+        # 5. Plan reports `loadout_changed: True` and human summary prints `~ loadout exposure`.
+        code, plan_json, _ = self._run("plan")
+        self.assertEqual(code, 0, plan_json)
+        self.assertTrue(cast(dict[str, object], plan_json["result"])["loadout_changed"])
+
+        out_apply = io.StringIO()
+        err_apply = io.StringIO()
+        apply_code = main(
+            ["apply"],
+            env=self.env,
+            stdout=out_apply,
+            stderr=err_apply,
+            prompt=lambda _: "n",
+        )
+        self.assertEqual(apply_code, 0, err_apply.getvalue())
+        self.assertIn("~ loadout exposure updated", out_apply.getvalue())
+
+        # 6. `prepare` human output shows a copy-pasteable `Review with:` hint.
+        (self.source / "beta").mkdir(parents=True)
+        (self.source / "beta" / "SKILL.md").write_bytes(b"---\nname: beta\n---\nBeta\n")
+        out_prep = io.StringIO()
+        self.assertEqual(
+            main(["prepare", "local"], env=self.env, stdout=out_prep, stderr=io.StringIO()), 0
+        )
+        self.assertIn("Review with: agent-loadout review ", out_prep.getvalue())

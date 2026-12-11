@@ -2,6 +2,26 @@
 
 All notable changes to Agent Loadout are documented in this file.
 
+## [0.6.1] - 2026-12-11
+
+### Added
+
+- `review --expose <shared|group>` (paired with `--write-desired` or `--propose`) to expose
+  approved Skills in `loadout.shared` or a named addition set without manual JSON edits.
+- `loadout_changed` flag and `~ loadout exposure updated` summary line on `plan` and `apply` when
+  Loadout exposure changes independently of Library content.
+
+### Changed
+
+- Organised the CLI into `cli/` (`commands.py` + `output.py`) matching every other subpackage,
+  with typed `TypedDict` payloads and zero `cast(...)` calls in CLI formatting.
+- Allowed `--json` after any subcommand as well as before it, clarified `status` publication
+  wording, printed `Review with:` hints after `prepare`, and warned when `--write-desired` writes
+  unexposed Skills without `--expose`.
+- Standardised Python docstrings across `src/` and `tests/` to start below `"""`, greedily wrapped
+  to 100 columns, and updated three stale `v2` docstrings to `v3`.
+- Updated `likec4` (`1.61.1`) and `markdownlint-cli2` (`0.24.2`) devDependencies.
+
 ## [0.6.0] - 2026-12-05
 
 ### Changed

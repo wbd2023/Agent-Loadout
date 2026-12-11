@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import Literal, NotRequired, TextIO, TypedDict, assert_never
 
-from ..core.config import encode_desired
+from ..core.config import encode_desired, parse_desired
 from ..core.errors import LoadoutError
 from ..core.model import (
     DesiredPolicy,
@@ -219,6 +219,7 @@ class SavedPlanPayload(TypedDict):
     removed_skills: list[str]
     changed_skills: list[str]
     bindings_changed: bool
+    loadout_changed: bool
     is_noop: bool
 
 
@@ -320,7 +321,11 @@ type CommandPayload = (
 
 
 def propose_payload(
-    desired: DesiredPolicy, prep: Preparation, selectors: Sequence[str]
+    desired: DesiredPolicy,
+    prep: Preparation,
+    selectors: Sequence[str],
+    *,
+    expose: str | None = None,
 ) -> ProposedPayload | LoadoutError:
     """
     Build the read-only --propose payload for selected Skills in a Preparation.
@@ -329,7 +334,7 @@ def propose_payload(
     if isinstance(chosen, LoadoutError):
         return chosen
 
-    proposed = propose_desired(desired, [item.subject for item in chosen])
+    proposed = propose_desired(desired, [item.subject for item in chosen], expose=expose)
     if isinstance(proposed, LoadoutError):
         return proposed
 
@@ -427,6 +432,7 @@ def plan_payload(paths: ResolvedPaths, plan: Plan) -> SavedPlanPayload:
         "removed_skills": list(summary.removed_skills),
         "changed_skills": list(summary.changed_skills),
         "bindings_changed": summary.bindings_changed,
+        "loadout_changed": summary.loadout_changed,
         "is_noop": summary.is_noop,
     }
 
@@ -524,6 +530,8 @@ def print_plan_summary(paths: ResolvedPaths, plan: Plan, out: TextIO) -> None:
         out.write(f"  - {name}\n")
     for name in summary.changed_skills:
         out.write(f"  ~ {name}\n")
+    if summary.loadout_changed:
+        out.write("  ~ loadout exposure updated\n")
     if summary.bindings_changed:
         out.write("  ~ harness bindings updated\n")
 
@@ -551,6 +559,14 @@ def print_human(command: str, payload: CommandPayload, out: TextIO) -> None:
         names = ", ".join(item["skill"] for item in approvals)
         suffix = " (updated desired.json)" if payload["wrote_desired"] else ""
         out.write(f"Approved {len(approvals)} skill(s): {names}{suffix}\n")
+        if payload["wrote_desired"]:
+            unexposed = _unexposed_approved_skills(payload["desired"], approvals)
+            if unexposed:
+                listed = ", ".join(unexposed)
+                out.write(
+                    f"Note: {listed} not exposed in loadout yet "
+                    "(use --expose shared or edit desired.json).\n"
+                )
     elif payload["kind"] == "saved_plan":
         _print_saved_plan(payload, out)
     elif payload["kind"] == "published":
@@ -631,6 +647,20 @@ def _classify_prepared_skill(
     return "unchanged", old_prov, new_prov
 
 
+def _unexposed_approved_skills(
+    desired: dict[str, object], approvals: list[ApprovalItem]
+) -> list[str]:
+    parsed = parse_desired(encode_canonical_json(desired))
+    if isinstance(parsed, LoadoutError):
+        return []
+
+    exposed = set(parsed.loadout.shared)
+    for members in parsed.loadout.additions.values():
+        exposed.update(members)
+
+    return [item["skill"] for item in approvals if item["skill"] not in exposed]
+
+
 def _print_status(payload: StatusPayload, out: TextIO) -> None:
     if payload["state"] == "recovery_required":
         out.write(
@@ -654,7 +684,7 @@ def _print_status(payload: StatusPayload, out: TextIO) -> None:
         pub = payload["publication_id"][:12]
         out.write(
             f"Status: {payload['state']} | generation {gen} | publication {pub} "
-            f"({payload['binding_count']} bindings, {payload['publication_count']} total)\n"
+            f"({payload['binding_count']} bindings, {payload['publication_count']} publications)\n"
         )
 
     pending = payload["pending_soaks"]
@@ -699,14 +729,21 @@ def _print_prepared_payload(payload: PreparedPayload, out: TextIO) -> None:
         f"{len(changed)} new/changed, {unchanged} unchanged\n"
     )
     for item in changed:
+        prev_prov = item.get("previous_provenance")
+        prov_text = f"{prev_prov} -> {item['provenance']}" if prev_prov else item["path"]
         out.write(
-            f"  [{item['status']:7}] {item['name']} ({item['path']}) [{item['tree_sha256'][:12]}]\n"
+            f"  [{item['status']:7}] {item['name']} ({prov_text}) [{item['tree_sha256'][:12]}]\n"
         )
 
     rem = payload.get("remaining_soak_seconds")
     if rem is not None and rem > 0:
         out.write(f"  soak: {_format_seconds(rem)} remaining before approval\n")
     out.write(f"Preparation ID: {prep_id}\n")
+    if changed:
+        out.write(
+            f"Review with: agent-loadout review {prep_id} "
+            f"--approve <skill> --confirm {prep_id} --write-desired\n"
+        )
 
 
 def _print_saved_plan(payload: SavedPlanPayload, out: TextIO) -> None:
@@ -723,6 +760,8 @@ def _print_saved_plan(payload: SavedPlanPayload, out: TextIO) -> None:
         out.write(f"  - {name}\n")
     for name in payload["changed_skills"]:
         out.write(f"  ~ {name}\n")
+    if payload["loadout_changed"]:
+        out.write("  ~ loadout exposure updated\n")
     if payload["bindings_changed"]:
         out.write("  ~ harness bindings updated\n")
     out.write(f"Apply with: agent-loadout apply --plan {plan_id} --confirm {plan_id}\n")

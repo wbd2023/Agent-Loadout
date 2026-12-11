@@ -15,6 +15,7 @@ from ..core.config import encode_desired
 from ..core.errors import ErrorCode, LoadoutError
 from ..core.fields import Address, Field, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
 from ..core.model import (
+    Archived,
     Available,
     DesiredPolicy,
     DirectoryPolicy,
@@ -25,6 +26,7 @@ from ..core.model import (
     GitSelection,
     LibraryEntry,
     LibraryState,
+    Loadout,
     MachineBindings,
     ProviderPolicy,
     SkillSubject,
@@ -96,6 +98,9 @@ _AMBIGUOUS_SELECTOR = (
 )
 _DUPLICATE_SKILL_IN_SELECTION = "cannot approve two different paths for Skill {name!a} at once"
 _DESIRED_WRITE_ERROR = "cannot write desired.json: {cause}"
+_UNKNOWN_ADDITION_SET = "addition set {group!a} is not configured in loadout.additions"
+_CANNOT_EXPOSE_ARCHIVED = "cannot expose archived Skill {name!a} in loadout"
+_ALREADY_IN_SHARED = "Skill {name!a} is already in loadout.shared"
 
 
 class _PreparationSourceRecord(RecordNode):
@@ -488,7 +493,10 @@ def resolve_selection(
 
 
 def propose_desired(
-    desired: DesiredPolicy, selected: Sequence[SkillSubject]
+    desired: DesiredPolicy,
+    selected: Sequence[SkillSubject],
+    *,
+    expose: str | None = None,
 ) -> DesiredPolicy | LoadoutError:
     """
     Return an updated DesiredPolicy adopting the selected Directory or Git SkillSubjects.
@@ -567,6 +575,15 @@ def propose_desired(
 
         existing_meta[subject.name] = (subject.provider, state, former_names)
 
+    new_loadout = _apply_loadout_exposure(
+        desired.loadout,
+        selected,
+        {name: meta[1] for name, meta in existing_meta.items()},
+        expose,
+    )
+    if isinstance(new_loadout, LoadoutError):
+        return new_loadout
+
     new_providers: dict[str, ProviderPolicy] = {}
     for provider_name, policy in desired.providers.items():
         match policy:
@@ -584,7 +601,55 @@ def propose_desired(
             case _:
                 assert_never(policy)
 
-    return DesiredPolicy(providers=MappingProxyType(new_providers), loadout=desired.loadout)
+    return DesiredPolicy(providers=MappingProxyType(new_providers), loadout=new_loadout)
+
+
+def _apply_loadout_exposure(
+    loadout: Loadout,
+    subjects: Sequence[SkillSubject],
+    states: Mapping[str, LibraryState],
+    expose: str | None,
+) -> Loadout | LoadoutError:
+    if expose is None:
+        return loadout
+
+    for subject in subjects:
+        if isinstance(states[subject.name], Archived):
+            return LoadoutError(
+                ErrorCode.INVALID_POLICY,
+                f"loadout.{expose}",
+                _CANNOT_EXPOSE_ARCHIVED.format(name=subject.name),
+            )
+
+    names = {subject.name for subject in subjects}
+    if expose == "shared":
+        new_shared = tuple(sorted(set(loadout.shared) | names))
+        new_additions = MappingProxyType(
+            {
+                group: tuple(name for name in members if name not in names)
+                for group, members in loadout.additions.items()
+            }
+        )
+        return Loadout(shared=new_shared, additions=new_additions)
+
+    if expose not in loadout.additions:
+        return LoadoutError(
+            ErrorCode.INVALID_POLICY,
+            f"loadout.additions.{expose}",
+            _UNKNOWN_ADDITION_SET.format(group=expose),
+        )
+
+    for subject in subjects:
+        if subject.name in loadout.shared:
+            return LoadoutError(
+                ErrorCode.INVALID_POLICY,
+                f"loadout.additions.{expose}",
+                _ALREADY_IN_SHARED.format(name=subject.name),
+            )
+
+    new_additions = dict(loadout.additions)
+    new_additions[expose] = tuple(sorted(set(loadout.additions[expose]) | names))
+    return Loadout(shared=loadout.shared, additions=MappingProxyType(new_additions))
 
 
 def approve_preparation(
@@ -595,6 +660,7 @@ def approve_preparation(
     selectors: Sequence[str],
     *,
     write_desired: bool = False,
+    expose: str | None = None,
     now: datetime | None = None,
 ) -> ApprovalResult | LoadoutError:
     """
@@ -613,7 +679,7 @@ def approve_preparation(
         return chosen
 
     subjects = tuple(skill.subject for skill in chosen)
-    proposed = propose_desired(desired, subjects)
+    proposed = propose_desired(desired, subjects, expose=expose)
     if isinstance(proposed, LoadoutError):
         return proposed
 

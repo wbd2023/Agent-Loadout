@@ -48,13 +48,14 @@ Day-to-day workflow:
 
 ```sh
 # Local Directory Skill edit
-agent-loadout review william --approve <skill> --write-desired
+agent-loadout review william --approve <skill> --write-desired [--expose shared]
 agent-loadout apply
 
 # Upstream Git updates (check HEAD, start soak & inspect diffs, approve after soak)
 agent-loadout check
 agent-loadout prepare <provider> --revision <40-hex-sha>
-agent-loadout review <prep-id> --approve <skill> --confirm <prep-id> --write-desired
+agent-loadout review <prep-id> --approve <skill> --confirm <prep-id> \
+  --write-desired [--expose shared]
 agent-loadout apply
 
 # Rollback, crash recovery, and cleanup

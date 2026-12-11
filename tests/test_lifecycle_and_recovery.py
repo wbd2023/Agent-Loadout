@@ -20,6 +20,7 @@ from agent_loadout.lifecycle.plans import (
     build_rollback_plan,
     load_plan,
     save_plan,
+    summarise_plan,
 )
 from agent_loadout.lifecycle.publications import load_publication_history
 from agent_loadout.lifecycle.publish import PublishResult, execute_plan, find_in_progress_journal
@@ -600,3 +601,18 @@ class LifecycleAndRecoveryTests(unittest.TestCase):
         p_err = plan_prune(mismatched)
         assert isinstance(p_err, LoadoutError)
         self.assertEqual(p_err.code, ErrorCode.INSTALLATION_CONFLICT)
+
+    def test_summarise_plan_reports_loadout_changed_when_exposure_changes_alone(self) -> None:
+        self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
+
+        # Move alpha from shared to claude addition set with zero library changes.
+        desired, locations = self._write_config(shared=[], claude=["alpha"])
+        plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(plan, Plan), plan
+        summary = summarise_plan(self.paths, plan)
+        self.assertEqual(summary.added_skills, ())
+        self.assertEqual(summary.removed_skills, ())
+        self.assertEqual(summary.changed_skills, ())
+        self.assertFalse(summary.bindings_changed)
+        self.assertTrue(summary.loadout_changed)
+        self.assertFalse(summary.is_noop)

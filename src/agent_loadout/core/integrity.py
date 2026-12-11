@@ -52,7 +52,7 @@ class FileHashConsumer:
 
 def directory_node_digest(children: Iterable[tuple[str, bytes]], *, mode: int) -> bytes:
     """
-    Frame named child digests and permissions as a v2 directory node.
+    Frame named child digests and permissions as a v3 directory node.
     """
     consumer = DirectoryHashConsumer(mode)
     for name, child_digest in children:

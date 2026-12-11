@@ -1,3 +1,3 @@
 """
-Pure domain models, wire schemas, canonical codecs, and tree-hash v2.
+Pure domain models, wire schemas, canonical codecs, and tree-hash v3.
 """
