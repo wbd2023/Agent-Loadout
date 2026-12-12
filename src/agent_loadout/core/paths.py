@@ -5,6 +5,7 @@ Resolve standard XDG placement for configuration, state, cache, and installed da
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 
 from .errors import ErrorCode, LoadoutError
@@ -15,6 +16,7 @@ _APP_DIR = "agent-loadout"
 
 _HOME_REQUIRED = "HOME must be a normalised absolute POSIX path"
 _XDG_PATH_INVALID = "{var} must be a normalised absolute POSIX path"
+_OVERLAPPING_ROOTS = "Agent Loadout directory overlaps {other!a}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,12 +127,20 @@ def resolve_paths(env: Mapping[str, str] | None = None) -> ResolvedPaths | Loado
     if isinstance(data_base, LoadoutError):
         return data_base
 
-    return ResolvedPaths(
+    paths = ResolvedPaths(
         config_root=config_base / _APP_DIR,
         state_root=state_base / _APP_DIR,
         cache_root=cache_base / _APP_DIR,
         data_root=data_base / _APP_DIR,
     )
+    roots = paths.config_root, paths.state_root, paths.cache_root, paths.data_root
+    for first, second in combinations(roots, 2):
+        if first.is_relative_to(second) or second.is_relative_to(first):
+            return LoadoutError(
+                ErrorCode.INVALID_POLICY, str(first), _OVERLAPPING_ROOTS.format(other=str(second))
+            )
+
+    return paths
 
 
 def _resolve_xdg(env: Mapping[str, str], var: str, default: Path) -> Path | LoadoutError:

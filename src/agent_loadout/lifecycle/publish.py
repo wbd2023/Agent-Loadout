@@ -23,7 +23,7 @@ from ..core.records import (
     encode_canonical_json,
 )
 from ..core.schema import Binding
-from ..review.reviews import load_reviews
+from ..review.reviews import append_approvals, load_reviews
 from ..storage.filesystem import (
     ensure_directory,
     read_bytes_no_follow,
@@ -31,17 +31,16 @@ from ..storage.filesystem import (
     write_bytes_atomic,
 )
 from ..storage.locks import LockGuard
-from .generations import build_or_reuse_generation
+from .generations import build_or_reuse_generation, verify_generation
 from .harnesses import ResolvedLink, apply_link_delta, check_link_readiness, lower_bindings
 from .plans import Plan, new_publication_record
 from .publications import (
     PublicationRecord,
     append_publication,
     encode_bindings_map,
-    load_publication_history,
-    observed_current,
     parse_approvals_map,
     parse_bindings_map,
+    publication_baseline,
 )
 
 _JOURNAL_VERSION: Final = 1
@@ -330,9 +329,9 @@ def require_no_in_progress_journal(paths: ResolvedPaths) -> LoadoutError | None:
 
 def execute_plan(
     guard: LockGuard, plan: Plan, *, now: datetime | None = None
-) -> PublishResult | LoadoutError:
+) -> PublishResult | LoadoutError | None:
     """
-    Execute a confirmed Plan under the two-lock guard with journaling and atomic switch.
+    Execute a confirmed Plan under lock, returning None for a verified no-op.
     """
     paths = guard.paths
     links = _check_plan_preconditions(paths, plan)
@@ -340,10 +339,24 @@ def execute_plan(
         return links
     before_links, target_links = links
 
-    reused = (paths.generations_dir / plan.target_generation_id).exists()
-    built = build_or_reuse_generation(guard, plan.target_descriptor)
-    if isinstance(built, LoadoutError):
-        return built
+    target = paths.generations_dir / plan.target_generation_id
+    if plan.intent == "rollback" or plan.is_noop:
+        verified = verify_generation(target, expected=plan.target_descriptor)
+        if isinstance(verified, LoadoutError):
+            return verified
+        if plan.is_noop:
+            return None
+        reused = True
+    else:
+        reused = target.exists()
+        built = build_or_reuse_generation(guard, plan.target_descriptor)
+        if isinstance(built, LoadoutError):
+            return built
+
+    if plan.before_publication_id is None and not plan.target_descriptor.library:
+        initialised = append_approvals(guard, ())
+        if isinstance(initialised, LoadoutError):
+            return initialised
 
     instant = datetime.now(UTC) if now is None else now
     attempt_id = uuid4().hex
@@ -412,26 +425,15 @@ def _check_plan_preconditions(
     if pending_error is not None:
         return pending_error
 
-    history = load_publication_history(paths)
-    if isinstance(history, LoadoutError):
-        return history
-    latest_pub = history.latest
-    observed = observed_current(paths)
-    if isinstance(observed, LoadoutError):
-        return observed
-
-    expected_pub_id = None if latest_pub is None else latest_pub.publication_id
-    observed_gen_id = None if observed is None else observed.generation_id
+    baseline = publication_baseline(paths)
+    if isinstance(baseline, LoadoutError):
+        return baseline
+    latest_pub, generation_id, bindings = baseline
+    publication_id = None if latest_pub is None else latest_pub.publication_id
     if (
-        expected_pub_id != plan.before_publication_id
-        or observed_gen_id != plan.before_generation_id
-    ):
-        return LoadoutError(ErrorCode.STALE_PLAN, str(paths.current_path), _STALE_PLAN)
-    if (
-        not history.is_detached
-        and observed is not None
-        and observed.publication_id is not None
-        and observed.publication_id != expected_pub_id
+        publication_id != plan.before_publication_id
+        or generation_id != plan.before_generation_id
+        or bindings != plan.before_bindings
     ):
         return LoadoutError(ErrorCode.STALE_PLAN, str(paths.current_path), _STALE_PLAN)
 

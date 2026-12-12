@@ -104,6 +104,11 @@ model {
       description 'First-observed Git commit timestamps, monotonic clock_floor, and minimum soak enforcement.'
     }
 
+    updates_mod = module 'review/updates.py' {
+      #implemented #pure
+      description 'Compares desired Git selections and retention notes with an exact upstream Skill inventory.'
+    }
+
     diff_mod = module 'review/diff.py' {
       #implemented
       description 'Display-safe file and mode diffs between installed and candidate Skill trees.'
@@ -248,7 +253,6 @@ model {
   agent_loadout.sources_mod -[acquires]-> directory_sources 'reads untrusted Skills'
   agent_loadout.git_source_mod -[acquires]-> git_repositories 'fetches bare mirrors'
   agent_loadout.git_source_mod -[writes]-> agent_loadout.git_cache 'caches Git objects'
-  agent_loadout.git_source_mod -> agent_loadout.observations_mod 'records first_observed_at'
 
   // --- Trust, Preparation & Review layer ---
   agent_loadout.reviews_mod -> agent_loadout.fields_mod 'uses typed record specs'
@@ -291,6 +295,8 @@ model {
   agent_loadout.cli_mod -> agent_loadout.cli_output_mod 'builds payloads & renders output'
   agent_loadout.cli_mod -> agent_loadout.paths_mod 'resolves XDG roots'
   agent_loadout.cli_mod -> agent_loadout.config_mod 'loads desired & locations'
+  agent_loadout.cli_mod -> agent_loadout.git_source_mod 'inspects HEAD without recording soak'
+  agent_loadout.cli_mod -> agent_loadout.updates_mod 'checks individual Git selections'
   agent_loadout.cli_mod -> agent_loadout.preparations_mod 'runs prepare & review'
   agent_loadout.cli_mod -> agent_loadout.plans_mod 'runs plan & rollback planning'
   agent_loadout.cli_mod -> agent_loadout.publish_mod 'runs confirmed apply & rollback'

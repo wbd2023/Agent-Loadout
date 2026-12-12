@@ -49,6 +49,7 @@ _ID_WIDTH = 64
 _ARRAY_REQUIRED = "expected array"
 _PUBS_IO_ERROR = "cannot access publications.json: {cause}"
 _UNEXPECTED_CURRENT_TARGET = "unexpected current symlink target: {target!a}"
+_CURRENT_DRIFT = "live current symlink does not match the latest Publication"
 
 
 class _PublicationItem(RecordNode):
@@ -337,6 +338,36 @@ def observed_current(paths: ResolvedPaths) -> ObservedCurrent | None | LoadoutEr
         )
     except OSError as exc:
         return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), str(exc))
+
+
+def publication_baseline(
+    paths: ResolvedPaths, *, history: PublicationHistory | None = None
+) -> tuple[PublicationRecord | None, str | None, Mapping[str, HarnessBinding]] | LoadoutError:
+    """
+    Resolve the history anchor, installed Generation and owned links as one consistent snapshot.
+    """
+    loaded = load_publication_history(paths) if history is None else history
+    if isinstance(loaded, LoadoutError):
+        return loaded
+
+    observed = observed_current(paths)
+    if isinstance(observed, LoadoutError):
+        return observed
+
+    latest = loaded.latest
+    if latest is None or loaded.is_detached:
+        if observed is not None:
+            return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
+        return latest, None, MappingProxyType({})
+
+    if (
+        observed is None
+        or observed.generation_id != latest.generation_id
+        or observed.publication_id not in (None, latest.publication_id)
+    ):
+        return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
+
+    return latest, observed.generation_id, latest.bindings
 
 
 def parse_bindings_map(

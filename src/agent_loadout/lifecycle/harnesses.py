@@ -2,6 +2,7 @@
 Lower pure HarnessBindings into discovery symlinks, check readiness, and apply deltas.
 """
 
+import errno
 import os
 import stat
 from collections.abc import Mapping, Sequence
@@ -92,6 +93,10 @@ def check_link_readiness(
     """
     Require existing real parent dirs and refuse unmanaged occupants at target paths.
     """
+    drift = verify_links(owned_links)
+    if drift is not None:
+        return drift
+
     owned_by_path = {link.path: link.target for link in owned_links}
 
     for link in target_links:
@@ -111,21 +116,12 @@ def check_link_readiness(
                 _MISSING_PARENT.format(path=str(link.path)),
             )
 
-        try:
-            state = os.lstat(link.path)
-        except FileNotFoundError:
+        actual = _read_link(link.path)
+        if isinstance(actual, LoadoutError):
+            return actual
+        if actual is None:
             continue
-        except OSError as exc:
-            return LoadoutError(ErrorCode.IO_FAILURE, str(link.path), str(exc))
 
-        if not stat.S_ISLNK(state.st_mode):
-            return LoadoutError(
-                ErrorCode.UNMANAGED_STATE,
-                str(link.path),
-                _FOREIGN_OCCUPANT.format(path=str(link.path)),
-            )
-
-        actual = os.readlink(link.path)
         allowed = {link.target}
         if link.path in owned_by_path:
             allowed.add(owned_by_path[link.path])
@@ -170,25 +166,16 @@ def verify_links(expected_links: Sequence[ResolvedLink]) -> LoadoutError | None:
     Verify every expected Harness symlink exists and points at its exact target.
     """
     for link in expected_links:
-        try:
-            state = os.lstat(link.path)
-        except FileNotFoundError:
+        actual = _read_link(link.path)
+        if isinstance(actual, LoadoutError):
+            return actual
+        if actual is None:
             return LoadoutError(
                 ErrorCode.UNMANAGED_STATE,
                 str(link.path),
                 _LINK_MISSING.format(path=str(link.path)),
             )
-        except OSError as exc:
-            return LoadoutError(ErrorCode.IO_FAILURE, str(link.path), str(exc))
 
-        if not stat.S_ISLNK(state.st_mode):
-            return LoadoutError(
-                ErrorCode.UNMANAGED_STATE,
-                str(link.path),
-                _FOREIGN_OCCUPANT.format(path=str(link.path)),
-            )
-
-        actual = os.readlink(link.path)
         if actual != link.target:
             return LoadoutError(
                 ErrorCode.UNMANAGED_STATE,
@@ -197,6 +184,19 @@ def verify_links(expected_links: Sequence[ResolvedLink]) -> LoadoutError | None:
             )
 
     return None
+
+
+def _read_link(path: Path) -> str | None | LoadoutError:
+    try:
+        return os.readlink(path)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        if exc.errno == errno.EINVAL:  # The destination exists but is not a symlink.
+            return LoadoutError(
+                ErrorCode.UNMANAGED_STATE, str(path), _FOREIGN_OCCUPANT.format(path=str(path))
+            )
+        return LoadoutError(ErrorCode.IO_FAILURE, str(path), str(exc))
 
 
 def _paths_overlap(first: Path, second: Path) -> bool:

@@ -88,28 +88,32 @@ class _GenSkillRecord(RecordNode):
     former_names: Final[Field[_GenSkillRecord, SequenceNode[ValueNode]]] = Field("former_names")
 
 
-class _GenerationDocument(RecordNode):
-    schema_version: Final[Field[_GenerationDocument, ValueNode]] = Field("schema_version")
-    layout_version: Final[Field[_GenerationDocument, ValueNode]] = Field("layout_version")
-    tree_hash_version: Final[Field[_GenerationDocument, ValueNode]] = Field("tree_hash_version")
-    library: Final[Field[_GenerationDocument, MapNode[_GenSkillRecord]]] = Field("library")
-    loadout: Final[Field[_GenerationDocument, schema.Loadout]] = Field("loadout")
+class GenerationDocument(RecordNode):
+    """
+    Wire vocabulary for a generation.json descriptor.
+    """
+
+    schema_version: Final[Field[GenerationDocument, ValueNode]] = Field("schema_version")
+    layout_version: Final[Field[GenerationDocument, ValueNode]] = Field("layout_version")
+    tree_hash_version: Final[Field[GenerationDocument, ValueNode]] = Field("tree_hash_version")
+    library: Final[Field[GenerationDocument, MapNode[_GenSkillRecord]]] = Field("library")
+    loadout: Final[Field[GenerationDocument, schema.Loadout]] = Field("loadout")
 
 
 _GEN_SKILL_SPEC: Final[RecordSpec[_GenSkillRecord]] = RecordSpec(
     required=(_GenSkillRecord.subject, _GenSkillRecord.state),
     optional=(_GenSkillRecord.archive_reason, _GenSkillRecord.former_names),
 )
-_GEN_SPEC: Final[RecordSpec[_GenerationDocument]] = RecordSpec(
+_GEN_SPEC: Final[RecordSpec[GenerationDocument]] = RecordSpec(
     required=(
-        _GenerationDocument.schema_version,
-        _GenerationDocument.layout_version,
-        _GenerationDocument.tree_hash_version,
-        _GenerationDocument.library,
-        _GenerationDocument.loadout,
+        GenerationDocument.schema_version,
+        GenerationDocument.layout_version,
+        GenerationDocument.tree_hash_version,
+        GenerationDocument.library,
+        GenerationDocument.loadout,
     ),
 )
-_GEN_ROOT: Final[Address[_GenerationDocument]] = Address(context="generation")
+_GEN_ROOT: Final[Address[GenerationDocument]] = Address(context="generation")
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,19 +180,61 @@ def view_relative_path(selection: model.ViewSelection) -> str:
             assert_never(selection)
 
 
+def generation_document(descriptor: GenerationDescriptor) -> dict[str, object]:
+    """
+    Project a GenerationDescriptor into its validated generation.json mapping.
+    """
+    record = Record[GenerationDocument]()
+    record[GenerationDocument.schema_version] = _GEN_SCHEMA_VERSION
+    record[GenerationDocument.layout_version] = _LAYOUT_VERSION
+    record[GenerationDocument.tree_hash_version] = TREE_HASH_VERSION
+    record[GenerationDocument.library] = {
+        name: _encode_gen_skill(skill) for name, skill in descriptor.library.items()
+    }
+    record[GenerationDocument.loadout] = encode_loadout(descriptor.loadout)
+    return record.value
+
+
 def encode_generation(descriptor: GenerationDescriptor) -> bytes:
     """
     Encode GenerationDescriptor into canonical generation.json bytes.
     """
-    record = Record[_GenerationDocument]()
-    record[_GenerationDocument.schema_version] = _GEN_SCHEMA_VERSION
-    record[_GenerationDocument.layout_version] = _LAYOUT_VERSION
-    record[_GenerationDocument.tree_hash_version] = TREE_HASH_VERSION
-    record[_GenerationDocument.library] = {
-        name: _encode_gen_skill(skill) for name, skill in descriptor.library.items()
-    }
-    record[_GenerationDocument.loadout] = encode_loadout(descriptor.loadout)
-    return encode_canonical_json(record.value)
+    return encode_canonical_json(generation_document(descriptor))
+
+
+def parse_generation_record(
+    decoded: object, *, address: Address[GenerationDocument] = _GEN_ROOT
+) -> GenerationDescriptor | LoadoutError:
+    """
+    Validate an already-decoded generation.json mapping at the given address.
+    """
+    record = check_fields(decoded, address, spec=_GEN_SPEC)
+    if isinstance(record, LoadoutError):
+        return record
+
+    for field_ref, expected in (
+        (GenerationDocument.schema_version, _GEN_SCHEMA_VERSION),
+        (GenerationDocument.layout_version, _LAYOUT_VERSION),
+        (GenerationDocument.tree_hash_version, TREE_HASH_VERSION),
+    ):
+        value = check_schema_version(record[field_ref], address[field_ref], expected=expected)
+        if isinstance(value, LoadoutError):
+            return value
+
+    library = _parse_library(
+        record[GenerationDocument.library], address[GenerationDocument.library]
+    )
+    if isinstance(library, LoadoutError):
+        return library
+
+    states = {name: skill.state for name, skill in library.items()}
+    loadout = parse_loadout(
+        record[GenerationDocument.loadout], states, address=address[GenerationDocument.loadout]
+    )
+    if isinstance(loadout, LoadoutError):
+        return loadout
+
+    return GenerationDescriptor(library=library, loadout=loadout)
 
 
 def parse_generation(data: bytes | str) -> GenerationDescriptor | LoadoutError:
@@ -199,31 +245,7 @@ def parse_generation(data: bytes | str) -> GenerationDescriptor | LoadoutError:
     if isinstance(decoded, LoadoutError):
         return decoded
 
-    record = check_fields(decoded, _GEN_ROOT, spec=_GEN_SPEC)
-    if isinstance(record, LoadoutError):
-        return record
-
-    for field_ref, expected in (
-        (_GenerationDocument.schema_version, _GEN_SCHEMA_VERSION),
-        (_GenerationDocument.layout_version, _LAYOUT_VERSION),
-        (_GenerationDocument.tree_hash_version, TREE_HASH_VERSION),
-    ):
-        value = check_schema_version(record[field_ref], _GEN_ROOT[field_ref], expected=expected)
-        if isinstance(value, LoadoutError):
-            return value
-
-    library = _parse_library(
-        record[_GenerationDocument.library], _GEN_ROOT[_GenerationDocument.library]
-    )
-    if isinstance(library, LoadoutError):
-        return library
-
-    states = {name: skill.state for name, skill in library.items()}
-    loadout = parse_loadout(record[_GenerationDocument.loadout], states)
-    if isinstance(loadout, LoadoutError):
-        return loadout
-
-    return GenerationDescriptor(library=library, loadout=loadout)
+    return parse_generation_record(decoded)
 
 
 def measure_generation(

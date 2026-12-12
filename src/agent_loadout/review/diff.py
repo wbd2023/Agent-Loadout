@@ -167,8 +167,9 @@ def _build_file_diff(path: str, old: _FileEntry | None, new: _FileEntry | None) 
             binary_or_unsafe=True,
         )
 
-    from_label = "/dev/null" if old is None else f"a/{path}"
-    to_label = "/dev/null" if new is None else f"b/{path}"
+    label = path if path.isprintable() else ascii(path)
+    from_label = "/dev/null" if old is None else f"a/{label}"
+    to_label = "/dev/null" if new is None else f"b/{label}"
     lines = unified_diff(left_text, right_text, fromfile=from_label, tofile=to_label)
     rendered = "".join(
         line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in lines

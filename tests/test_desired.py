@@ -279,6 +279,45 @@ class DesiredRecordTests(unittest.TestCase):
             (result.code, result.path), (ErrorCode.INVALID_POLICY, "sources.alice.skill_roots")
         )
 
+    def test_git_update_notes_are_optional_validated_and_git_only(self) -> None:
+        record = empty_desired_record()
+        record["sources"] = {
+            "remote": {
+                "kind": "git",
+                "repository": "https://example.org/skills.git",
+                "skill_roots": ["."],
+                "minimum_soak_seconds": 0,
+            },
+            "local": {"kind": "directory"},
+        }
+        entry: dict[str, object] = {
+            "provider": "remote",
+            "path": "a",
+            "revision": "b" * 40,
+            "tree_sha256": "c" * 64,
+            "state": "available",
+        }
+        for field, good, invalid in (
+            ("retain_reason", "Incompatible changes", (None, False, "", "  ")),
+            ("renamed_to", "new-name", (None, 1, "a", "not clean")),
+        ):
+            record["library"] = {"a": {**entry, field: good}}
+            self.assertIsInstance(parse_desired(json.dumps(record)), DesiredPolicy)
+
+            for value in invalid:
+                with self.subTest(field=field, value=value):
+                    record["library"] = {"a": {**entry, field: value}}
+                    refused = parse_desired(json.dumps(record))
+                    assert isinstance(refused, LoadoutError), refused
+                    self.assertEqual(refused.path, f"library.a.{field}")
+
+            local = {**entry, "provider": "local", field: good}
+            del local["revision"]
+            record["library"] = {"a": local}
+            refused = parse_desired(json.dumps(record))
+            assert isinstance(refused, LoadoutError), refused
+            self.assertEqual(refused.path, f"library.a.{field}")
+
     def test_directory_library_entries_refuse_git_revisions(self) -> None:
         record = empty_desired_record()
         record["sources"] = {"local": {"kind": "directory"}}

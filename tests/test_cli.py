@@ -252,7 +252,183 @@ class CliWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(code, 0, err_stream.getvalue())
         self.assertIn("[relocated]", out.getvalue())
-        self.assertIn("local:alpha -> local:moved/alpha", out.getvalue())
+        self.assertIn(
+            f"local:'{self.source}' / 'alpha' -> local:'{self.source}' / 'moved/alpha'",
+            out.getvalue(),
+        )
+
+    def test_review_compares_installed_root_even_after_desired_changes(self) -> None:
+        self.assertEqual(self._run("review", "local", "--write-desired")[0], 0)
+        self.assertEqual(self._run("apply")[0], 0)
+        moved = self.root / "moved"
+        self.source.rename(moved)
+        locations = self.cfg / "locations.json"
+        config = json.loads(locations.read_bytes())
+        config["directory_roots"]["local"] = str(moved)
+        locations.write_text(json.dumps(config))
+
+        code, prepared, _ = self._run("prepare", "local")
+        self.assertEqual(code, 0, prepared)
+        self.assertEqual(prepared["output_version"], 1)
+        result = cast(dict[str, object], prepared["result"])
+        item = cast(list[dict[str, object]], result["skills"])[0]
+        self.assertEqual(item["status"], "relocated")
+        self.assertEqual(item["changed_files"], [])
+        self.assertEqual(item["previous_provenance"], f"local:'{self.source}' / 'alpha'")
+        self.assertEqual(item["provenance"], f"local:'{moved}' / 'alpha'")
+        desired = json.loads((self.cfg / "desired.json").read_bytes())
+        self.assertEqual(item["tree_sha256"], desired["library"]["alpha"]["tree_sha256"])
+
+        code, _, prompt = self._run("review", "local", "--write-desired")
+        self.assertEqual(code, 0)
+        self.assertIn("[relocated]", prompt)
+        self.assertIn(f"local:'{self.source}' / 'alpha' -> local:'{moved}' / 'alpha'", prompt)
+        self.assertIn("[relocated]", self._run("review", "local", answer="n")[2])
+        self.assertEqual(self._run("apply")[0], 0)
+        self.assertIn("[unchanged]", self._run("review", "local", answer="n")[2])
+
+    def test_review_distinguishes_rebased_path_and_reports_executable_changes(self) -> None:
+        nested = self.source / "skills"
+        nested.mkdir()
+        (self.source / "alpha").rename(nested / "alpha")
+        script = nested / "alpha" / "run"
+        script.write_text("before\n")
+        script.chmod(0o644)
+        self.assertEqual(self._run("review", "local", "--write-desired")[0], 0)
+        self.assertEqual(self._run("apply")[0], 0)
+
+        locations = self.cfg / "locations.json"
+        config = json.loads(locations.read_bytes())
+        config["directory_roots"]["local"] = str(nested)
+        locations.write_text(json.dumps(config))
+        script.chmod(0o755)
+        for content in ("before\n", "after\n"):
+            script.write_text(content)
+            code, _, review = self._run("review", "local", answer="n")
+            self.assertEqual(code, 0, review)
+            self.assertIn(f"'{self.source}' / 'skills/alpha' -> local:'{nested}' / 'alpha'", review)
+            self.assertIn("0444 -> 0555", review)
+            if content == "after\n":
+                self.assertIn("+after", review)
+
+    def test_saved_review_inspects_exact_material_and_rejects_stale_or_missing_inputs(self) -> None:
+        (self.source / "alpha" / "a\nb").write_text("example\n")
+        _, prepared, _ = self._run("prepare", "local")
+        prep_id = str(cast(dict[str, object], prepared["result"])["preparation_id"])
+        state = self.root / "state" / "agent-loadout"
+        desired = self.cfg / "desired.json"
+        original = desired.read_bytes()
+        (self.source / "alpha" / "SKILL.md").write_text("---\nname: alpha\n---\nLive edit\n")
+
+        code, preview, _ = self._run("review", prep_id)
+        self.assertEqual(code, 0, preview)
+        skills = cast(dict[str, object], preview["result"])["skills"]
+        diff = "".join(cast(list[dict[str, list[str]]], skills)[0]["diff"])
+        self.assertIn("+Version 1", diff)
+        self.assertNotIn("Live edit", diff)
+        self.assertNotIn("a\nb", diff)
+        self.assertFalse((state / "reviews.json").exists())
+
+        locations = self.cfg / "locations.json"
+        original_locations = locations.read_bytes()
+        config = json.loads(original_locations)
+        config["directory_roots"]["local"] = str(self.root / "elsewhere")
+        locations.write_text(json.dumps(config))
+        self.assertEqual(self._run("review", prep_id, "--propose")[0], 1)
+        locations.write_bytes(original_locations)
+        self.assertEqual(self._run("review", prep_id, "--propose")[0], 0)
+
+        candidate = next((state / "preparations" / prep_id / "material").iterdir())
+        args = ("review", prep_id, "--approve", "alpha", "--confirm", prep_id, "--write-desired")
+        (candidate / "SKILL.md").write_text("---\nname: alpha\n---\nDifferent\n")
+        self.assertEqual(self._run(*args)[0], 1)
+        candidate.rename(candidate.with_name("missing"))
+        self.assertEqual(self._run(*args)[0], 1)
+        self.assertFalse((state / "reviews.json").exists())
+        self.assertEqual(desired.read_bytes(), original)
+
+    def test_review_excludes_archived_skills_and_refuses_former_name_collisions(self) -> None:
+        self.assertEqual(self._run("review", "local", "--write-desired")[0], 0)
+        desired = self.cfg / "desired.json"
+        doc = json.loads(desired.read_bytes())
+        doc["library"]["alpha"].update(
+            state="archived", archive_reason="retired", former_names=["beta"]
+        )
+        desired.write_text(json.dumps(doc))
+        code, approved, _ = self._run("review", "local", "--write-desired")
+        self.assertEqual(code, 0, approved)
+        self.assertNotIn("unexposed_skills", cast(dict[str, object], approved["result"]))
+
+        (self.source / "beta").mkdir()
+        (self.source / "beta" / "SKILL.md").write_text("---\nname: beta\n---\nNew\n")
+        reviews = self.root / "state" / "agent-loadout" / "reviews.json"
+        previous = reviews.read_bytes(), desired.read_bytes()
+        for flag in ("--propose", "--write-desired"):
+            code, refused, _ = self._run("review", "local", "--approve", "beta", flag)
+            self.assertEqual(code, 1, refused)
+            self.assertEqual(
+                cast(dict[str, object], refused["error"])["path"], "library.alpha.former_names"
+            )
+        self.assertEqual((reviews.read_bytes(), desired.read_bytes()), previous)
+
+    def test_shared_group_requires_explicit_exposure(self) -> None:
+        path = self.cfg / "desired.json"
+        doc = json.loads(path.read_bytes())
+        doc["loadout"]["additions"]["shared"] = []
+        path.write_text(json.dumps(doc))
+        args = ("review", "local", "--write-desired", "--expose")
+        self.assertEqual(self._run(*args, "shared")[0], 1)
+        self.assertEqual(json.loads(path.read_bytes()), doc)
+
+        self.assertEqual(self._run(*args, "additions/shared")[0], 0)
+        group_only = json.loads(path.read_bytes())["loadout"]
+        self.assertEqual(group_only["shared"], [])
+        self.assertEqual(group_only["additions"]["shared"], ["alpha"])
+        self.assertEqual(self._run(*args, "loadout.shared")[0], 0)
+        global_view = json.loads(path.read_bytes())["loadout"]
+        self.assertEqual(global_view["shared"], ["alpha"])
+        self.assertEqual(global_view["additions"]["shared"], [])
+
+    def test_saved_plan_rechecks_selected_policy_and_reports_exact_changes(self) -> None:
+        review = self._run("review", "local", "--write-desired", "--expose", "shared")
+        self.assertEqual(review[0], 0, review)
+        code, planned, _ = self._run("plan")
+        self.assertEqual(code, 0, planned)
+        result = cast(dict[str, object], planned["result"])
+        apply = ("apply", "--plan", str(result["plan_id"]), "--confirm", str(result["plan_id"]))
+        self.assertEqual(
+            cast(dict[str, object], result["exposure_changes"])["shared"],
+            {"before": [], "after": ["alpha"]},
+        )
+        self.assertEqual(
+            cast(dict[str, object], result["binding_changes"])["claude"],
+            {
+                "before": None,
+                "after": {
+                    "path": str(self.home / ".claude" / "skills"),
+                    "view": "views/effective/claude",
+                },
+            },
+        )
+        for filename, key in (("desired.json", "loadout"), ("locations.json", "harness_bindings")):
+            path = self.cfg / filename
+            original = path.read_bytes()
+            data = json.loads(original)
+            if key == "loadout":
+                data[key]["shared"] = []
+            else:
+                del data[key]["claude"]
+            path.write_text(json.dumps(data))
+            code, refused, _ = self._run(*apply)
+            self.assertEqual(code, 1, refused)
+            self.assertEqual(cast(dict[str, object], refused["error"])["code"], "stale-plan")
+            self.assertFalse((self.home / ".agents" / "skills").is_symlink())
+            path.write_text(json.dumps(json.loads(original), sort_keys=True))
+        self.assertEqual(self._run(*apply)[0], 0)
+        (self.home / ".agents" / "skills").unlink()
+        _, status, _ = self._run("status")
+        self.assertEqual(cast(dict[str, object], status["result"])["state"], "drifted")
+        self.assertEqual(self._run("apply")[0], 1)
 
     def test_interactive_review_preserves_concurrent_desired_updates(self) -> None:
         # Prepare a second skill beta so we can simulate another Review writing desired.json
@@ -362,15 +538,37 @@ class CliWorkflowTests(unittest.TestCase):
         code, applied_empty, _ = self._run("apply", answer="y")
         self.assertEqual(code, 0, applied_empty)
 
-        # 4. Re-review with `--expose shared --write-desired` exposes alpha cleanly.
+        # 4. Re-review with `--expose shared --write-desired` writes human-ordered pretty JSON.
         code, exposed, _ = self._run(
             "review", "local", "--approve", "alpha", "--write-desired", "--expose", "shared"
         )
         self.assertEqual(code, 0, exposed)
-        desired_after = json.loads((self.cfg / "desired.json").read_bytes())
+        raw_desired = (self.cfg / "desired.json").read_bytes().decode("utf-8")
+        self.assertTrue(raw_desired.endswith("\n"))
+        self.assertGreater(raw_desired.count("\n"), 5)
+        desired_after = json.loads(raw_desired)
+        self.assertEqual(list(desired_after), ["schema_version", "sources", "loadout", "library"])
         self.assertEqual(desired_after["loadout"]["shared"], ["alpha"])
+        self.assertEqual(
+            list(desired_after["library"]["alpha"]),
+            ["provider", "path", "state", "tree_sha256"],
+        )
 
-        # 5. Plan reports `loadout_changed: True` and human summary prints `~ loadout exposure`.
+        # 5. `--propose` human output preserves the same human reading order.
+        out_propose = io.StringIO()
+        self.assertEqual(
+            main(
+                ["review", "local", "--propose"],
+                env=self.env,
+                stdout=out_propose,
+                stderr=io.StringIO(),
+            ),
+            0,
+        )
+        proposed_obj = json.loads(out_propose.getvalue())
+        self.assertEqual(list(proposed_obj), ["schema_version", "sources", "loadout", "library"])
+
+        # 6. Plan reports `loadout_changed: True` and human summary prints `~ loadout exposure`.
         code, plan_json, _ = self._run("plan")
         self.assertEqual(code, 0, plan_json)
         self.assertTrue(cast(dict[str, object], plan_json["result"])["loadout_changed"])
@@ -387,7 +585,7 @@ class CliWorkflowTests(unittest.TestCase):
         self.assertEqual(apply_code, 0, err_apply.getvalue())
         self.assertIn("~ loadout exposure updated", out_apply.getvalue())
 
-        # 6. `prepare` human output shows a copy-pasteable `Review with:` hint.
+        # 7. Check the Review hint and the stable JSON tree identity field.
         (self.source / "beta").mkdir(parents=True)
         (self.source / "beta" / "SKILL.md").write_bytes(b"---\nname: beta\n---\nBeta\n")
         out_prep = io.StringIO()
@@ -395,3 +593,8 @@ class CliWorkflowTests(unittest.TestCase):
             main(["prepare", "local"], env=self.env, stdout=out_prep, stderr=io.StringIO()), 0
         )
         self.assertIn("Review with: agent-loadout review ", out_prep.getvalue())
+
+        alpha_sha = desired_after["library"]["alpha"]["tree_sha256"]
+        code, revoked, _ = self._run("revoke", alpha_sha, "--reason", "retired")
+        self.assertEqual(code, 0, revoked)
+        self.assertEqual(cast(dict[str, object], revoked["result"])["tree_sha256"], alpha_sha)

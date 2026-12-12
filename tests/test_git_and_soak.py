@@ -5,20 +5,25 @@ Tests for review/observations.py soak ledger, sources/git.py streaming, and Git 
 import io
 import json
 import os
+import shlex
+import shutil
 import stat
 import subprocess
 import tempfile
 import unittest
+from contextlib import chdir
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
 from agent_loadout.cli import main
-from agent_loadout.core.config import parse_desired, parse_locations
+from agent_loadout.cli.output import CheckedPayload
+from agent_loadout.core.config import desired_document, parse_desired, parse_locations
 from agent_loadout.core.errors import ErrorCode, LoadoutError
 from agent_loadout.core.model import (
     DesiredPolicy,
+    GitPolicy,
     GitProvenance,
     MachineBindings,
     SkillInspection,
@@ -44,6 +49,7 @@ from agent_loadout.review.preparations import (
     approve_preparation,
     prepare_directory,
     prepare_git,
+    propose_desired,
 )
 from agent_loadout.review.reviews import RevocationFact, append_revocation
 from agent_loadout.sources.git import (
@@ -51,6 +57,7 @@ from agent_loadout.sources.git import (
     extract_git_skill,
     observe_git_skill,
     repo_cache_path,
+    resolve_remote_head,
     scan_git_skills,
 )
 from agent_loadout.sources.reader import inspect_skill, observe_directory_skill
@@ -243,6 +250,36 @@ class GitSourceTests(unittest.TestCase):
         self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
         self.assertEqual(env["HOME"], "/nonexistent")
 
+    def test_remote_head_ignores_caller_git_config_and_preserves_path_lookup(self) -> None:
+        revision = _seed_bare_repo(
+            self.cache_dir,
+            self.work_dir,
+            {"skills/reviewer/SKILL.md": (b"---\nname: reviewer\n---\n", 0o644)},
+        )
+        _git(self.cache_dir, "symbolic-ref", "HEAD", "refs/heads/main")
+        repository = self.cache_dir.as_uri()
+        redirect = (self.root / "missing.git").as_uri()
+        _git(self.work_dir, "config", f"url.{redirect}.insteadOf", repository)
+
+        # Run real Git; the shim allows only file transport so no network is possible.
+        git = shutil.which("git")
+        assert git is not None
+        tools = self.root / "tools"
+        (tools / "alias-target").mkdir(parents=True)
+        (tools / "bin").mkdir()
+        shim = tools / "bin" / "git"
+        git = shlex.quote(os.path.join(os.getcwd(), git))
+        shim.write_text(f'#!/bin/sh\nexport GIT_ALLOW_PROTOCOL=file\nexec {git} "$@"\n')
+        shim.chmod(0o755)
+        (self.work_dir / "alias").symlink_to(tools / "alias-target")
+        (self.work_dir / "git").symlink_to(shim)
+
+        caller = self.work_dir.rename(self.root / "caller:repository")
+        with chdir(caller):
+            for path in ("alias/../bin", ""):
+                with self.subTest(path=path), patch.dict(os.environ, {"PATH": path}):
+                    self.assertEqual(resolve_remote_head(repository), revision)
+
     def test_git_tree_hash_matches_legacy_directory_v2_and_extraction_parity(self) -> None:
         rev = _seed_bare_repo(
             self.cache_dir,
@@ -411,6 +448,325 @@ class GitLifecycleTests(unittest.TestCase):
         assert isinstance(locations, MachineBindings), locations
         return desired, locations
 
+    def _check(self, *args: str) -> tuple[int, dict[str, object]]:
+        out = io.StringIO()
+        code = main(["--json", "check", *args], env=self.env, stdout=out, stderr=io.StringIO())
+        return code, cast(dict[str, object], json.loads(out.getvalue()))
+
+    def _checked(self, *args: str) -> CheckedPayload:
+        code, payload = self._check(*args)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["output_version"], 1)
+        return cast(CheckedPayload, payload["result"])
+
+    def _select(self, revision: str) -> None:
+        desired, locations = self._write_configs(minimum_soak_seconds=0)
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            prep = prepare_git(guard, desired, "upstream", revision)
+            assert isinstance(prep, Preparation), prep
+            approved = approve_preparation(
+                guard,
+                desired,
+                locations,
+                prep.preparation_id,
+                [s.path for s in prep.skills],
+                write_desired=True,
+            )
+            assert isinstance(approved, ApprovalResult), approved
+
+    def test_check_classifies_exact_trees_moves_renames_removals_and_holds(self) -> None:
+        def skill(name: str) -> tuple[bytes, int]:
+            return f"---\nname: {name}\n---\n".encode(), 0o644
+
+        files = {
+            f"skills/{name}/SKILL.md": skill(name)
+            for name in ("changed", "gone", "held", "moved", "old", "previous", "stable")
+        }
+        files["skills/changed/examples/demo"] = (b"example", 0o644)
+        first = _seed_bare_repo(self.cache_dir, self.work_dir, files)
+        self._select(first)
+        config = json.loads(self.paths.desired_path.read_bytes())
+        config["library"]["held"]["retain_reason"] = "Incompatible workflow"
+        config["library"]["previous"]["renamed_to"] = "successor"
+        self.paths.desired_path.write_text(json.dumps(config))
+
+        files["skills/changed/examples/demo"] = (b"example", 0o755)
+        files["skills/held/new"] = (b"new", 0o644)
+        files["other/gone/SKILL.md"] = files.pop("skills/gone/SKILL.md")
+        files["skills/group/moved/SKILL.md"] = files.pop("skills/moved/SKILL.md")
+        files["skills/old/SKILL.md"] = skill("new")
+        del files["skills/previous/SKILL.md"]
+        files["skills/elsewhere/SKILL.md"] = skill("successor")
+        files["skills/extra/SKILL.md"] = skill("extra")
+        head = _seed_bare_repo(self.cache_dir, self.work_dir, files)
+
+        def snapshot() -> dict[Path, bytes]:
+            return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=head):
+            provider = self._checked("upstream")["providers"][0]
+            out = io.StringIO()
+            self.assertEqual(main(["check"], env=self.env, stdout=out), 0)
+        self.assertEqual(before, snapshot())
+        self.assertEqual(provider["pinned_revisions"], [first])
+        self.assertTrue(provider["update_available"])
+        self.assertIsNone(provider["observed_at"])
+        rows = {row["name"]: row for row in provider["skills"]}
+        self.assertEqual(
+            {n: row["status"] for n, row in rows.items()},
+            {
+                "changed": "changed",
+                "gone": "removed",
+                "held": "changed",
+                "moved": "moved",
+                "old": "renamed",
+                "previous": "renamed",
+                "stable": "unchanged",
+            },
+        )
+        self.assertEqual(rows["held"]["retain_reason"], "Incompatible workflow")
+        self.assertIsNone(rows["changed"]["retain_reason"])
+        self.assertIsNone(rows["gone"]["content_changed"])
+        self.assertIs(rows["moved"]["content_changed"], False)
+        for old, new in (("previous", "successor"), ("old", "new")):
+            successor = rows[old]["upstream"]
+            assert successor is not None
+            self.assertEqual(successor["name"], new)
+        unselected = provider["unselected"]
+        assert unselected is not None
+        self.assertEqual([s["name"] for s in unselected], ["extra"])
+        for text in (
+            "retained",
+            "Incompatible workflow",
+            "removed",
+            "-> successor",
+            "-> new",
+            "skills/group/moved",
+        ):
+            self.assertIn(text, out.getvalue())
+
+    def test_check_never_guesses_when_a_successor_is_missing_or_ambiguous(self) -> None:
+        first = _seed_bare_repo(
+            self.cache_dir,
+            self.work_dir,
+            {
+                f"skills/{name}/SKILL.md": (f"---\nname: {name}\n---\n".encode(), 0o644)
+                for name in ("alpha", "beta", "gamma", "gone")
+            },
+        )
+        self._select(first)
+        config = json.loads(self.paths.desired_path.read_bytes())
+        config["library"]["alpha"]["renamed_to"] = "new"
+        config["library"]["gone"]["renamed_to"] = "missing"
+        self.paths.desired_path.write_text(json.dumps(config))
+        head = _seed_bare_repo(
+            self.cache_dir,
+            self.work_dir,
+            {
+                "skills/beta/SKILL.md": (b"---\nname: new\n---\n", 0o644),
+                "skills/a/SKILL.md": (b"---\nname: gamma\n---\n", 0o644),
+                "skills/b/SKILL.md": (b"---\nname: gamma\n---\n", 0o644),
+            },
+        )
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=head):
+            rows = self._checked()["providers"][0]["skills"]
+        self.assertEqual([r["status"] for r in rows], ["ambiguous"] * 3 + ["removed"])
+        self.assertEqual(
+            [s["path"] for s in rows[2]["alternatives"]],
+            ["skills/a", "skills/b"],
+        )
+        self.assertEqual(rows[3]["renamed_to"], "missing")
+        self.assertIsNone(rows[3]["upstream"])
+
+    def test_check_handles_stale_and_competing_rename_evidence(self) -> None:
+        first = _seed_bare_repo(
+            self.cache_dir,
+            self.work_dir,
+            {"skills/a/SKILL.md": (b"---\nname: a\n---\n", 0o644)},
+        )
+        self._select(first)
+        config = json.loads(self.paths.desired_path.read_bytes())
+        config["library"]["a"]["renamed_to"] = "b"
+        self.paths.desired_path.write_text(json.dumps(config))
+        files = {"skills/a/SKILL.md": (b"---\nname: c\n---\n", 0o644)}
+        head = _seed_bare_repo(self.cache_dir, self.work_dir, files)
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=head):
+            row = self._checked()["providers"][0]["skills"][0]
+        self.assertEqual(row["status"], "renamed")
+        candidate = row["upstream"]
+        assert candidate is not None
+        self.assertEqual(candidate["name"], "c")
+        self.assertEqual(row["renamed_to"], "b")
+
+        files["skills/b/SKILL.md"] = (b"---\nname: b\n---\n", 0o644)
+        head = _seed_bare_repo(self.cache_dir, self.work_dir, files)
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=head):
+            row = self._checked()["providers"][0]["skills"][0]
+        self.assertEqual(row["status"], "ambiguous")
+        self.assertEqual([s["name"] for s in row["alternatives"]], ["b", "c"])
+
+    def test_check_distinguishes_revision_drift_from_a_skill_change(self) -> None:
+        files = {"skills/a/SKILL.md": (b"---\nname: a\n---\n", 0o644)}
+        first = _seed_bare_repo(self.cache_dir, self.work_dir, files)
+        self._select(first)
+        files["docs/README"] = (b"unrelated", 0o644)
+        head = _seed_bare_repo(self.cache_dir, self.work_dir, files)
+
+        for revision, drift in ((first, False), (head, True)):
+            with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=revision):
+                provider = self._checked()["providers"][0]
+                out = io.StringIO()
+                self.assertEqual(main(["check"], env=self.env, stdout=out), 0)
+            self.assertEqual(provider["update_available"], drift)
+            self.assertEqual(provider["skills"][0]["status"], "unchanged")
+            self.assertEqual("revision differs" in out.getvalue(), drift)
+            self.assertNotIn("agent-loadout prepare", out.getvalue())
+
+    def test_check_fetch_inspects_only_the_advertised_commit_without_persistent_writes(
+        self,
+    ) -> None:
+        remote = self.root / "remote.git"
+        first = _seed_bare_repo(
+            remote, self.work_dir, {"skills/a/SKILL.md": (b"---\nname: a\n---\n", 0o644)}
+        )
+        _git(remote, "symbolic-ref", "HEAD", "refs/heads/main")
+        self._write_configs(minimum_soak_seconds=3600)
+        doc = json.loads(self.paths.desired_path.read_bytes())
+        doc["library"]["a"] = {
+            "provider": "upstream",
+            "revision": "a" * 40,
+            "state": "available",
+            "path": "skills/a",
+            "tree_sha256": "b" * 64,
+            "retain_reason": "Waiting for review",
+        }
+        self.paths.desired_path.write_text(json.dumps(doc))
+        env = build_hardened_git_env()
+        env.update(
+            GIT_ALLOW_PROTOCOL="file",
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0=f"url.{remote.as_uri()}.insteadOf",
+            GIT_CONFIG_VALUE_0=_REPO_URL,
+        )
+        scratch = self.root / "temporary"
+        scratch.mkdir()
+        with (
+            patch("agent_loadout.sources.git.build_hardened_git_env", return_value=env),
+            patch.object(tempfile, "tempdir", str(scratch)),
+        ):
+            provider = self._checked()["providers"][0]
+            self.assertEqual(provider["upstream_head"], first)
+            self.assertIsNone(provider["unselected"])
+            row = provider["skills"][0]
+            self.assertEqual(row["status"], "not_inspected")
+            self.assertEqual(row["retain_reason"], "Waiting for review")
+
+            _seed_bare_repo(remote, self.work_dir, {"README": (b"moved HEAD", 0o644)})
+            with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=first):
+                provider = self._checked("upstream", "--fetch")["providers"][0]
+            self.assertEqual(provider["skills"][0]["status"], "changed")
+            self.assertIsNone(provider["observed_at"])
+            with patch("agent_loadout.cli.commands.resolve_remote_head", return_value="c" * 40):
+                code, refused = self._check("--fetch")
+            self.assertEqual(code, 1, refused)
+
+        self.assertEqual(list(scratch.iterdir()), [])
+        for path in (self.paths.state_root, self.paths.data_root, self.paths.cache_root):
+            self.assertFalse(path.exists())
+        self.assertEqual(json.loads(self.paths.desired_path.read_bytes()), doc)
+
+    def test_unreadable_head_is_not_reported_as_removal(self) -> None:
+        first = _seed_bare_repo(
+            self.cache_dir,
+            self.work_dir,
+            {"skills/a/SKILL.md": (b"---\nname: a\n---\n", 0o644)},
+        )
+        self._select(first)
+        head = _seed_bare_repo(
+            self.cache_dir,
+            self.work_dir,
+            {"other": (b"file", 0o644)},
+            symlinks={"skills/a/SKILL.md": "../../other"},
+        )
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=head):
+            code, refused = self._check()
+        self.assertEqual(code, 1)
+        self.assertEqual(cast(dict[str, object], refused["error"])["code"], "unsafe-tree")
+        self.assertNotIn("result", refused)
+
+    def test_discovery_rejects_invalid_markers_only_inside_configured_roots(self) -> None:
+        files = {
+            "skills/a/SKILL.md": (b"---\nname: a\n---\n", 0o644),
+            "other/\udcff/SKILL.md": (b"outside", 0o644),
+            "skills/\udcff/not-SKILL.md": (b"not a marker", 0o644),
+        }
+        head = _seed_bare_repo(self.cache_dir, self.work_dir, files)
+        self._write_configs(minimum_soak_seconds=0)
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=head):
+            items = self._checked()["providers"][0]["unselected"]
+            assert items is not None
+            self.assertEqual([s["name"] for s in items], ["a"])
+
+        for path in ("skills/b/SKILL.md/body", "skills/\udcff/SKILL.md"):
+            with self.subTest(path=path):
+                head = _seed_bare_repo(
+                    self.cache_dir, self.work_dir, {**files, path: (b"invalid", 0o644)}
+                )
+                with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=head):
+                    code, refused = self._check()
+                self.assertEqual(code, 1)
+                self.assertEqual(cast(dict[str, object], refused["error"])["code"], "unsafe-tree")
+
+    def test_check_distinguishes_an_absent_cache_from_a_broken_one(self) -> None:
+        self._write_configs(minimum_soak_seconds=0)
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value="d" * 40):
+            self.assertIsNone(self._checked()["providers"][0]["unselected"])
+            self.paths.cache_root.mkdir(parents=True)
+            self.paths.git_cache_dir.write_text("not a directory")
+            code, refused = self._check()
+        self.assertEqual(code, 1)
+        self.assertEqual(cast(dict[str, object], refused["error"])["code"], "io-failure")
+
+    def test_update_notes_survive_reexposure_but_not_a_new_revision(self) -> None:
+        rev = _seed_bare_repo(
+            self.cache_dir,
+            self.work_dir,
+            {"skills/a/SKILL.md": (b"---\nname: a\n---\n", 0o644)},
+        )
+        self._select(rev)
+        doc = json.loads(self.paths.desired_path.read_bytes())
+        original_plan = build_publish_plan(self.paths, *self._load_selected_config(doc))
+        assert isinstance(original_plan, Plan), original_plan
+        doc["library"]["a"].update(retain_reason="Stay here", renamed_to="b")
+        desired, locations = self._load_selected_config(doc)
+        plan = build_publish_plan(self.paths, desired, locations)
+        self.assertEqual(plan, original_plan)
+        policy = desired.providers["upstream"]
+        assert isinstance(policy, GitPolicy)
+        subject = original_plan.target_descriptor.subjects["a"]
+        same = propose_desired(desired, locations, [subject], expose="shared")
+        assert isinstance(same, DesiredPolicy), same
+        self.assertEqual(same.providers["upstream"], policy)
+        new = SkillSubject(
+            "a", "upstream", GitProvenance(_REPO_URL, "f" * 40, "skills/a"), subject.tree
+        )
+        updated = propose_desired(desired, locations, [new])
+        assert isinstance(updated, DesiredPolicy), updated
+        library = cast(dict[str, dict[str, object]], desired_document(updated)["library"])
+        self.assertNotIn("retain_reason", library["a"])
+        self.assertNotIn("renamed_to", library["a"])
+
+    def _load_selected_config(
+        self, doc: dict[str, object]
+    ) -> tuple[DesiredPolicy, MachineBindings]:
+        desired = parse_desired(json.dumps(doc))
+        assert isinstance(desired, DesiredPolicy), desired
+        locations = parse_locations(self.paths.locations_path.read_bytes(), desired)
+        assert isinstance(locations, MachineBindings), locations
+        return desired, locations
+
     def test_soak_blocks_early_approval_then_publishes_and_verifies_after_soak(self) -> None:
         rev = _seed_bare_repo(
             self.cache_dir,
@@ -537,6 +893,48 @@ class GitLifecycleTests(unittest.TestCase):
             assert isinstance(blocked, LoadoutError)
             self.assertEqual(blocked.code, ErrorCode.REVOKED)
 
+    def test_git_approval_durably_advances_clock_floor(self) -> None:
+        revision = _seed_bare_repo(
+            self.cache_dir,
+            self.work_dir,
+            {
+                "skills/alpha/SKILL.md": (b"---\nname: alpha\n---\n", 0o644),
+                "skills/beta/SKILL.md": (b"---\nname: beta\n---\n", 0o644),
+            },
+        )
+        desired, locations = self._write_configs(minimum_soak_seconds=3600)
+        observed_at = datetime(2026, 7, 1, tzinfo=UTC)
+        rolled_back_at = observed_at + timedelta(hours=1)
+        approved_at = observed_at + timedelta(hours=2)
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            prep = prepare_git(guard, desired, "upstream", revision, now=observed_at)
+            assert isinstance(prep, Preparation), prep
+            first = approve_preparation(
+                guard, desired, locations, prep.preparation_id, ("alpha",), now=approved_at
+            )
+            assert isinstance(first, ApprovalResult), first
+
+        ledger = load_observations(self.paths.observations_path)
+        assert isinstance(ledger, ObservationLedger), ledger
+        observation = ledger.get(_REPO_URL, revision)
+        assert observation is not None
+        self.assertEqual(observation.first_observed_at, "2026-07-01T00:00:00Z")
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            blocked = approve_preparation(
+                guard, desired, locations, prep.preparation_id, ("beta",), now=rolled_back_at
+            )
+            assert isinstance(blocked, LoadoutError), blocked
+            self.assertEqual(blocked.code, ErrorCode.SOAK_NOT_MET)
+
+            accepted = approve_preparation(
+                guard, desired, locations, prep.preparation_id, ("beta",), now=approved_at
+            )
+            assert isinstance(accepted, ApprovalResult), accepted
+
     def test_cli_git_prepare_status_soak_and_publish(self) -> None:
         rev = _seed_bare_repo(
             self.cache_dir,
@@ -618,5 +1016,21 @@ class GitLifecycleTests(unittest.TestCase):
             out_human = io.StringIO()
             code = main(["check", "upstream"], env=self.env, stdout=out_human, stderr=io.StringIO())
         self.assertEqual(code, 0)
-        self.assertIn("update", out_human.getvalue())
+        self.assertIn("agent-loadout check upstream --fetch", out_human.getvalue())
         self.assertIn(newer, out_human.getvalue())
+
+        cfg_doc["library"]["other"] = {
+            **cfg_doc["library"]["helper"],
+            "path": "skills/other",
+            "revision": newer,
+        }
+        (self.cfg / "desired.json").write_bytes(json.dumps(cfg_doc).encode("utf-8"))
+
+        with patch("agent_loadout.cli.commands.resolve_remote_head", return_value=newer):
+            code, checked_mixed = run_cli("check", "upstream")
+        self.assertEqual(code, 0, checked_mixed)
+        items = cast(
+            list[dict[str, object]], cast(dict[str, object], checked_mixed["result"])["providers"]
+        )
+        self.assertEqual(items[0]["pinned_revisions"], sorted([rev, newer]))
+        self.assertTrue(items[0]["update_available"])

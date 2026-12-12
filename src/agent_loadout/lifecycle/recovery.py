@@ -2,10 +2,12 @@
 Idempotent crash Recovery, offline installation verification, and confirmed Prune.
 """
 
+import errno
 import os
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from itertools import chain
 from pathlib import Path
 from typing import Literal
 
@@ -518,8 +520,17 @@ def _abandon_revoked_attempt(
         return detached
 
     try:
-        all_links = tuple({link.path: link for link in (*before_links, *target_links)}.values())
-        apply_link_delta(all_links, ())
+        # An interruption can leave either managed target at a retargeted path.
+        for link in chain(before_links, target_links):
+            try:
+                actual = os.readlink(link.path)
+            except OSError as exc:
+                if exc.errno not in (errno.ENOENT, errno.ENOTDIR, errno.EINVAL):
+                    raise
+                continue
+            if actual == link.target:
+                link.path.unlink(missing_ok=True)
+
         if paths.current_path.is_symlink() or paths.current_path.exists():
             paths.current_path.unlink()
         _remove_unused_publication_link(paths, journal)

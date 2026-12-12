@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 from agent_loadout.core.config import parse_desired, parse_locations
 from agent_loadout.core.errors import ErrorCode, LoadoutError
@@ -18,7 +19,9 @@ from agent_loadout.lifecycle.plans import (
     Plan,
     build_publish_plan,
     build_rollback_plan,
+    encode_plan,
     load_plan,
+    parse_plan,
     save_plan,
     summarise_plan,
 )
@@ -180,6 +183,43 @@ class LifecycleAndRecoveryTests(unittest.TestCase):
             result = execute_plan(guard, plan)
             assert isinstance(result, PublishResult), result
             return result
+
+    def test_empty_first_publish_and_saved_noop_leave_one_verified_publication(self) -> None:
+        desired, locations = self._load_config()
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            first = build_publish_plan(self.paths, desired, locations)
+            assert isinstance(first, Plan), first
+            self.assertIsInstance(execute_plan(guard, first), PublishResult)
+            self.assertIsInstance(verify_installation(self.paths), VerificationReport)
+
+            same = build_publish_plan(self.paths, desired, locations)
+            assert isinstance(same, Plan), same
+            self.assertIsInstance(save_plan(guard, same), Path)
+            saved = load_plan(self.paths, same.plan_id)
+            assert isinstance(saved, Plan), saved
+            previous = self.paths.publications_path.read_bytes()
+            self.assertIsNone(execute_plan(guard, saved))
+            self.assertEqual(self.paths.publications_path.read_bytes(), previous)
+
+    def test_pruned_rollback_cannot_rebuild_even_if_source_matches(self) -> None:
+        old = b"---\nname: alpha\n---\nOld\n"
+        first = self._publish_skill_version(old)
+        latest = self._publish_skill_version(b"---\nname: alpha\n---\nNew\n")
+        plan = build_rollback_plan(self.paths)
+        assert isinstance(plan, Plan), plan
+        (self.source / "alpha" / "SKILL.md").write_bytes(old)
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            prune = plan_prune(self.paths, keep_recent=1)
+            assert isinstance(prune, PrunePlan), prune
+            self.assertIsInstance(apply_prune(guard, prune), PruneResult)
+            self.assertIsInstance(execute_plan(guard, plan), LoadoutError)
+
+        self.assertFalse((self.paths.generations_dir / first.publication.generation_id).exists())
+        report = verify_installation(self.paths)
+        assert isinstance(report, VerificationReport), report
+        self.assertEqual(report.publication_id, latest.publication.publication_id)
 
     def test_publish_update_rollback_verify_revocation_and_prune(self) -> None:
         first = self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
@@ -610,9 +650,149 @@ class LifecycleAndRecoveryTests(unittest.TestCase):
         plan = build_publish_plan(self.paths, desired, locations)
         assert isinstance(plan, Plan), plan
         summary = summarise_plan(self.paths, plan)
+        assert not isinstance(summary, LoadoutError), summary
         self.assertEqual(summary.added_skills, ())
         self.assertEqual(summary.removed_skills, ())
         self.assertEqual(summary.changed_skills, ())
         self.assertFalse(summary.bindings_changed)
         self.assertTrue(summary.loadout_changed)
         self.assertFalse(summary.is_noop)
+
+    def test_parse_plan_reports_nested_target_generation_diagnostic_path(self) -> None:
+        self._publish_skill_version(b"---\nname: alpha\n---\nVersion 1\n")
+        desired, locations = self._write_config(shared=["alpha"], claude=[])
+        plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(plan, Plan), plan
+
+        raw = cast(dict[str, object], json.loads(encode_plan(plan).decode("utf-8")))
+        target_gen = cast(dict[str, object], raw["target_generation"])
+        loadout = cast(dict[str, object], target_gen["loadout"])
+        loadout["shared"] = ["absent-skill"]
+
+        err = parse_plan(json.dumps(raw))
+        assert isinstance(err, LoadoutError)
+        self.assertEqual(err.code, ErrorCode.INVALID_POLICY)
+        self.assertEqual(err.path, "plan.target_generation.loadout")
+
+    def test_abandon_revoked_before_harness_retarget_allows_clean_republish(self) -> None:
+        self._abandon_revoked_retarget(retargeted=False)
+
+    def test_abandon_revoked_after_harness_retarget_preserves_foreign_symlink(self) -> None:
+        self._abandon_revoked_retarget(retargeted=True)
+
+    def test_abandon_revoked_preserves_foreign_file_at_retargeted_path(self) -> None:
+        self._abandon_revoked_retarget(retargeted=True, foreign_file=True)
+
+    def _abandon_revoked_retarget(self, *, retargeted: bool, foreign_file: bool = False) -> None:
+        from signal import SIGKILL
+
+        first = self._publish_skill_version(b"---\nname: alpha\n---\nRevoked\n")
+        managed = self.home / ".agents" / "skills"
+        foreign = self.home / ".claude" / "skills"
+        before_target = self.paths.current_path / "views" / "shared"
+        after_target = self.paths.current_path / "views" / "effective" / "claude"
+        bindings: dict[str, object] = {
+            "shared": {
+                "path": str(managed),
+                "view": {"kind": "effective", "addition_set": "claude"},
+            },
+            "claude": {
+                "path": str(foreign),
+                "view": {"kind": "shared"},
+            },
+        }
+        desired, locations = self._write_config(
+            shared=["alpha"], claude=[], extra_bindings=bindings
+        )
+        plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(plan, Plan), plan
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            self.assertIsInstance(save_plan(guard, plan), Path)
+
+        fault = _FAULT_HARNESS
+        if not retargeted:
+            fault = (
+                """
+import os, signal, sys
+
+def interrupt_retarget(event, args):
+    if event == "os.symlink" and args[0] == sys.argv[3]:
+        os.kill(os.getpid(), signal.SIGKILL)
+
+sys.addaudithook(interrupt_retarget)
+"""
+                + fault
+            )
+
+        killed = subprocess.run(
+            [sys.executable, "-c", fault, "before", plan.plan_id, str(after_target)],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(killed.returncode, -SIGKILL, killed.stderr)
+        pending = find_in_progress_journal(self.paths)
+        assert pending is not None and not isinstance(pending, LoadoutError), pending
+        assert pending.target_publication_id is not None
+        self.assertEqual(
+            os.readlink(self.paths.current_path), f"publications/{first.publication.publication_id}"
+        )
+        self.assertEqual(os.readlink(managed), str(after_target if retargeted else before_target))
+
+        foreign.unlink()
+        foreign_target = self.root / "unmanaged-skills"
+        if foreign_file:
+            foreign.write_bytes(b"unmanaged")
+        else:
+            foreign.symlink_to(foreign_target)
+
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            revoked = append_revocation(
+                guard,
+                RevocationFact(
+                    tree=plan.target_descriptor.subjects["alpha"].tree,
+                    reason="compromised predecessor",
+                    recorded_at="2026-12-04T00:00:00Z",
+                ),
+            )
+            assert not isinstance(revoked, LoadoutError), revoked
+            abandoned = recover_interrupted(
+                guard, confirm_attempt_id=pending.attempt_id, abandon_revoked=True
+            )
+            assert isinstance(abandoned, RecoveryResult), abandoned
+            self.assertEqual(abandoned.outcome, "abandoned")
+
+        self.assertFalse(managed.exists(follow_symlinks=False))
+        self.assertFalse(self.paths.current_path.exists(follow_symlinks=False))
+        self.assertIsNone(find_in_progress_journal(self.paths))
+        abandoned_link = self.paths.publications_dir / pending.target_publication_id
+        self.assertFalse(abandoned_link.exists(follow_symlinks=False))
+        history = load_publication_history(self.paths)
+        assert not isinstance(history, LoadoutError), history
+        self.assertEqual(history.records, (first.publication,))
+        self.assertEqual(history.detached_after, first.publication.publication_id)
+
+        desired_doc = json.loads(self.paths.desired_path.read_bytes())
+        desired_doc["library"] = {}
+        self.paths.desired_path.write_text(json.dumps(desired_doc), encoding="utf-8")
+        desired, locations = self._write_config(
+            shared=[], claude=[], extra_bindings={"shared": bindings["shared"]}
+        )
+        clean_plan = build_publish_plan(self.paths, desired, locations)
+        assert isinstance(clean_plan, Plan), clean_plan
+        with hold_locks(self.paths) as guard:
+            assert isinstance(guard, LockGuard)
+            republished = execute_plan(guard, clean_plan)
+            assert isinstance(republished, PublishResult), republished
+
+        self.assertIsInstance(verify_installation(self.paths), VerificationReport)
+        self.assertEqual(os.readlink(managed), str(after_target))
+        self.assertFalse((managed / "alpha").exists())
+        if foreign_file:
+            self.assertEqual(foreign.read_bytes(), b"unmanaged")
+        else:
+            self.assertEqual(os.readlink(foreign), str(foreign_target))

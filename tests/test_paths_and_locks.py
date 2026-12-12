@@ -2,11 +2,13 @@
 Tests for XDG path resolution, two-lock exclusion, and checked filesystem operations.
 """
 
+import errno
 import os
 import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from agent_loadout.core.errors import ErrorCode, LoadoutError
 from agent_loadout.core.integrity import DirectoryHashConsumer, FileHashConsumer
@@ -56,6 +58,26 @@ class PathsTests(unittest.TestCase):
         bad_xdg = resolve_paths({"HOME": "/home/example", "XDG_DATA_HOME": "/a/../b"})
         assert isinstance(bad_xdg, LoadoutError)
         self.assertEqual((bad_xdg.code, bad_xdg.path), (ErrorCode.INVALID_POLICY, "XDG_DATA_HOME"))
+
+    def test_overlapping_xdg_roots_are_refused(self) -> None:
+        env = {
+            "HOME": "/home/example",
+            "XDG_CONFIG_HOME": "/srv/config",
+            "XDG_STATE_HOME": "/srv/state",
+            "XDG_CACHE_HOME": "/srv/cache",
+            "XDG_DATA_HOME": "/srv/data",
+        }
+        paths = resolve_paths(env)
+        assert isinstance(paths, ResolvedPaths)
+
+        for var, value in (
+            ("XDG_STATE_HOME", str(paths.generations_dir)),
+            ("XDG_CACHE_HOME", env["XDG_DATA_HOME"]),
+        ):
+            with self.subTest(var=var):
+                refused = resolve_paths({**env, var: value})
+                assert isinstance(refused, LoadoutError)
+                self.assertEqual(refused.code, ErrorCode.INVALID_POLICY)
 
 
 class LocksTests(unittest.TestCase):
@@ -194,6 +216,51 @@ class FilesystemPrimitivesTests(unittest.TestCase):
             remove_tree_no_follow(dest)
             self.assertFalse(dest.exists())
             remove_tree_no_follow(skill)
+
+    def test_remove_tree_closes_descriptors_when_listing_fails(self) -> None:
+        real_listdir = os.listdir
+
+        def check_failure(tree: Path, fail_at: Path) -> None:
+            failure = OSError(errno.EIO, "directory listing failed")
+            listed: list[int] = []
+            leaked: list[int] = []
+            failed_directory = fail_at.stat()
+
+            def fail_listing(fd: int) -> list[str]:
+                listed.append(fd)
+                if os.path.samestat(os.fstat(fd), failed_directory):
+                    raise failure
+                return real_listdir(fd)
+
+            try:
+                with (
+                    patch("os.listdir", side_effect=fail_listing),
+                    self.assertRaises(OSError) as raised,
+                ):
+                    remove_tree_no_follow(tree)
+            finally:
+                for fd in listed:
+                    try:
+                        os.fstat(fd)
+                    except OSError as exc:
+                        if exc.errno != errno.EBADF:
+                            raise
+                    else:
+                        os.close(fd)
+                        leaked.append(fd)
+
+            self.assertIs(raised.exception, failure)
+            self.assertEqual(leaked, [])
+
+        for fail_nested in (False, True):
+            with self.subTest(fail_nested=fail_nested), tempfile.TemporaryDirectory() as directory:
+                tree = Path(directory) / "tree"
+                child = tree / "child"
+                child.mkdir(parents=True)
+                check_failure(tree, child if fail_nested else tree)
+                self.assertTrue(child.is_dir())
+                remove_tree_no_follow(tree)
+                self.assertFalse(tree.exists())
 
     def test_scan_directory_skills_stops_at_skill_roots_and_refuses_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -4,34 +4,26 @@ JSON payload builders and human terminal formatters for the Agent Loadout CLI.
 
 import json
 from collections.abc import Sequence
-from datetime import timedelta
 from typing import Literal, NotRequired, TextIO, TypedDict, assert_never
 
-from ..core.config import encode_desired, parse_desired
+from ..core.config import desired_document
 from ..core.errors import LoadoutError
-from ..core.model import (
-    DesiredPolicy,
-    DirectoryPolicy,
-    DirectoryProvenance,
-    GitPolicy,
-    GitProvenance,
-)
-from ..core.paths import ResolvedPaths
+from ..core.integrity import canonical_mode
+from ..core.model import DirectoryProvenance, GitProvenance, HarnessBinding, SkillSubject
 from ..core.records import encode_canonical_json
-from ..lifecycle.plans import Plan, PlanIntent, summarise_plan
-from ..lifecycle.publications import observed_current
+from ..lifecycle.generations import view_relative_path
+from ..lifecycle.plans import Plan, PlanIntent, PlanSummary
 from ..lifecycle.publish import PublishResult
 from ..lifecycle.recovery import RecoveryResult
-from ..review.observations import load_observations, remaining_soak
 from ..review.preparations import (
     ApprovalResult,
     DirectoryPreparationSource,
     GitPreparationSource,
     Preparation,
-    PreparedSkill,
-    propose_desired,
-    resolve_selection,
+    SkillComparison,
 )
+from ..review.updates import UpdateReport, UpdateStatus
+from ..sources.git import GitSkill
 
 
 class PendingSoakItem(TypedDict):
@@ -104,6 +96,25 @@ type StatusPayload = (
 )
 
 
+class UpstreamCandidate(TypedDict):
+    name: str
+    path: str
+    tree_sha256: str
+
+
+class CheckedSkillItem(TypedDict):
+    name: str
+    path: str
+    revision: str
+    tree_sha256: str
+    status: UpdateStatus
+    content_changed: bool | None
+    upstream: UpstreamCandidate | None
+    alternatives: list[UpstreamCandidate]
+    retain_reason: str | None
+    renamed_to: str | None
+
+
 class CheckedProviderItem(TypedDict):
     """
     Upstream HEAD comparison for one configured Git Provider.
@@ -116,6 +127,8 @@ class CheckedProviderItem(TypedDict):
     update_available: bool
     observed_at: str | None
     remaining_soak_seconds: int | None
+    skills: list[CheckedSkillItem]
+    unselected: list[UpstreamCandidate] | None
 
 
 class CheckedPayload(TypedDict):
@@ -139,6 +152,7 @@ class PreparedSkillItem(TypedDict):
     tree_sha256: str
     changed_files: list[str]
     previous_provenance: NotRequired[str]
+    diff: NotRequired[list[str]]
 
 
 class PreparedPayload(TypedDict):
@@ -183,6 +197,7 @@ class ApprovedPayload(TypedDict):
     wrote_desired: bool
     approvals: list[ApprovalItem]
     desired: dict[str, object]
+    unexposed_skills: NotRequired[list[str]]
 
 
 class ProposedPayload(TypedDict):
@@ -206,6 +221,16 @@ class RevokedPayload(TypedDict):
     reason: str
 
 
+class BindingItem(TypedDict):
+    path: str
+    view: str
+
+
+class Change[T](TypedDict):
+    before: T | None
+    after: T | None
+
+
 class SavedPlanPayload(TypedDict):
     """
     Payload for `agent-loadout plan`.
@@ -220,6 +245,8 @@ class SavedPlanPayload(TypedDict):
     changed_skills: list[str]
     bindings_changed: bool
     loadout_changed: bool
+    exposure_changes: dict[str, Change[tuple[str, ...]]]
+    binding_changes: dict[str, Change[BindingItem]]
     is_noop: bool
 
 
@@ -320,73 +347,86 @@ type CommandPayload = (
 )
 
 
-def propose_payload(
-    desired: DesiredPolicy,
-    prep: Preparation,
-    selectors: Sequence[str],
+def checked_provider(
+    name: str,
+    repository: str,
+    head: str,
+    report: UpdateReport,
     *,
-    expose: str | None = None,
-) -> ProposedPayload | LoadoutError:
+    observed_at: str | None,
+    remaining_soak_seconds: int | None,
+) -> CheckedProviderItem:
     """
-    Build the read-only --propose payload for selected Skills in a Preparation.
+    Keep the v1 revision comparison independent of per-Skill content and operator intent.
     """
-    chosen = resolve_selection(prep, selectors)
-    if isinstance(chosen, LoadoutError):
-        return chosen
-
-    proposed = propose_desired(desired, [item.subject for item in chosen], expose=expose)
-    if isinstance(proposed, LoadoutError):
-        return proposed
+    pinned = sorted({row.entry.selection.revision for row in report.skills})
+    skills: list[CheckedSkillItem] = []
+    for row in report.skills:
+        selection = row.entry.selection
+        skills.append(
+            {
+                "name": row.name,
+                "path": selection.path,
+                "revision": selection.revision,
+                "tree_sha256": row.entry.tree_sha256,
+                "status": row.status,
+                "content_changed": row.content_changed,
+                "upstream": _candidate(row.upstream) if row.upstream is not None else None,
+                "alternatives": [_candidate(item) for item in row.alternatives],
+                "retain_reason": selection.retain_reason,
+                "renamed_to": selection.renamed_to,
+            }
+        )
 
     return {
-        "kind": "proposed",
-        "preparation_id": prep.preparation_id,
-        "desired": json.loads(encode_desired(proposed)),
+        "provider": name,
+        "repository": repository,
+        "pinned_revisions": pinned,
+        "upstream_head": head,
+        "update_available": pinned != [head],
+        "observed_at": observed_at,
+        "remaining_soak_seconds": remaining_soak_seconds,
+        "skills": skills,
+        "unselected": (
+            None if report.unselected is None else [_candidate(item) for item in report.unselected]
+        ),
     }
 
 
 def preparation_payload(
-    prep: Preparation, *, paths: ResolvedPaths, desired: DesiredPolicy
+    prep: Preparation,
+    rows: Sequence[SkillComparison],
+    soak_remaining: int | None,
+    *,
+    show_diff: bool,
 ) -> PreparedPayload:
     """
-    Build the canonical payload for `agent-loadout prepare`.
+    Render a locked comparison snapshot without consulting live files.
     """
     source_obj: dict[str, str]
-    soak_remaining: int | None = None
     match prep.source:
         case DirectoryPreparationSource(root=root):
             source_obj = {"kind": "directory", "root": root}
         case GitPreparationSource(repository=repository, revision=revision):
             source_obj = {"kind": "git", "repository": repository, "revision": revision}
-            policy = desired.providers.get(prep.provider)
-            ledger = load_observations(paths.observations_path)
-            if isinstance(policy, GitPolicy) and not isinstance(ledger, LoadoutError):
-                rem = remaining_soak(ledger, repository, revision, policy.minimum_soak)
-                if isinstance(rem, timedelta):
-                    soak_remaining = int(rem.total_seconds())
         case _:
             assert_never(prep.source)
 
-    observed = observed_current(paths)
-    installed_names: set[str] = set()
-    if observed is not None and not isinstance(observed, LoadoutError):
-        lib_dir = paths.generations_dir / observed.generation_id / "library"
-        if lib_dir.is_dir():
-            installed_names = {entry.name for entry in lib_dir.iterdir()}
-
     skills_list: list[PreparedSkillItem] = []
-    for skill in prep.skills:
-        status, old_prov, new_prov = _classify_prepared_skill(skill, desired, installed_names)
+    for row in rows:
+        skill = row.candidate
         entry_payload: PreparedSkillItem = {
             "name": skill.subject.name,
             "path": skill.path,
-            "status": status,
-            "provenance": new_prov,
+            "status": row.status,
+            "provenance": _format_provenance(skill.subject),
             "tree_sha256": skill.subject.tree.sha256,
-            "changed_files": [change.path for change in skill.changes],
+            "changed_files": [change.path for change in row.changes],
         }
-        if old_prov is not None and old_prov != new_prov:
-            entry_payload["previous_provenance"] = old_prov
+        if row.relocated and row.previous is not None:
+            entry_payload["previous_provenance"] = _format_provenance(row.previous)
+        if show_diff:
+            entry_payload["diff"] = _render_changes(row)
         skills_list.append(entry_payload)
 
     payload: PreparedPayload = {
@@ -406,7 +446,7 @@ def approval_payload(result: ApprovalResult) -> ApprovedPayload:
     """
     Build the canonical payload for `agent-loadout review` approval.
     """
-    return {
+    payload: ApprovedPayload = {
         "kind": "approved",
         "preparation_id": result.preparation_id,
         "wrote_desired": result.wrote_desired,
@@ -414,15 +454,26 @@ def approval_payload(result: ApprovalResult) -> ApprovedPayload:
             {"skill": subject.name, "approval_id": approval_id}
             for subject, approval_id in result.approvals
         ],
-        "desired": json.loads(encode_desired(result.proposed_desired)),
+        "desired": desired_document(result.proposed_desired),
     }
+    if result.wrote_desired:
+        unexposed = result.unexposed_skills
+        if unexposed:
+            payload["unexposed_skills"] = unexposed
+
+    return payload
 
 
-def plan_payload(paths: ResolvedPaths, plan: Plan) -> SavedPlanPayload:
+def plan_payload(plan: Plan, summary: PlanSummary) -> SavedPlanPayload:
     """
     Build the canonical payload for `agent-loadout plan`.
     """
-    summary = summarise_plan(paths, plan)
+
+    def binding_item(binding: HarnessBinding | None) -> BindingItem | None:
+        if binding is None:
+            return None
+        return {"path": binding.path, "view": view_relative_path(binding.view)}
+
     return {
         "kind": "saved_plan",
         "plan_id": plan.plan_id,
@@ -433,6 +484,14 @@ def plan_payload(paths: ResolvedPaths, plan: Plan) -> SavedPlanPayload:
         "changed_skills": list(summary.changed_skills),
         "bindings_changed": summary.bindings_changed,
         "loadout_changed": summary.loadout_changed,
+        "exposure_changes": {
+            name: {"before": before, "after": after}
+            for name, (before, after) in summary.exposure_changes.items()
+        },
+        "binding_changes": {
+            name: {"before": binding_item(before), "after": binding_item(after)}
+            for name, (before, after) in summary.binding_changes.items()
+        },
         "is_noop": summary.is_noop,
     }
 
@@ -487,53 +546,56 @@ def emit_error(command: str, error: LoadoutError, as_json: bool, out: TextIO, er
     return 1
 
 
-def print_review_subjects(
-    prep: Preparation,
-    chosen: Sequence[PreparedSkill],
-    desired: DesiredPolicy,
-    out: TextIO,
-) -> None:
+def print_review_subjects(prep: Preparation, rows: Sequence[SkillComparison], out: TextIO) -> None:
     """
-    Print every selected Skill subject (including provenance-only relocations) and its diffs.
+    Show all subjects being approved, including provenance-only changes.
     """
     out.write(
         f"Preparation {prep.preparation_id[:12]} ({prep.provider}): "
-        f"{len(chosen)} skill(s) selected for approval\n"
+        f"{len(rows)} skill(s) selected for approval\n"
     )
-    for skill in chosen:
-        status, old_prov, new_prov = _classify_prepared_skill(skill, desired)
-        prov_display = (
-            f"{old_prov} -> {new_prov}"
-            if old_prov is not None and old_prov != new_prov
-            else new_prov
-        )
-        out.write(
-            f"  [{status}] {skill.subject.name} | {prov_display} "
-            f"[{skill.subject.tree.sha256[:12]}]\n"
-        )
-        for change in skill.changes:
-            if change.text_diff:
-                out.write(change.text_diff)
-            else:
-                out.write(f"    [{change.kind}] {change.path}\n")
+    for row in rows:
+        subject = row.candidate.subject
+        origin = _format_provenance(subject)
+        if row.relocated and row.previous is not None:
+            origin = f"{_format_provenance(row.previous)} -> {origin}"
+        out.write(f"  [{row.status}] {subject.name} | {origin} [{subject.tree.sha256[:12]}]\n")
+        out.writelines(_render_changes(row))
 
 
-def print_plan_summary(paths: ResolvedPaths, plan: Plan, out: TextIO) -> None:
+def print_plan_summary(payload: SavedPlanPayload, out: TextIO, *, saved: bool = False) -> None:
     """
-    Print a concise diff summary for an interactive Plan or Rollback confirmation.
+    Render the same explicit transition for saved Plans and interactive confirmation.
     """
-    summary = summarise_plan(paths, plan)
-    out.write(f"Plan {plan.plan_id[:12]} ({plan.intent}) -> {plan.target_generation_id[:12]}\n")
-    for name in summary.added_skills:
+    plan_id = payload["plan_id"]
+    gen = payload["target_generation_id"][:12]
+    if payload["is_noop"]:
+        out.write(f"Plan {plan_id[:12]} ({payload['intent']}): no changes (generation {gen})\n")
+        return
+
+    prefix = "Saved plan" if saved else "Plan"
+    out.write(f"{prefix} {plan_id[:12]} ({payload['intent']}) -> generation {gen}\n")
+    for name in payload["added_skills"]:
         out.write(f"  + {name}\n")
-    for name in summary.removed_skills:
+    for name in payload["removed_skills"]:
         out.write(f"  - {name}\n")
-    for name in summary.changed_skills:
+    for name in payload["changed_skills"]:
         out.write(f"  ~ {name}\n")
-    if summary.loadout_changed:
+
+    if payload["loadout_changed"]:
         out.write("  ~ loadout exposure updated\n")
-    if summary.bindings_changed:
-        out.write("  ~ harness bindings updated\n")
+    for group, exposure in payload["exposure_changes"].items():
+        old = _members(exposure["before"])
+        new = _members(exposure["after"])
+        out.write(f"    {group}: {old} -> {new}\n")
+
+    for name, binding in payload["binding_changes"].items():
+        source = _binding_label(binding["before"])
+        target = _binding_label(binding["after"])
+        out.write(f"  ~ binding {name}: {source} -> {target}\n")
+
+    if saved:
+        out.write(f"Apply with: agent-loadout apply --plan {plan_id} --confirm {plan_id}\n")
 
 
 def print_human(command: str, payload: CommandPayload, out: TextIO) -> None:
@@ -559,16 +621,15 @@ def print_human(command: str, payload: CommandPayload, out: TextIO) -> None:
         names = ", ".join(item["skill"] for item in approvals)
         suffix = " (updated desired.json)" if payload["wrote_desired"] else ""
         out.write(f"Approved {len(approvals)} skill(s): {names}{suffix}\n")
-        if payload["wrote_desired"]:
-            unexposed = _unexposed_approved_skills(payload["desired"], approvals)
-            if unexposed:
-                listed = ", ".join(unexposed)
-                out.write(
-                    f"Note: {listed} not exposed in loadout yet "
-                    "(use --expose shared or edit desired.json).\n"
-                )
+        unexposed = payload.get("unexposed_skills")
+        if unexposed:
+            listed = ", ".join(unexposed)
+            out.write(
+                f"Note: {listed} not exposed in loadout yet "
+                "(use --expose loadout.shared or edit desired.json).\n"
+            )
     elif payload["kind"] == "saved_plan":
-        _print_saved_plan(payload, out)
+        print_plan_summary(payload, out, saved=True)
     elif payload["kind"] == "published":
         gen = payload["generation_id"][:12]
         pub = payload["publication_id"][:12]
@@ -586,79 +647,38 @@ def print_human(command: str, payload: CommandPayload, out: TextIO) -> None:
     elif payload["kind"] == "declined":
         out.write("Aborted.\n")
     elif payload["kind"] == "proposed":
-        out.write(json.dumps(payload["desired"], indent=2, sort_keys=True) + "\n")
+        out.write(
+            json.dumps(payload["desired"], indent=2, sort_keys=False, ensure_ascii=False) + "\n"
+        )
     elif payload["kind"] == "empty":
         out.write(f"{command}: no candidate skills found\n")
     else:
         _print_recovered(payload, out)
 
 
-def _format_subject_provenance(skill: PreparedSkill) -> str:
-    prov = skill.subject.provenance
-    match prov:
-        case DirectoryProvenance(path=path):
-            return f"{skill.subject.provider}:{path}"
+def _format_provenance(subject: SkillSubject) -> str:
+    match subject.provenance:
+        case DirectoryProvenance(root=root, path=path):
+            text = f"{subject.provider}:{root!a} / {path!a}"
         case GitProvenance(repository=repo, revision=rev, path=path):
-            return f"{skill.subject.provider}:{repo}@{rev[:12]}:{path}"
+            text = f"{subject.provider}:{repo}@{rev}:{path}"
         case _:
-            assert_never(prov)
+            assert_never(subject.provenance)
+    return text if text.isprintable() else ascii(text)
 
 
-def _desired_entry_provenance(desired: DesiredPolicy, name: str) -> tuple[str, str] | None:
-    for provider, policy in desired.providers.items():
-        match policy:
-            case DirectoryPolicy(entries=entries):
-                entry = entries.get(name)
-                if entry is not None:
-                    return f"{provider}:{entry.selection.path}", entry.tree_sha256
-            case GitPolicy(repository=repo, entries=entries):
-                entry = entries.get(name)
-                if entry is not None:
-                    rev = entry.selection.revision[:12]
-                    return f"{provider}:{repo}@{rev}:{entry.selection.path}", entry.tree_sha256
-            case _:
-                assert_never(policy)
-
-    return None
-
-
-def _classify_prepared_skill(
-    skill: PreparedSkill,
-    desired: DesiredPolicy,
-    installed_names: set[str] | None = None,
-) -> tuple[str, str | None, str]:
-    new_prov = _format_subject_provenance(skill)
-    existing = _desired_entry_provenance(desired, skill.subject.name)
-    if existing is None:
-        return "new", None, new_prov
-
-    old_prov, old_sha = existing
-    content_changed = bool(skill.changes) or old_sha != skill.subject.tree.sha256
-    prov_changed = old_prov != new_prov
-    if content_changed and prov_changed:
-        return "changed+relocated", old_prov, new_prov
-    if content_changed:
-        return "changed", old_prov, new_prov
-    if prov_changed:
-        return "relocated", old_prov, new_prov
-    if installed_names is not None and skill.subject.name not in installed_names:
-        return "new", old_prov, new_prov
-
-    return "unchanged", old_prov, new_prov
-
-
-def _unexposed_approved_skills(
-    desired: dict[str, object], approvals: list[ApprovalItem]
-) -> list[str]:
-    parsed = parse_desired(encode_canonical_json(desired))
-    if isinstance(parsed, LoadoutError):
-        return []
-
-    exposed = set(parsed.loadout.shared)
-    for members in parsed.loadout.additions.values():
-        exposed.update(members)
-
-    return [item["skill"] for item in approvals if item["skill"] not in exposed]
+def _render_changes(row: SkillComparison) -> list[str]:
+    rendered: list[str] = []
+    for change in row.changes:
+        before = change.before_mode
+        after = change.after_mode
+        old = "-" if before is None else f"{canonical_mode(before):04o}"
+        new = "-" if after is None else f"{canonical_mode(after):04o}"
+        if old != new or not change.text_diff:
+            rendered.append(f"    [{change.kind}] {change.path!a} ({old} -> {new})\n")
+        if change.text_diff:
+            rendered.append(change.text_diff)
+    return rendered
 
 
 def _print_status(payload: StatusPayload, out: TextIO) -> None:
@@ -698,6 +718,10 @@ def _print_status(payload: StatusPayload, out: TextIO) -> None:
             )
 
 
+def _candidate(skill: GitSkill) -> UpstreamCandidate:
+    return {"name": skill.name, "path": skill.path, "tree_sha256": skill.tree.sha256}
+
+
 def _print_check(payload: CheckedPayload, out: TextIO) -> None:
     providers = payload["providers"]
     if not providers:
@@ -707,16 +731,70 @@ def _print_check(payload: CheckedPayload, out: TextIO) -> None:
     for item in providers:
         name = item["provider"]
         head = item["upstream_head"]
-        if not item["update_available"]:
-            out.write(f"  ok      {name:20} {head[:12]} (up to date)\n")
-            continue
-
         rem = item["remaining_soak_seconds"]
         note = ""
         if rem is not None:
             note = " (soak ready)" if rem == 0 else f" (soaking: {_format_seconds(rem)} left)"
-        out.write(f"  update  {name:20} -> {head[:12]}{note}\n")
-        out.write(f"          run: agent-loadout prepare {name} --revision {head}\n")
+        pins = ", ".join(rev[:12] for rev in item["pinned_revisions"])
+        if not pins:
+            revision = "no selections"
+        elif item["update_available"]:
+            revision = f"revision differs; pinned: {pins}"
+        else:
+            revision = "at HEAD"
+        out.write(f"{name} @ {head} ({revision}){note}\n")
+
+        unchanged = 0
+        for skill in item["skills"]:
+            if (
+                skill["status"] == "unchanged"
+                and not skill["retain_reason"]
+                and not skill["renamed_to"]
+            ):
+                unchanged += 1
+                continue
+            _print_skill_update(skill, out)
+
+        if unchanged:
+            out.write(f"  {unchanged} unchanged\n")
+        if item["unselected"] is None:
+            out.write(f"  HEAD not cached; inspect updates: agent-loadout check {name} --fetch\n")
+        elif item["unselected"]:
+            out.write(f"  Unselected: {', '.join(s['name'] for s in item['unselected'])}\n")
+        elif not item["skills"]:
+            out.write("  No Skills in the configured roots.\n")
+
+        if any(
+            s["status"] in ("changed", "moved", "renamed") and s["retain_reason"] is None
+            for s in item["skills"]
+        ):
+            out.write(f"  Review updates: agent-loadout prepare {name} --revision {head}\n")
+
+
+def _print_skill_update(skill: CheckedSkillItem, out: TextIO) -> None:
+    status = skill["status"]
+    target = skill["upstream"]
+    detail = ""
+    if target is not None:
+        if status == "renamed":
+            evidence = "declared" if skill["renamed_to"] == target["name"] else "same path"
+            detail = f" -> {target['name']} ({evidence})"
+        if target["path"] != skill["path"]:
+            detail += f" {skill['path']!a} -> {target['path']!a}"
+        if status in ("renamed", "moved") and skill["content_changed"]:
+            detail += " (content changed)"
+    elif status == "ambiguous":
+        detail = ": " + ", ".join(f"{s['name']} at {s['path']!a}" for s in skill["alternatives"])
+
+    if (
+        skill["renamed_to"]
+        and status != "not_inspected"
+        and (target is None or skill["renamed_to"] != target["name"])
+    ):
+        detail += f" (unconfirmed successor: {skill['renamed_to']})"
+    if skill["retain_reason"]:
+        detail += f" [retained: {skill['retain_reason']!a}]"
+    out.write(f"  {status:14} {skill['name']} @ {skill['revision'][:12]}{detail}\n")
 
 
 def _print_prepared_payload(payload: PreparedPayload, out: TextIO) -> None:
@@ -730,10 +808,13 @@ def _print_prepared_payload(payload: PreparedPayload, out: TextIO) -> None:
     )
     for item in changed:
         prev_prov = item.get("previous_provenance")
-        prov_text = f"{prev_prov} -> {item['provenance']}" if prev_prov else item["path"]
-        out.write(
-            f"  [{item['status']:7}] {item['name']} ({prov_text}) [{item['tree_sha256'][:12]}]\n"
-        )
+        prov_text = item["provenance"]
+        if prev_prov:
+            prov_text = f"{prev_prov} -> {prov_text}"
+        digest = item["tree_sha256"][:12]
+        out.write(f"  [{item['status']:7}] {item['name']} ({prov_text}) [{digest}]\n")
+        if "diff" in item:
+            out.writelines(item["diff"])
 
     rem = payload.get("remaining_soak_seconds")
     if rem is not None and rem > 0:
@@ -746,25 +827,12 @@ def _print_prepared_payload(payload: PreparedPayload, out: TextIO) -> None:
         )
 
 
-def _print_saved_plan(payload: SavedPlanPayload, out: TextIO) -> None:
-    plan_id = payload["plan_id"]
-    gen = payload["target_generation_id"][:12]
-    if payload["is_noop"]:
-        out.write(f"Plan {plan_id[:12]} ({payload['intent']}): no changes (generation {gen})\n")
-        return
+def _members(names: tuple[str, ...] | None) -> str:
+    return "absent" if names is None else f"[{', '.join(names)}]"
 
-    out.write(f"Saved {payload['intent']} plan {plan_id[:12]} -> generation {gen}\n")
-    for name in payload["added_skills"]:
-        out.write(f"  + {name}\n")
-    for name in payload["removed_skills"]:
-        out.write(f"  - {name}\n")
-    for name in payload["changed_skills"]:
-        out.write(f"  ~ {name}\n")
-    if payload["loadout_changed"]:
-        out.write("  ~ loadout exposure updated\n")
-    if payload["bindings_changed"]:
-        out.write("  ~ harness bindings updated\n")
-    out.write(f"Apply with: agent-loadout apply --plan {plan_id} --confirm {plan_id}\n")
+
+def _binding_label(binding: BindingItem | None) -> str:
+    return "absent" if binding is None else f"{binding['path']!a} ({binding['view']})"
 
 
 def _print_recovered(payload: RecoveredPayload, out: TextIO) -> None:

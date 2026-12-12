@@ -9,12 +9,13 @@ from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import IO, Final
 
 from ..core.errors import ErrorCode, LoadoutError
 from ..core.integrity import TREE_HASH_VERSION, DirectoryHashConsumer, file_node_digest
 from ..core.metadata import SkillMetadataConsumer
-from ..core.model import TreeIdentity
+from ..core.model import GitPolicy, TreeIdentity, is_clean_name
 from ..core.path_syntax import parse_relative
 from ..core.paths import ResolvedPaths
 from ..core.records import record_id
@@ -53,6 +54,8 @@ _FORWARDED_ENV_KEYS: Final = (
 
 _INVALID_REVISION = "expected 40-character lowercase hex Git commit revision"
 _INVALID_RELATIVE_PATH = "expected normalised relative Skill path"
+_INVALID_NAME = "SKILL.md must declare a clean Skill name"
+_INVALID_CACHE = "cannot inspect cached Git revision {revision}: {cause}"
 _GIT_NOT_AVAILABLE = "git executable is not available: {cause}"
 _GIT_CACHE_IO_ERROR = "cannot prepare Git cache directory: {cause}"
 _GIT_FETCH_FAILED = "cannot fetch commit {revision} from {repository}: {cause}"
@@ -69,6 +72,17 @@ _GIT_BATCH_FAILED = "cannot stream Git blob objects: {cause}"
 _GIT_OBJECT_MISMATCH = "Git object {oid} did not stream as expected blob"
 _SKILL_NOT_UTF8 = "SKILL.md is not UTF-8: {cause}"
 _EXTRACT_IO_ERROR = "cannot extract Git Skill to destination: {cause}"
+
+
+@dataclass(frozen=True, slots=True)
+class GitSkill:
+    """
+    One verified candidate in an upstream snapshot. Names need not be unique within a Provider.
+    """
+
+    name: str
+    path: str
+    tree: TreeIdentity
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,14 +125,19 @@ def build_hardened_git_env() -> dict[str, str]:
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_ALLOW_PROTOCOL"] = "https"
     env["GIT_ASKPASS"] = ""
+    env["GIT_NO_LAZY_FETCH"] = "1"
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
     return env
 
 
 def resolve_remote_head(repository: str, *, diagnostic_path: str = "git") -> str | LoadoutError:
     """
-    Query the remote repository's HEAD commit SHA over hardened HTTPS without fetching.
+    Query the remote repository's HEAD over hardened HTTPS without discovering a local repo.
     """
-    result = _run_git(("ls-remote", repository, "HEAD"), diagnostic_path)
+    # Let Git change directory after executable lookup, without rewriting the caller's PATH.
+    result = _run_git(
+        ("-C", "/", "--git-dir=/dev/null", "ls-remote", repository, "HEAD"), diagnostic_path
+    )
     if isinstance(result, LoadoutError):
         return result
     if result.returncode != 0:
@@ -168,30 +187,43 @@ def ensure_commit(
             ErrorCode.IO_FAILURE, str(paths.git_cache_dir), _GIT_CACHE_IO_ERROR.format(cause=exc)
         )
 
-    if not cache_dir.exists():
-        init = _run_git(("init", "--bare", "--quiet", str(cache_dir)), diagnostic_path)
-        if isinstance(init, LoadoutError):
-            return init
-        if init.returncode != 0:
-            cause = init.stderr.decode("utf-8", "replace").strip() or f"exit {init.returncode}"
-            return LoadoutError(
-                ErrorCode.IO_FAILURE,
-                diagnostic_path,
-                _GIT_FETCH_FAILED.format(revision=revision, repository=repository, cause=cause),
+    return _acquire_commit(cache_dir, repository, revision, diagnostic_path)
+
+
+def inspect_upstream(
+    paths: ResolvedPaths,
+    policy: GitPolicy,
+    revision: str,
+    *,
+    fetch: bool,
+    diagnostic_path: str,
+) -> tuple[GitSkill, ...] | None | LoadoutError:
+    """
+    Inspect the advertised commit without preparing or retaining it. None means not cached.
+    """
+    if not _is_commit_sha(revision):
+        return LoadoutError(ErrorCode.INVALID_POLICY, diagnostic_path, _INVALID_REVISION)
+
+    cache = repo_cache_path(paths, policy.repository)
+    try:
+        available = _cached_commit(cache, revision, diagnostic_path)
+        if isinstance(available, LoadoutError):
+            return available
+        if available:
+            return _inventory(cache, revision, policy, diagnostic_path)
+
+        if not fetch:
+            return None
+
+        with TemporaryDirectory(prefix="agent-loadout-check-") as scratch:
+            mirror = _acquire_commit(
+                Path(scratch) / "source.git", policy.repository, revision, diagnostic_path
             )
-
-    fetched = _fetch_commit(cache_dir, repository, revision, diagnostic_path)
-    if isinstance(fetched, LoadoutError):
-        return fetched
-
-    if not _has_commit(cache_dir, revision):
-        return LoadoutError(
-            ErrorCode.SOURCE_MISMATCH,
-            diagnostic_path,
-            _COMMIT_NOT_FOUND.format(revision=revision),
-        )
-
-    return cache_dir
+            if isinstance(mirror, LoadoutError):
+                return mirror
+            return _inventory(mirror, revision, policy, diagnostic_path)
+    except OSError as exc:
+        return LoadoutError(ErrorCode.IO_FAILURE, diagnostic_path, str(exc))
 
 
 def scan_git_skills(
@@ -214,7 +246,7 @@ def scan_git_skills(
         )
 
     result = _run_git(
-        ("--git-dir", str(cache_dir), "ls-tree", "-r", "-z", f"{revision}^{{tree}}"),
+        ("--git-dir", str(cache_dir), "ls-tree", "-r", "-t", "-z", f"{revision}^{{tree}}"),
         diagnostic_path,
     )
     if isinstance(result, LoadoutError):
@@ -227,27 +259,32 @@ def scan_git_skills(
             _GIT_LS_TREE_FAILED.format(spec=revision, cause=cause),
         )
 
+    # Filter on raw path components: unrelated repository files need not be UTF-8.
+    prefixes = tuple(b"" if root == "." else root.encode("utf-8") + b"/" for root in skill_roots)
     found: set[str] = set()
     for raw_record in result.stdout.split(b"\x00"):
         if not raw_record:
             continue
-        parsed = _parse_ls_tree_line(raw_record, diagnostic_path)
-        if isinstance(parsed, LoadoutError):
+        _, separator, raw_path = raw_record.partition(b"\t")
+        if not separator:
+            return LoadoutError(ErrorCode.IO_FAILURE, diagnostic_path, _MALFORMED_LS_TREE)
+        if raw_path.rpartition(b"/")[2] != b"SKILL.md":
             continue
-        mode, kind, _, rel_path = parsed
-        if kind != "blob" or mode not in _FILE_MODES:
-            continue
-        if rel_path == "SKILL.md":
-            candidate = "."
-        elif rel_path.endswith("/SKILL.md"):
-            candidate = rel_path.removesuffix("/SKILL.md")
-        else:
+        if not raw_path.startswith(prefixes):
             continue
 
-        if parse_relative(candidate) is not None and path_within_skill_roots(
-            candidate, skill_roots
-        ):
-            found.add(candidate)
+        parsed = _parse_ls_tree_line(raw_record, diagnostic_path)
+        if isinstance(parsed, LoadoutError):
+            return parsed
+        mode, kind, _, rel_path = parsed
+        candidate = rel_path.rpartition("/")[0] or "."
+        if kind != "blob" or mode not in _FILE_MODES or parse_relative(candidate) is None:
+            return LoadoutError(
+                ErrorCode.UNSAFE_TREE,
+                diagnostic_path,
+                _UNSAFE_GIT_ENTRY.format(path=rel_path, mode=mode, kind=kind),
+            )
+        found.add(candidate)
 
     return tuple(sorted(found))
 
@@ -281,6 +318,61 @@ def extract_git_skill(
     return _stream_git_skill(
         cache_dir, revision, relative_path, destination=destination, diagnostic_path=diagnostic_path
     )
+
+
+def _inventory(
+    cache: Path, revision: str, policy: GitPolicy, diagnostic_path: str
+) -> tuple[GitSkill, ...] | LoadoutError:
+    discovered = scan_git_skills(
+        cache, revision, policy.skill_roots, diagnostic_path=diagnostic_path
+    )
+    if isinstance(discovered, LoadoutError):
+        return discovered
+
+    skills: list[GitSkill] = []
+    for path in discovered:
+        observed = observe_git_skill(cache, revision, path, diagnostic_path=path)
+        if isinstance(observed, LoadoutError):
+            return observed
+        name, tree = observed
+        if not is_clean_name(name):
+            return LoadoutError(ErrorCode.SOURCE_MISMATCH, path, _INVALID_NAME)
+        skills.append(GitSkill(name, path, tree))
+
+    return tuple(skills)
+
+
+def _cached_commit(cache: Path, revision: str, diagnostic_path: str) -> bool | LoadoutError:
+    """
+    Batch mode distinguishes a missing object from a failed lookup and a non-commit object.
+    """
+    try:
+        cache.stat()
+    except FileNotFoundError:
+        return False
+
+    result = _run_git(
+        ("--git-dir", str(cache), "cat-file", "--batch-check=%(objecttype)"),
+        diagnostic_path,
+        data=f"{revision}\n".encode("ascii"),
+    )
+    if isinstance(result, LoadoutError):
+        return result
+
+    if result.returncode or result.stderr:
+        cause = result.stderr.decode("utf-8", "replace").strip() or f"exit {result.returncode}"
+        return LoadoutError(
+            ErrorCode.IO_FAILURE,
+            diagnostic_path,
+            _INVALID_CACHE.format(revision=revision, cause=cause),
+        )
+    if result.stdout == f"{revision} missing\n".encode("ascii"):
+        return False
+    if result.stdout != b"commit\n":
+        return LoadoutError(
+            ErrorCode.SOURCE_MISMATCH, diagnostic_path, _COMMIT_NOT_FOUND.format(revision=revision)
+        )
+    return True
 
 
 def _stream_git_skill(
@@ -635,6 +727,35 @@ def _parse_batch_header(
     return size
 
 
+def _acquire_commit(
+    cache_dir: Path, repository: str, revision: str, diagnostic_path: str
+) -> Path | LoadoutError:
+    if not cache_dir.exists():
+        init = _run_git(("init", "--bare", "--quiet", str(cache_dir)), diagnostic_path)
+        if isinstance(init, LoadoutError):
+            return init
+        if init.returncode != 0:
+            cause = init.stderr.decode("utf-8", "replace").strip() or f"exit {init.returncode}"
+            return LoadoutError(
+                ErrorCode.IO_FAILURE,
+                diagnostic_path,
+                _GIT_FETCH_FAILED.format(revision=revision, repository=repository, cause=cause),
+            )
+
+    fetched = _fetch_commit(cache_dir, repository, revision, diagnostic_path)
+    if isinstance(fetched, LoadoutError):
+        return fetched
+
+    if not _has_commit(cache_dir, revision):
+        return LoadoutError(
+            ErrorCode.SOURCE_MISMATCH,
+            diagnostic_path,
+            _COMMIT_NOT_FOUND.format(revision=revision),
+        )
+
+    return cache_dir
+
+
 def _fetch_commit(
     cache_dir: Path, repository: str, revision: str, diagnostic_path: str
 ) -> None | LoadoutError:
@@ -675,15 +796,12 @@ def _object_is_type(cache_dir: Path, spec: str, expected: bytes) -> bool:
 
 
 def _run_git(
-    args: tuple[str, ...], diagnostic_path: str
+    args: tuple[str, ...], diagnostic_path: str, *, data: bytes | None = None
 ) -> subprocess.CompletedProcess[bytes] | LoadoutError:
     cmd = ["git", *_GIT_HARDENING_FLAGS, *args]
     try:
         return subprocess.run(
-            cmd,
-            capture_output=True,
-            check=False,
-            env=build_hardened_git_env(),
+            cmd, input=data, capture_output=True, check=False, env=build_hardened_git_env()
         )
     except OSError as exc:
         return LoadoutError(

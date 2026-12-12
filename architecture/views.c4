@@ -31,6 +31,7 @@ views {
     include agent_loadout.git_source_mod
     include agent_loadout.reviews_mod
     include agent_loadout.observations_mod
+    include agent_loadout.updates_mod
     include agent_loadout.diff_mod
     include agent_loadout.preparations_mod
     include agent_loadout.generations_mod
@@ -69,7 +70,7 @@ views {
     agent_loadout.cli_mod -> agent_loadout.preparations_mod 'Start candidate Preparation'
     agent_loadout.preparations_mod -> agent_loadout.sources_mod 'Inspect & snapshot candidate Skill trees (O_NOFOLLOW, v3 hash, SKILL.md)'
     agent_loadout.sources_mod -> agent_loadout.git_source_mod 'Fetch bare mirror and stream pinned commit objects'
-    agent_loadout.git_source_mod -> agent_loadout.observations_mod 'Record first_observed_at in observations.json'
+    agent_loadout.preparations_mod -> agent_loadout.observations_mod 'Record first_observed_at in observations.json'
     agent_loadout.preparations_mod -> agent_loadout.diff_mod 'Compute file & mode diff against installed Generation'
     agent_loadout.preparations_mod -> agent_loadout.preparations_store 'Retain candidate snapshot & diff'
     operator -> agent_loadout.cli_mod 'Approve exact Skill(s) by name or key (with optional --write-desired)'

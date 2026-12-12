@@ -34,11 +34,13 @@ class DirectorySelection:
 @dataclass(frozen=True, slots=True)
 class GitSelection:
     """
-    An exact revision and Skill path within a Git Source.
+    A Git pin and optional update notes. Only the revision and path select content.
     """
 
     revision: str
     path: str
+    retain_reason: str | None = None
+    renamed_to: str | None = None
 
 
 type SkillSelection = DirectorySelection | GitSelection

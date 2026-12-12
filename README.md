@@ -51,9 +51,11 @@ Day-to-day workflow:
 agent-loadout review william --approve <skill> --write-desired [--expose shared]
 agent-loadout apply
 
-# Upstream Git updates (check HEAD, start soak & inspect diffs, approve after soak)
+# Compare selected Git Skills with HEAD, then prepare and review an exact revision.
 agent-loadout check
+agent-loadout check <provider> --fetch  # Inspect an uncached HEAD without starting soak.
 agent-loadout prepare <provider> --revision <40-hex-sha>
+agent-loadout review <prep-id>
 agent-loadout review <prep-id> --approve <skill> --confirm <prep-id> \
   --write-desired [--expose shared]
 agent-loadout apply
@@ -63,6 +65,15 @@ agent-loadout rollback
 agent-loadout recover
 agent-loadout prune --confirm
 ```
+
+`check` separates revision drift from changed content, moves, renames and removals. It does not
+assume every older pin was kept deliberately. Set `retain_reason` on a Git Library entry to explain
+a hold. See [Checking upstream Skills](docs/design.md#checking-upstream-skills) for rename evidence
+and the version 1 JSON fields.
+
+`review <prep-id>` shows retained changes without approving them. To expose a Skill to just one
+group, use `--expose additions/<group>`. If a group is named `shared`, choose `additions/shared`
+for that group or `loadout.shared` for everyone. Only `apply` publishes the updated policy.
 
 ## Architecture & development
 

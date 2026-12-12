@@ -3,6 +3,7 @@ Parse and encode portable desired policy and machine-local bindings.
 """
 
 import ipaddress
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
@@ -53,6 +54,7 @@ from .records import (
     check_relative_path as _check_relative_path,
 )
 from .records import (
+    check_string,
     decode_json,
     encode_canonical_json,
     record_id,
@@ -100,6 +102,8 @@ _FORMER_NAME_OWNER_CONFLICT = "former name belongs to another Skill"
 _FORMER_NAME_IS_CURRENT = "former name is a current Skill"
 _UNKNOWN_PROVIDER = "unknown Provider"
 _DIRECTORY_REVISION_FORBIDDEN = "Directory Skill has no revision"
+_GIT_ONLY_NOTE = "update notes apply only to Git Skills"
+_SELF_RENAME = "a successor must have a different name"
 _MISSING_GIT_REVISION = "missing Git revision"
 _OUTSIDE_SKILL_ROOTS = "Skill is outside Git skill_roots"
 _AVAILABLE_ARCHIVE_REASON_FORBIDDEN = "available Skill has no archive reason"
@@ -186,22 +190,43 @@ def parse_desired(data: bytes | str) -> DesiredPolicy | LoadoutError:
     return DesiredPolicy(MappingProxyType(providers), loadout)
 
 
-def encode_desired(policy: DesiredPolicy) -> bytes:
+def desired_document(policy: DesiredPolicy) -> dict[str, object]:
     """
-    Encode parser-validated policy in canonical desired.json form.
+    Project parser-validated policy into a human-ordered desired.json mapping.
     """
     sources: dict[str, object] = {}
     library: dict[str, object] = {}
 
-    for provider, source in policy.providers.items():
+    for provider, source in sorted(policy.providers.items()):
         _add_provider_records(provider, source, sources, library)
 
     record = Record[Desired]()
     record[Desired.schema_version] = schema.DESIRED_VERSION
     record[Desired.sources] = sources
-    record[Desired.library] = library
     record[Desired.loadout] = encode_loadout(policy.loadout)
-    return encode_canonical_json(record.value)
+    record[Desired.library] = dict(sorted(library.items()))
+    return record.value
+
+
+def encode_desired(policy: DesiredPolicy) -> bytes:
+    """
+    Encode parser-validated policy in canonical desired.json form.
+    """
+    return encode_canonical_json(desired_document(policy))
+
+
+def encode_desired_pretty(policy: DesiredPolicy) -> bytes:
+    """
+    Encode parser-validated policy as indented, human-ordered desired.json bytes.
+    """
+    formatted = json.dumps(
+        desired_document(policy),
+        indent=2,
+        sort_keys=False,
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    return (formatted + "\n").encode("utf-8")
 
 
 def encode_loadout(loadout: model.Loadout) -> dict[str, object]:
@@ -209,8 +234,10 @@ def encode_loadout(loadout: model.Loadout) -> dict[str, object]:
     Project a validated Loadout into its canonical wire record.
     """
     record = Record[Loadout]()
-    record[Loadout.shared] = loadout.shared
-    record[Loadout.additions] = dict(loadout.additions)
+    record[Loadout.shared] = list(loadout.shared)
+    record[Loadout.additions] = {
+        group: list(names) for group, names in sorted(loadout.additions.items())
+    }
     return record.value
 
 
@@ -219,6 +246,21 @@ def desired_id(policy: DesiredPolicy) -> str:
     Identify canonical portable policy independently of machine locations.
     """
     return record_id(_DESIRED_ID_DOMAIN, encode_desired(policy))
+
+
+def check_former_names(
+    current: Mapping[str, object], former: Mapping[str, str]
+) -> LoadoutError | None:
+    """
+    A Library name cannot be both a current selection and another Skill's former name.
+    """
+    for old_name, owner in former.items():
+        if old_name in current:
+            return _policy_error(
+                schema.LIBRARY[owner][LibraryEntry.former_names], _FORMER_NAME_IS_CURRENT
+            )
+
+    return None
 
 
 def parse_locations(
@@ -518,6 +560,10 @@ class _DirectoryDraft:
         if record.has(LibraryEntry.revision):
             return _record_error(address[LibraryEntry.revision], _DIRECTORY_REVISION_FORBIDDEN)
 
+        for note in (LibraryEntry.retain_reason, LibraryEntry.renamed_to):
+            if record.has(note):
+                return _record_error(address[note], _GIT_ONLY_NOTE)
+
         self.entries[name] = fields.entry(DirectorySelection(fields.path))
         return None
 
@@ -556,7 +602,29 @@ class _GitDraft:
         ):
             return _policy_error(address[LibraryEntry.path], _OUTSIDE_SKILL_ROOTS)
 
-        self.entries[name] = fields.entry(GitSelection(revision, fields.path))
+        reason = None
+        if record.has(LibraryEntry.retain_reason):
+            reason = check_string(
+                record[LibraryEntry.retain_reason],
+                address[LibraryEntry.retain_reason],
+                nonempty=True,
+            )
+            if isinstance(reason, LoadoutError):
+                return reason
+
+        successor = None
+        if record.has(LibraryEntry.renamed_to):
+            successor = _check_name(
+                record[LibraryEntry.renamed_to], address[LibraryEntry.renamed_to]
+            )
+            if isinstance(successor, LoadoutError):
+                return successor
+            if successor == name:
+                return _policy_error(address[LibraryEntry.renamed_to], _SELF_RENAME)
+
+        self.entries[name] = fields.entry(
+            GitSelection(revision, fields.path, retain_reason=reason, renamed_to=successor)
+        )
         return None
 
     def finish(self) -> GitPolicy:
@@ -661,7 +729,7 @@ def _populate_library(
         return records
 
     states: dict[str, LibraryState] = {}
-    former: dict[str, Address[LibraryEntry]] = {}
+    former: dict[str, str] = {}
 
     for name, value in records.items():
         address = schema.LIBRARY[name]
@@ -679,15 +747,12 @@ def _populate_library(
                     address[LibraryEntry.former_names], _FORMER_NAME_OWNER_CONFLICT
                 )
 
-            former[old_name] = address
+            former[old_name] = name
 
         states[name] = fields.state
 
-    for old_name, owner in former.items():
-        if old_name in states:
-            return _policy_error(owner[LibraryEntry.former_names], _FORMER_NAME_IS_CURRENT)
-
-    return states
+    conflict = check_former_names(states, former)
+    return conflict if conflict is not None else states
 
 
 def _add_library_entry(
@@ -776,31 +841,35 @@ def _parse_library_state(
 
 
 def parse_loadout(
-    value: object, states: Mapping[str, LibraryState]
+    value: object,
+    states: Mapping[str, LibraryState],
+    *,
+    address: Address[Loadout] = schema.LOADOUT,
 ) -> model.Loadout | LoadoutError:
     """
     Validate the portable Loadout against the complete Library states.
     """
-    record = _check_fields(value, schema.LOADOUT, spec=schema.LOADOUT_SPEC)
+    record = _check_fields(value, address, spec=schema.LOADOUT_SPEC)
     if isinstance(record, LoadoutError):
         return record
 
-    records = _check_object(record[Loadout.additions], schema.ADDITIONS)
+    additions_addr = address[Loadout.additions]
+    records = _check_object(record[Loadout.additions], additions_addr)
     if isinstance(records, LoadoutError):
         return records
 
-    shared = _parse_loadout_names(record[Loadout.shared], schema.LOADOUT[Loadout.shared])
+    shared = _parse_loadout_names(record[Loadout.shared], address[Loadout.shared])
     if isinstance(shared, LoadoutError):
         return shared
 
     additions: dict[str, tuple[str, ...]] = {}
     for group, raw_names in records.items():
-        address = schema.ADDITIONS[group]
-        name = _check_name(group, address)
+        group_addr = additions_addr[group]
+        name = _check_name(group, group_addr)
         if isinstance(name, LoadoutError):
             return name
 
-        names = _parse_loadout_names(raw_names, address)
+        names = _parse_loadout_names(raw_names, group_addr)
         if isinstance(names, LoadoutError):
             return names
 
@@ -809,18 +878,18 @@ def parse_loadout(
     shared_names = set(shared)
     for group, names in additions.items():
         if not shared_names.isdisjoint(names):
-            return _policy_error(schema.ADDITIONS[group], _SHARED_ADDITION_SET_OVERLAP)
+            return _policy_error(additions_addr[group], _SHARED_ADDITION_SET_OVERLAP)
 
     for name in chain(shared, chain.from_iterable(additions.values())):
         state = states.get(name)
         if state is None:
-            return _policy_error(schema.LOADOUT, _SKILL_ABSENT_FROM_LIBRARY.format(name=name))
+            return _policy_error(address, _SKILL_ABSENT_FROM_LIBRARY.format(name=name))
 
         match state:
             case Available():
                 continue
             case Archived():
-                return _policy_error(schema.LOADOUT, _SKILL_ARCHIVED.format(name=name))
+                return _policy_error(address, _SKILL_ARCHIVED.format(name=name))
             case _:
                 assert_never(state)
 
@@ -873,8 +942,6 @@ def _add_provider_records(
     match source:
         case DirectoryPolicy():
             source_record[Source.kind] = schema.DIRECTORY_KIND
-            for name, entry in source.entries.items():
-                library[name] = _library_entry_record(provider, entry).value
 
         case GitPolicy(minimum_soak=soak):
             seconds = soak.days * _SECONDS_PER_DAY + soak.seconds
@@ -883,29 +950,34 @@ def _add_provider_records(
 
             source_record[Source.kind] = schema.GIT_KIND
             source_record[Source.repository] = source.repository
-            source_record[Source.skill_roots] = source.skill_roots
+            source_record[Source.skill_roots] = list(source.skill_roots)
             source_record[Source.minimum_soak_seconds] = seconds
-            for name, entry in source.entries.items():
-                record = _library_entry_record(provider, entry)
-                record[LibraryEntry.revision] = entry.selection.revision
-                library[name] = record.value
 
         case _:
             assert_never(source)
 
+    for name, entry in source.entries.items():
+        library[name] = _library_entry_record(provider, entry).value
     sources[provider] = source_record.value
 
 
-def _library_entry_record[Selection: model.SkillSelection](
-    provider: str, entry: model.LibraryEntry[Selection]
+def _library_entry_record(
+    provider: str,
+    entry: model.LibraryEntry[DirectorySelection] | model.LibraryEntry[GitSelection],
 ) -> Record[LibraryEntry]:
     """
-    Project common fields; the narrowed Provider encoder adds selection-specific fields.
+    Project one Library entry into its human-ordered wire record.
     """
     record = Record[LibraryEntry]()
     record[LibraryEntry.provider] = provider
     record[LibraryEntry.path] = entry.selection.path
-    record[LibraryEntry.tree_sha256] = entry.tree_sha256
+    selection = entry.selection
+    if isinstance(selection, GitSelection):
+        record[LibraryEntry.revision] = selection.revision
+        if selection.retain_reason is not None:
+            record[LibraryEntry.retain_reason] = selection.retain_reason
+        if selection.renamed_to is not None:
+            record[LibraryEntry.renamed_to] = selection.renamed_to
 
     state = entry.state
     match state:
@@ -918,7 +990,9 @@ def _library_entry_record[Selection: model.SkillSelection](
             assert_never(state)
 
     if entry.former_names:
-        record[LibraryEntry.former_names] = entry.former_names
+        record[LibraryEntry.former_names] = list(entry.former_names)
+
+    record[LibraryEntry.tree_sha256] = entry.tree_sha256
     return record
 
 

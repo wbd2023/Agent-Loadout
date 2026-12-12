@@ -11,7 +11,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, assert_never, cast
 
-from ..core.config import encode_desired
+from ..core.config import check_former_names, encode_desired_pretty
 from ..core.errors import ErrorCode, LoadoutError
 from ..core.fields import Address, Field, Record, RecordNode, RecordSpec, SequenceNode, ValueNode
 from ..core.model import (
@@ -52,7 +52,7 @@ from ..core.records import (
     record_id,
 )
 from ..sources.git import ensure_commit, extract_git_skill, path_within_skill_roots, scan_git_skills
-from ..sources.reader import copy_directory_skill
+from ..sources.reader import copy_directory_skill, observe_directory_skill
 from ..storage.filesystem import (
     ChangedTreeError,
     UnsafeTreeError,
@@ -60,14 +60,13 @@ from ..storage.filesystem import (
     ensure_directory,
     open_directory_root,
     read_bytes_no_follow,
-    read_current_target,
     remove_tree_no_follow,
     scan_directory_skills,
     write_bytes_atomic,
 )
 from ..storage.locks import LockGuard
 from .diff import FileDiff, diff_skill_trees
-from .observations import check_soak, load_observations, record_observation
+from .observations import record_observation, record_soak_check
 from .reviews import ApprovalFact, ReviewAuthority, append_approvals
 
 _PREP_VERSION: Final = 1
@@ -88,6 +87,9 @@ _PREP_NOT_FOUND = "Preparation {prep_id!a} does not exist"
 _PREP_IO_ERROR = "cannot access Preparation: {cause}"
 _PREP_ID_MISMATCH = "Preparation record does not match its directory ID"
 _MATERIAL_KEY_MISMATCH = "material_key does not match path"
+_MATERIAL_MISMATCH = "retained Skill differs from the prepared subject"
+_INVALID_SUBJECT = "expected a unique path and matching Preparation source and Provider"
+_AMBIGUOUS_EXPOSURE = "choose loadout.shared or additions/shared explicitly"
 _UNKNOWN_SOURCE_KIND = "unknown Preparation source kind"
 _ARRAY_REQUIRED = "expected array"
 _EMPTY_SELECTION = "expected at least one Skill name or path to approve"
@@ -192,7 +194,33 @@ class PreparedSkill:
     path: str
     material_key: str
     subject: SkillSubject
-    changes: tuple[FileDiff, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SkillComparison:
+    """
+    Compare a candidate with the installed subject, never the pending desired policy.
+    """
+
+    candidate: PreparedSkill
+    previous: SkillSubject | None
+    changes: tuple[FileDiff, ...]
+
+    @property
+    def relocated(self) -> bool:
+        subject = self.candidate.subject
+        return self.previous is not None and (
+            self.previous.provider != subject.provider
+            or self.previous.provenance != subject.provenance
+        )
+
+    @property
+    def status(self) -> str:
+        if self.previous is None:
+            return "new"
+        if self.previous.tree != self.candidate.subject.tree:
+            return "changed+relocated" if self.relocated else "changed"
+        return "relocated" if self.relocated else "unchanged"
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,6 +247,26 @@ class ApprovalResult:
     proposed_desired: DesiredPolicy
     wrote_desired: bool
     authority: ReviewAuthority
+
+    @property
+    def unexposed_skills(self) -> list[str]:
+        """
+        Only available Skills can be exposed by a subsequent Review.
+        """
+        policy = self.proposed_desired
+        loadout = policy.loadout
+        exposed = set(loadout.shared)
+        for members in loadout.additions.values():
+            exposed.update(members)
+
+        return [
+            subject.name
+            for subject, _ in self.approvals
+            if subject.name not in exposed
+            and isinstance(
+                policy.providers[subject.provider].entries[subject.name].state, Available
+            )
+        ]
 
 
 def material_key(relative_path: str) -> str:
@@ -287,6 +335,28 @@ def parse_preparation(data: bytes | str) -> Preparation | LoadoutError:
     if isinstance(skills, LoadoutError):
         return skills
 
+    seen: set[str] = set()
+    for index, skill in enumerate(skills):
+        match source:
+            case DirectoryPreparationSource(root=root):
+                origin = DirectoryProvenance(root, skill.path)
+            case GitPreparationSource(repository=repo, revision=rev):
+                origin = GitProvenance(repo, rev, skill.path)
+            case _:
+                assert_never(source)
+
+        if (
+            skill.path in seen
+            or skill.subject.provider != provider
+            or skill.subject.provenance != origin
+        ):
+            return LoadoutError.at(
+                ErrorCode.INVALID_RECORD,
+                _PREP_ROOT[_PreparationDocument.skills][index],
+                _INVALID_SUBJECT,
+            )
+        seen.add(skill.path)
+
     prep_id = preparation_id_for(provider, source, skills)
     return Preparation(
         preparation_id=prep_id,
@@ -322,7 +392,7 @@ def prepare_directory(
     now: datetime | None = None,
 ) -> Preparation | LoadoutError:
     """
-    Snapshot candidate Directory Skills and diff them against the active Generation.
+    Capture candidate Directory Skills independently of the active Generation.
     """
     policy = desired.providers.get(provider)
     if not isinstance(policy, DirectoryPolicy):
@@ -346,7 +416,7 @@ def prepare_directory(
     stage_dir, material_root = stage
 
     try:
-        skills = _capture_directory_skills(root, provider, explicit_paths, material_root, paths)
+        skills = _capture_directory_skills(root, provider, explicit_paths, material_root)
         if isinstance(skills, LoadoutError):
             remove_tree_no_follow(stage_dir)
             return skills
@@ -414,7 +484,6 @@ def prepare_git(
             revision,
             explicit_paths,
             material_root,
-            paths,
         )
         if isinstance(skills, LoadoutError):
             remove_tree_no_follow(stage_dir)
@@ -435,7 +504,7 @@ def prepare_git(
 
 def load_preparation(paths: ResolvedPaths, prep_id: str) -> Preparation | LoadoutError:
     """
-    Load and verify a saved Preparation and compute current diffs against current.
+    Verify the saved identity and the actual retained material before showing or approving it.
     """
     prep_dir = paths.preparations_dir / prep_id
     record_path = prep_dir / _PREP_RECORD
@@ -457,7 +526,49 @@ def load_preparation(paths: ResolvedPaths, prep_id: str) -> Preparation | Loadou
     if parsed.preparation_id != prep_id:
         return LoadoutError(ErrorCode.INVALID_RECORD, str(record_path), _PREP_ID_MISMATCH)
 
-    return _attach_diffs(parsed, paths)
+    material = prep_dir / _MATERIAL_DIR
+    try:
+        with open_directory_root(str(material)) as root_fd:
+            for skill in parsed.skills:
+                observed = observe_directory_skill(
+                    root_fd, skill.material_key, diagnostic_path=skill.path
+                )
+                if isinstance(observed, LoadoutError):
+                    return observed
+                if observed != (skill.subject.name, skill.subject.tree):
+                    return LoadoutError(ErrorCode.SOURCE_MISMATCH, skill.path, _MATERIAL_MISMATCH)
+    except (OSError, UnsafeTreeError, ChangedTreeError, UnsupportedRuntimeError) as exc:
+        return _map_capture_error(exc, str(material))
+
+    return parsed
+
+
+def compare_skills(
+    paths: ResolvedPaths,
+    prep: Preparation,
+    selected: Sequence[PreparedSkill],
+    *,
+    installed: Mapping[str, SkillSubject],
+    library: Path | None,
+) -> tuple[SkillComparison, ...] | LoadoutError:
+    """
+    Compare retained material against one verified, locked installation snapshot.
+    """
+    material = paths.preparations_dir / prep.preparation_id / _MATERIAL_DIR
+    comparisons: list[SkillComparison] = []
+    for skill in selected:
+        previous = installed.get(skill.subject.name)
+        changes: tuple[FileDiff, ...] = ()
+        if previous is None or previous.tree != skill.subject.tree:
+            before = library / previous.name if previous is not None and library else None
+            try:
+                changes = diff_skill_trees(before, material / skill.material_key)
+            except (OSError, UnsafeTreeError, ChangedTreeError, UnsupportedRuntimeError) as exc:
+                return _map_capture_error(exc, skill.path)
+
+        comparisons.append(SkillComparison(skill, previous, changes))
+
+    return tuple(comparisons)
 
 
 def resolve_selection(
@@ -494,6 +605,7 @@ def resolve_selection(
 
 def propose_desired(
     desired: DesiredPolicy,
+    locations: MachineBindings,
     selected: Sequence[SkillSubject],
     *,
     expose: str | None = None,
@@ -531,12 +643,18 @@ def propose_desired(
 
         provenance = subject.provenance
         match provenance:
-            case DirectoryProvenance(path=rel_path):
+            case DirectoryProvenance(root=root, path=rel_path):
                 if subject.provider not in dir_entries:
                     return LoadoutError(
                         ErrorCode.INVALID_POLICY,
                         f"sources.{subject.provider}",
                         _DIRECTORY_PROVIDER_REQUIRED,
+                    )
+                if locations.directory_roots.get(subject.provider) != root:
+                    return LoadoutError(
+                        ErrorCode.INVALID_POLICY,
+                        f"directory_roots.{subject.provider}",
+                        _MISSING_DIRECTORY_ROOT,
                     )
                 dir_entries[subject.provider][subject.name] = LibraryEntry(
                     selection=DirectorySelection(rel_path),
@@ -564,6 +682,17 @@ def propose_desired(
                         f"library.{subject.name}.path",
                         _OUTSIDE_SKILL_ROOTS,
                     )
+                previous = git_policy.entries.get(subject.name)
+                if (
+                    previous is not None
+                    and previous.selection.revision == rev
+                    and previous.selection.path == rel_path
+                    and previous.tree_sha256 == subject.tree.sha256
+                ):
+                    # A change of exposure alone must not discard the operator's update notes.
+                    git_entries[subject.provider][subject.name] = previous
+                    continue
+
                 git_entries[subject.provider][subject.name] = LibraryEntry(
                     selection=GitSelection(revision=rev, path=rel_path),
                     tree_sha256=subject.tree.sha256,
@@ -574,6 +703,11 @@ def propose_desired(
                 assert_never(provenance)
 
         existing_meta[subject.name] = (subject.provider, state, former_names)
+
+    former = {old: name for name, (_, _, names) in existing_meta.items() for old in names}
+    conflict = check_former_names(existing_meta, former)
+    if conflict is not None:
+        return conflict
 
     new_loadout = _apply_loadout_exposure(
         desired.loadout,
@@ -622,7 +756,10 @@ def _apply_loadout_exposure(
             )
 
     names = {subject.name for subject in subjects}
-    if expose == "shared":
+    if expose == "shared" and expose in loadout.additions:
+        return LoadoutError(ErrorCode.INVALID_POLICY, "expose", _AMBIGUOUS_EXPOSURE)
+
+    if expose in ("shared", "loadout.shared"):
         new_shared = tuple(sorted(set(loadout.shared) | names))
         new_additions = MappingProxyType(
             {
@@ -632,6 +769,7 @@ def _apply_loadout_exposure(
         )
         return Loadout(shared=new_shared, additions=new_additions)
 
+    expose = expose.removeprefix("additions/")
     if expose not in loadout.additions:
         return LoadoutError(
             ErrorCode.INVALID_POLICY,
@@ -670,20 +808,27 @@ def approve_preparation(
     if isinstance(preparation, LoadoutError):
         return preparation
 
-    source_error = _verify_approval_source(guard.paths, preparation, desired, locations, now=now)
-    if source_error is not None:
-        return source_error
-
     chosen = resolve_selection(preparation, selectors)
     if isinstance(chosen, LoadoutError):
         return chosen
 
     subjects = tuple(skill.subject for skill in chosen)
-    proposed = propose_desired(desired, subjects, expose=expose)
+    proposed = propose_desired(desired, locations, subjects, expose=expose)
     if isinstance(proposed, LoadoutError):
         return proposed
 
-    recorded_at = format_utc(datetime.now(UTC) if now is None else now)
+    instant = datetime.now(UTC) if now is None else now
+    source = preparation.source
+    if isinstance(source, GitPreparationSource):
+        policy = desired.providers[preparation.provider]
+        assert isinstance(policy, GitPolicy)
+        error = record_soak_check(
+            guard, source.repository, source.revision, policy.minimum_soak, now=instant
+        )
+        if error is not None:
+            return error
+
+    recorded_at = format_utc(instant)
     facts = [
         ApprovalFact(subject=subject, preparation_id=prep_id, recorded_at=recorded_at)
         for subject in subjects
@@ -696,7 +841,7 @@ def approve_preparation(
     if write_desired:
         try:
             write_bytes_atomic(
-                guard.paths.desired_path, encode_desired(proposed) + b"\n", mode=0o644
+                guard.paths.desired_path, encode_desired_pretty(proposed), mode=0o644
             )
         except OSError as exc:
             return LoadoutError(
@@ -712,50 +857,6 @@ def approve_preparation(
         wrote_desired=write_desired,
         authority=authority,
     )
-
-
-def _verify_approval_source(
-    paths: ResolvedPaths,
-    preparation: Preparation,
-    desired: DesiredPolicy,
-    locations: MachineBindings,
-    *,
-    now: datetime | None,
-) -> LoadoutError | None:
-    source = preparation.source
-    match source:
-        case DirectoryPreparationSource(root=root):
-            current_root = locations.directory_roots.get(preparation.provider)
-            if current_root != root:
-                return LoadoutError(
-                    ErrorCode.INVALID_POLICY,
-                    f"directory_roots.{preparation.provider}",
-                    _MISSING_DIRECTORY_ROOT,
-                )
-            return None
-        case GitPreparationSource(repository=repository, revision=revision):
-            policy = desired.providers.get(preparation.provider)
-            if not isinstance(policy, GitPolicy):
-                return LoadoutError(
-                    ErrorCode.INVALID_POLICY,
-                    f"sources.{preparation.provider}",
-                    _GIT_PROVIDER_REQUIRED,
-                )
-            if policy.repository != repository:
-                return LoadoutError(
-                    ErrorCode.INVALID_POLICY,
-                    f"sources.{preparation.provider}",
-                    _GIT_REPOSITORY_MISMATCH,
-                )
-            ledger = load_observations(paths.observations_path)
-            if isinstance(ledger, LoadoutError):
-                return ledger
-            soak = check_soak(ledger, repository, revision, policy.minimum_soak, now=now)
-            if isinstance(soak, LoadoutError):
-                return soak
-            return None
-        case _:
-            assert_never(source)
 
 
 def _create_stage(paths: ResolvedPaths) -> tuple[Path, Path] | LoadoutError:
@@ -793,10 +894,7 @@ def _finalise_preparation(
     final_dir = paths.preparations_dir / prep_id
     if final_dir.exists():
         remove_tree_no_follow(stage_dir)
-        existing = load_preparation(paths, prep_id)
-        if isinstance(existing, LoadoutError):
-            return existing
-        return _attach_diffs(existing, paths)
+        return load_preparation(paths, prep_id)
 
     write_bytes_atomic(stage_dir / _PREP_RECORD, encode_preparation(preparation), mode=0o600)
     stage_dir.rename(final_dir)
@@ -814,7 +912,6 @@ def _capture_directory_skills(
     provider: str,
     explicit_paths: Sequence[str],
     material_root: Path,
-    paths: ResolvedPaths,
 ) -> tuple[PreparedSkill, ...] | LoadoutError:
     with open_directory_root(root) as root_fd:
         discovered = scan_directory_skills(root_fd)
@@ -842,11 +939,7 @@ def _capture_directory_skills(
                 provenance=DirectoryProvenance(root=root, path=rel_path),
                 tree=tree,
             )
-            installed_dir = _installed_skill_dir(paths, declared_name)
-            changes = diff_skill_trees(installed_dir, dest)
-            skills.append(
-                PreparedSkill(path=rel_path, material_key=key, subject=subject, changes=changes)
-            )
+            skills.append(PreparedSkill(path=rel_path, material_key=key, subject=subject))
 
     return tuple(skills)
 
@@ -858,7 +951,6 @@ def _capture_git_skills(
     revision: str,
     explicit_paths: Sequence[str],
     material_root: Path,
-    paths: ResolvedPaths,
 ) -> tuple[PreparedSkill, ...] | LoadoutError:
     discovered = scan_git_skills(
         cache_dir, revision, policy.skill_roots, diagnostic_path=f"sources.{provider}"
@@ -891,48 +983,9 @@ def _capture_git_skills(
             ),
             tree=tree,
         )
-        installed_dir = _installed_skill_dir(paths, declared_name)
-        changes = diff_skill_trees(installed_dir, dest)
-        skills.append(
-            PreparedSkill(path=rel_path, material_key=key, subject=subject, changes=changes)
-        )
+        skills.append(PreparedSkill(path=rel_path, material_key=key, subject=subject))
 
     return tuple(skills)
-
-
-def _attach_diffs(preparation: Preparation, paths: ResolvedPaths) -> Preparation:
-    material_root = paths.preparations_dir / preparation.preparation_id / _MATERIAL_DIR
-    updated: list[PreparedSkill] = []
-    for skill in preparation.skills:
-        candidate_dir = material_root / skill.material_key
-        installed_dir = _installed_skill_dir(paths, skill.subject.name)
-        changes = diff_skill_trees(installed_dir, candidate_dir) if candidate_dir.is_dir() else ()
-        updated.append(
-            PreparedSkill(
-                path=skill.path,
-                material_key=skill.material_key,
-                subject=skill.subject,
-                changes=changes,
-            )
-        )
-    return Preparation(
-        preparation_id=preparation.preparation_id,
-        provider=preparation.provider,
-        source=preparation.source,
-        recorded_at=preparation.recorded_at,
-        skills=tuple(updated),
-    )
-
-
-def _installed_skill_dir(paths: ResolvedPaths, skill_name: str) -> Path | None:
-    try:
-        observed = read_current_target(paths.current_path, paths.publications_dir)
-    except OSError, ValueError:
-        return None
-    if observed is None:
-        return None
-    candidate = paths.generations_dir / observed.generation_id / "library" / skill_name
-    return candidate if candidate.is_dir() else None
 
 
 def _resolve_one(

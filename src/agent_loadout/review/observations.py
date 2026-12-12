@@ -195,28 +195,20 @@ def record_observation(
 
     now_str = format_utc(instant)
     key = (repository, revision)
-    existing = ledger.observations.get(key)
-    updated = dict(ledger.observations)
-    if existing is None:
+    observations = ledger.observations
+    observation = observations.get(key)
+    if observation is None:
         observation = RevisionObservation(
             repository=repository, revision=revision, first_observed_at=now_str
         )
-        updated[key] = observation
-    else:
-        observation = existing
+        observations = MappingProxyType({**observations, key: observation})
+    elif now_str == ledger.clock_floor:
+        return ledger, observation
 
-    next_floor = now_str
-    if ledger.clock_floor is not None and parse_utc(ledger.clock_floor) > instant:
-        next_floor = ledger.clock_floor
-
-    next_ledger = ObservationLedger(clock_floor=next_floor, observations=MappingProxyType(updated))
-    if next_ledger != ledger or not path.exists():
-        try:
-            write_bytes_atomic(path, encode_observations(next_ledger), mode=_OBSERVATIONS_MODE)
-        except OSError as exc:
-            return LoadoutError(
-                ErrorCode.IO_FAILURE, str(path), _OBSERVATIONS_IO_ERROR.format(cause=exc)
-            )
+    next_ledger = ObservationLedger(clock_floor=now_str, observations=observations)
+    write_error = _write_observations(path, next_ledger)
+    if write_error is not None:
+        return write_error
 
     return next_ledger, observation
 
@@ -290,6 +282,44 @@ def check_soak(
         )
 
     return observation
+
+
+def record_soak_check(
+    guard: LockGuard,
+    repository: str,
+    revision: str,
+    minimum_soak: timedelta,
+    *,
+    now: datetime | None = None,
+) -> LoadoutError | None:
+    """
+    Check soak under lock and persist the clock floor before recording Git approval.
+    """
+    path = guard.paths.observations_path
+    ledger = load_observations(path)
+    if isinstance(ledger, LoadoutError):
+        return ledger
+
+    instant = datetime.now(UTC) if now is None else now
+    checked = check_soak(ledger, repository, revision, minimum_soak, now=instant)
+    if isinstance(checked, LoadoutError):
+        return checked
+
+    clock_floor = format_utc(instant)
+    if clock_floor == ledger.clock_floor:
+        return None
+    return _write_observations(path, ObservationLedger(clock_floor, ledger.observations))
+
+
+def _write_observations(path: Path, ledger: ObservationLedger) -> LoadoutError | None:
+    try:
+        write_bytes_atomic(path, encode_observations(ledger), mode=_OBSERVATIONS_MODE)
+    except OSError as exc:
+        return LoadoutError(
+            ErrorCode.IO_FAILURE, str(path), _OBSERVATIONS_IO_ERROR.format(cause=exc)
+        )
+
+    return None
 
 
 def _check_clock_floor(

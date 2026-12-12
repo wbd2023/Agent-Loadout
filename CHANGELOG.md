@@ -2,6 +2,20 @@
 
 All notable changes to Agent Loadout are documented in this file.
 
+## [Unreleased]
+
+- `check` now compares individual Git Skills with cached HEAD, including moves, renames, removals
+  and explicit retention reasons. Use `check --fetch` for an uncached revision without starting
+  soak or saving the download.
+- Compare exact installed Skill origins during Review. Inspect retained diffs with
+  `review <prep-id>` before confirming. Refuse missing or changed material and invalid proposals.
+- Keep `desired.json` schema 2 and `tree_sha256` while writing readable, indented policy.
+  Use `--expose additions/shared` for a group named `shared` or `--expose loadout.shared` globally.
+- Show the exact exposure and binding changes before Apply. Refuse stale selections and missing
+  owned links, avoid publishing no-ops, and keep Rollback offline even after pruning.
+- Fix revoked Recovery across binding retargets, empty first Publications, overlapping XDG roots,
+  Git clock rollback checks, and upstream checks run from another repository.
+
 ## [0.6.1] - 2026-12-11
 
 ### Added
@@ -27,10 +41,10 @@ All notable changes to Agent Loadout are documented in this file.
 ### Changed
 
 - **Tree-hash v3 (canonical read-only modes):** Stripped write bits (`mode & ~0o222`) directly in
-  `core/integrity.py` so Source trees and truly read-only (`0444`/`0555`) installed Generations
+  `core/integrity.py` so Source trees and read-only installed Generations
   share one single verified identity end-to-end (removing the split `installed_tree` dual-hash
-  plumbing and `ignore_write_bits` diff flag, and making hashes `umask`-independent across
-  machines).
+  plumbing and `ignore_write_bits` diff flag). Changes in read or execute bits still affect
+  identity.
 - **Modularity & cohesion cleanup:**
   - Split `lifecycle/publications.py` out of `lifecycle/plans.py`.
   - Organised the CLI into `cli/` (`commands.py` + `output.py`) matching every other layer

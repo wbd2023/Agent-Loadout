@@ -6,12 +6,20 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from types import MappingProxyType
 from typing import Final, Literal
 
 from ..core.errors import ErrorCode, LoadoutError
 from ..core.fields import Address, Field, MapNode, Record, RecordNode, RecordSpec, ValueNode
-from ..core.model import DesiredPolicy, HarnessBinding, Loadout, MachineBindings
+from ..core.model import (
+    DesiredPolicy,
+    DirectoryPolicy,
+    DirectoryProvenance,
+    GitPolicy,
+    GitProvenance,
+    HarnessBinding,
+    Loadout,
+    MachineBindings,
+)
 from ..core.paths import ResolvedPaths
 from ..core.records import (
     check_fields,
@@ -27,22 +35,22 @@ from ..storage.filesystem import ensure_directory, read_bytes_no_follow, write_b
 from ..storage.locks import LockGuard, check_installation_pairing
 from .generations import (
     GenerationDescriptor,
-    encode_generation,
+    GenerationDocument,
+    generation_document,
     measure_generation,
-    parse_generation,
+    parse_generation_record,
     verify_generation,
 )
 from .harnesses import check_link_readiness, lower_bindings
 from .publications import (
-    PublicationHistory,
     PublicationRecord,
     check_optional_hex,
     derive_publication_id,
     encode_bindings_map,
     load_publication_history,
-    observed_current,
     parse_approvals_map,
     parse_bindings_map,
+    publication_baseline,
 )
 
 _PLAN_VERSION: Final = 1
@@ -54,7 +62,6 @@ _INVALID_INTENT = "expected publish or rollback intent"
 _PLAN_NOT_FOUND = "Plan {plan_id!a} does not exist"
 _PLAN_IO_ERROR = "cannot access Plan: {cause}"
 _PLAN_ID_MISMATCH = "Plan record does not match its filename ID"
-_CURRENT_DRIFT = "live current symlink does not match the latest Publication"
 _NO_PREDECESSOR = "no earlier Publication is available for Rollback"
 _PUBLICATION_NOT_FOUND = "Publication {pub_id!a} does not exist in history"
 
@@ -65,7 +72,7 @@ class _PlanDoc(RecordNode):
     before_publication_id: Final[Field[_PlanDoc, ValueNode]] = Field("before_publication_id")
     before_generation_id: Final[Field[_PlanDoc, ValueNode]] = Field("before_generation_id")
     before_bindings: Final[Field[_PlanDoc, MapNode[Binding]]] = Field("before_bindings")
-    target_generation: Final[Field[_PlanDoc, ValueNode]] = Field("target_generation")
+    target_generation: Final[Field[_PlanDoc, GenerationDocument]] = Field("target_generation")
     target_bindings: Final[Field[_PlanDoc, MapNode[Binding]]] = Field("target_bindings")
     approvals: Final[Field[_PlanDoc, MapNode[ValueNode]]] = Field("approvals")
 
@@ -109,9 +116,48 @@ class Plan:
 
     @property
     def is_noop(self) -> bool:
-        return self.before_generation_id == self.target_generation_id and dict(
-            self.before_bindings
-        ) == dict(self.target_bindings)
+        return (
+            self.before_generation_id == self.target_generation_id
+            and self.before_bindings == self.target_bindings
+        )
+
+    def matches_policy(self, desired: DesiredPolicy, locations: MachineBindings) -> bool:
+        """
+        Compare selected inputs only. A Publish must not silently adopt a changed target.
+        """
+        target = self.target_descriptor
+        if desired.loadout != target.loadout or locations.harness_bindings != self.target_bindings:
+            return False
+
+        count = 0
+        for provider, policy in desired.providers.items():
+            for name, entry in policy.entries.items():
+                skill = target.library.get(name)
+                if (
+                    skill is None
+                    or skill.subject.provider != provider
+                    or skill.subject.tree.sha256 != entry.tree_sha256
+                    or skill.state != entry.state
+                    or skill.former_names != entry.former_names
+                ):
+                    return False
+
+                match policy:
+                    case DirectoryPolicy():
+                        origin = DirectoryProvenance(
+                            locations.directory_roots[provider], entry.selection.path
+                        )
+                    case GitPolicy():
+                        origin = GitProvenance(
+                            policy.repository,
+                            policy.entries[name].selection.revision,
+                            entry.selection.path,
+                        )
+                if origin != skill.subject.provenance:
+                    return False
+                count += 1
+
+        return count == len(target.library)
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,25 +169,30 @@ class PlanSummary:
     added_skills: tuple[str, ...]
     removed_skills: tuple[str, ...]
     changed_skills: tuple[str, ...]
-    bindings_changed: bool
+    exposure_changes: Mapping[str, tuple[tuple[str, ...] | None, tuple[str, ...] | None]]
+    binding_changes: Mapping[str, tuple[HarnessBinding | None, HarnessBinding | None]]
     is_noop: bool
-    loadout_changed: bool = False
+
+    @property
+    def loadout_changed(self) -> bool:
+        return bool(self.exposure_changes)
+
+    @property
+    def bindings_changed(self) -> bool:
+        return bool(self.binding_changes)
 
 
 def encode_plan(plan: Plan) -> bytes:
     """
     Encode a Plan into canonical JSON bytes.
     """
-    raw_gen = decode_json(encode_generation(plan.target_descriptor))
-    assert not isinstance(raw_gen, LoadoutError)
-
     doc = Record[_PlanDoc]()
     doc[_PlanDoc.schema_version] = _PLAN_VERSION
     doc[_PlanDoc.intent] = plan.intent
     doc[_PlanDoc.before_publication_id] = plan.before_publication_id
     doc[_PlanDoc.before_generation_id] = plan.before_generation_id
     doc[_PlanDoc.before_bindings] = encode_bindings_map(plan.before_bindings)
-    doc[_PlanDoc.target_generation] = raw_gen
+    doc[_PlanDoc.target_generation] = generation_document(plan.target_descriptor)
     doc[_PlanDoc.target_bindings] = encode_bindings_map(plan.target_bindings)
     doc[_PlanDoc.approvals] = dict(plan.approvals)
     return encode_canonical_json(doc.value)
@@ -192,7 +243,10 @@ def parse_plan(data: bytes | str) -> Plan | LoadoutError:
     if isinstance(before_bindings, LoadoutError):
         return before_bindings
 
-    target_gen = parse_generation(encode_canonical_json(record[_PlanDoc.target_generation]))
+    target_gen = parse_generation_record(
+        record[_PlanDoc.target_generation],
+        address=_PLAN_ROOT[_PlanDoc.target_generation],
+    )
     if isinstance(target_gen, LoadoutError):
         return target_gen
 
@@ -269,7 +323,7 @@ def build_publish_plan(
     if pairing_error is not None:
         return pairing_error
 
-    baseline = _checked_baseline(paths)
+    baseline = publication_baseline(paths)
     if isinstance(baseline, LoadoutError):
         return baseline
     latest_pub, before_gen_id, before_bindings = baseline
@@ -324,7 +378,7 @@ def build_rollback_plan(
         return history
     records = history.records
 
-    baseline = _checked_baseline(paths, history=history)
+    baseline = publication_baseline(paths, history=history)
     if isinstance(baseline, LoadoutError):
         return baseline
     latest_pub, before_gen_id, before_bindings = baseline
@@ -378,17 +432,18 @@ def build_rollback_plan(
     )
 
 
-def summarise_plan(paths: ResolvedPaths, plan: Plan) -> PlanSummary:
+def summarise_plan(paths: ResolvedPaths, plan: Plan) -> PlanSummary | LoadoutError:
     """
-    Summarise added, removed, and changed Skills plus binding changes.
+    Compare the complete target with the verified predecessor, including empty addition sets.
     """
     before_library: Mapping[str, object] = {}
-    before_loadout: Loadout | None = None
+    before_loadout = Loadout((), {})
     if plan.before_generation_id is not None:
         before_desc = verify_generation(paths.generations_dir / plan.before_generation_id)
-        if isinstance(before_desc, GenerationDescriptor):
-            before_library = before_desc.library
-            before_loadout = before_desc.loadout
+        if isinstance(before_desc, LoadoutError):
+            return before_desc
+        before_library = before_desc.library
+        before_loadout = before_desc.loadout
 
     after_library = plan.target_descriptor.library
     added = tuple(sorted(after_library.keys() - before_library.keys()))
@@ -404,9 +459,8 @@ def summarise_plan(paths: ResolvedPaths, plan: Plan) -> PlanSummary:
         added_skills=added,
         removed_skills=removed,
         changed_skills=changed,
-        bindings_changed=dict(plan.before_bindings) != dict(plan.target_bindings),
-        loadout_changed=before_loadout is not None
-        and before_loadout != plan.target_descriptor.loadout,
+        exposure_changes=_changes(_groups(before_loadout), _groups(plan.target_descriptor.loadout)),
+        binding_changes=_changes(plan.before_bindings, plan.target_bindings),
         is_noop=plan.is_noop,
     )
 
@@ -432,31 +486,18 @@ def new_publication_record(plan: Plan, *, now: datetime | None = None) -> Public
     )
 
 
-def _checked_baseline(
-    paths: ResolvedPaths, *, history: PublicationHistory | None = None
-) -> tuple[PublicationRecord | None, str | None, Mapping[str, HarnessBinding]] | LoadoutError:
-    loaded = load_publication_history(paths) if history is None else history
-    if isinstance(loaded, LoadoutError):
-        return loaded
+def _groups(loadout: Loadout) -> dict[str, tuple[str, ...]]:
+    return {
+        "shared": loadout.shared,
+        **{f"additions/{name}": members for name, members in loadout.additions.items()},
+    }
 
-    observed = observed_current(paths)
-    if isinstance(observed, LoadoutError):
-        return observed
 
-    latest = loaded.latest
-    if latest is None:
-        if observed is not None:
-            return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
-        return None, None, MappingProxyType({})
-
-    if loaded.is_detached:
-        if observed is not None:
-            return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
-        return latest, None, MappingProxyType({})
-
-    if observed is None or observed.generation_id != latest.generation_id:
-        return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
-    if observed.publication_id is not None and observed.publication_id != latest.publication_id:
-        return LoadoutError(ErrorCode.UNMANAGED_STATE, str(paths.current_path), _CURRENT_DRIFT)
-
-    return latest, observed.generation_id, latest.bindings
+def _changes[T](
+    before: Mapping[str, T], after: Mapping[str, T]
+) -> dict[str, tuple[T | None, T | None]]:
+    return {
+        name: (before.get(name), after.get(name))
+        for name in sorted(before.keys() | after.keys())
+        if before.get(name) != after.get(name)
+    }

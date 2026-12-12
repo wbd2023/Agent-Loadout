@@ -26,6 +26,8 @@ class LibraryEntry(RecordNode):
     tree_sha256: Final[Field[LibraryEntry, ValueNode]] = Field("tree_sha256")
     state: Final[Field[LibraryEntry, ValueNode]] = Field("state")
     revision: Final[Field[LibraryEntry, ValueNode]] = Field("revision")
+    retain_reason: Final[Field[LibraryEntry, ValueNode]] = Field("retain_reason")
+    renamed_to: Final[Field[LibraryEntry, ValueNode]] = Field("renamed_to")
     archive_reason: Final[Field[LibraryEntry, ValueNode]] = Field("archive_reason")
     former_names: Final[Field[LibraryEntry, SequenceNode[ValueNode]]] = Field("former_names")
 
@@ -109,6 +111,8 @@ LIBRARY_ENTRY_SPEC: Final[RecordSpec[LibraryEntry]] = RecordSpec(
     ),
     optional=(
         LibraryEntry.revision,
+        LibraryEntry.retain_reason,
+        LibraryEntry.renamed_to,
         LibraryEntry.archive_reason,
         LibraryEntry.former_names,
     ),

@@ -50,8 +50,9 @@ Authoritative design artefacts:
 ### AL-D006: Canonical JSON representation
 
 - **Status:** accepted
-- **Decision:** All generated/hashed JSON uses deterministic compact UTF-8 encoding (sorted keys,
-  no insignificant whitespace, no non-finite numbers or unpaired surrogates).
+- **Decision:** Identity and state records use deterministic compact UTF-8 JSON (sorted keys,
+  no insignificant whitespace, no non-finite numbers or unpaired surrogates). `desired.json` is
+  written in human reading order and canonicalised before hashing.
 
 ### AL-D007: One selected Provider per clean Skill name
 
@@ -95,9 +96,9 @@ Authoritative design artefacts:
 
 - **Status:** accepted (simplified by
   [ADR 0003](adr/0003-simplify-lifecycle-storage-and-harness-bindings.md))
-- **Decision:** Every Generation (`generations/<gen-id>/`) is immutable, truly read-only
-  (`0444`/`0555`, verified directly against canonical tree-hash v3), and complete (`library/` plus
-  derived `views/{shared,additions,effective}/`). `current` points to a per-Publication symlink
+- **Decision:** Every Generation (`generations/<gen-id>/`) is read-only, verified against tree-hash
+  v3, and complete (`library/` plus derived `views/{shared,additions,effective}/`). `current`
+  points to a per-Publication symlink
   `publications/<pub-id> -> ../generations/<gen-id>` and swaps atomically via `os.replace`, keeping
   binding-only changes unambiguous across crashes. Publication history lives in append-only
   `publications.json`, and crash recovery uses simple per-attempt `journals/<attempt-id>.json`

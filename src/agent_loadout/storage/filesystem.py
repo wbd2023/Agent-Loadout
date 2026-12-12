@@ -610,12 +610,10 @@ def _scan_skills_directory(pinned_fd: int, parts: tuple[str, ...], found: list[s
 
 
 def _remove_directory_at(root_parent_fd: int, root_name: str) -> None:
-    root_fd = _open_removable_directory(root_parent_fd, root_name)
-    stack: list[tuple[int, str, int, Iterator[str]]] = [
-        (root_parent_fd, root_name, root_fd, iter(os.listdir(root_fd)))
-    ]
+    stack: list[tuple[int, str, int, Iterator[str]]] = []
 
     try:
+        _push_removal_directory(stack, root_parent_fd, root_name)
         while stack:
             parent_fd, name, dir_fd, names = stack[-1]
             child = next(names, None)
@@ -627,14 +625,30 @@ def _remove_directory_at(root_parent_fd: int, root_name: str) -> None:
 
             child_state = os.lstat(child, dir_fd=dir_fd)
             if stat.S_ISDIR(child_state.st_mode):
-                child_fd = _open_removable_directory(dir_fd, child)
-                stack.append((dir_fd, child, child_fd, iter(os.listdir(child_fd))))
+                _push_removal_directory(stack, dir_fd, child)
             else:
                 os.unlink(child, dir_fd=dir_fd)
     except BaseException:
         for _, _, dir_fd, _ in reversed(stack):
             with suppress(OSError):
                 os.close(dir_fd)
+        raise
+
+
+def _push_removal_directory(
+    stack: list[tuple[int, str, int, Iterator[str]]], parent_fd: int, name: str
+) -> None:
+    """
+    Own the descriptor until the removal stack takes it.
+    """
+    dir_fd = _open_removable_directory(parent_fd, name)
+    try:
+        stack.append((parent_fd, name, dir_fd, iter(os.listdir(dir_fd))))
+    except BaseException as primary:
+        try:
+            os.close(dir_fd)
+        except OSError as exc:
+            BaseException.add_note(primary, f"Descriptor {dir_fd} close failed: {exc}")
         raise
 
 

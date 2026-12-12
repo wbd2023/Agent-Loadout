@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TextIO, assert_never
 
-from ..core.config import parse_desired, parse_locations
+from ..core.config import desired_document, parse_desired, parse_locations
 from ..core.errors import ErrorCode, LoadoutError
 from ..core.integrity import TREE_HASH_VERSION
 from ..core.model import (
@@ -21,14 +21,21 @@ from ..core.model import (
 )
 from ..core.paths import ResolvedPaths, resolve_paths
 from ..core.records import encode_canonical_json, format_utc
+from ..lifecycle.generations import verify_generation
+from ..lifecycle.harnesses import lower_bindings, verify_links
 from ..lifecycle.plans import (
     Plan,
     build_publish_plan,
     build_rollback_plan,
     load_plan,
     save_plan,
+    summarise_plan,
 )
-from ..lifecycle.publications import load_publication_history, observed_current
+from ..lifecycle.publications import (
+    load_publication_history,
+    observed_current,
+    publication_baseline,
+)
 from ..lifecycle.publish import (
     execute_plan,
     find_in_progress_journal,
@@ -45,35 +52,42 @@ from ..lifecycle.recovery import (
 )
 from ..review.observations import load_observations, remaining_soak
 from ..review.preparations import (
+    GitPreparationSource,
     Preparation,
+    PreparedSkill,
+    SkillComparison,
     approve_preparation,
+    compare_skills,
     load_preparation,
     prepare_directory,
     prepare_git,
+    propose_desired,
     resolve_selection,
 )
 from ..review.reviews import RevocationFact, append_revocation
-from ..sources.git import resolve_remote_head
+from ..review.updates import compare_upstream
+from ..sources.git import inspect_upstream, resolve_remote_head
 from ..storage.filesystem import read_bytes_no_follow
 from ..storage.locks import LockGuard, check_installation_pairing, hold_locks
 from .output import (
     CheckedPayload,
-    CheckedProviderItem,
     CommandPayload,
     PendingSoakItem,
+    PreparedPayload,
+    ProposedPayload,
     PrunedPayload,
     PrunePreviewPayload,
     RevokedPayload,
     StatusPayload,
     VerifiedPayload,
     approval_payload,
+    checked_provider,
     emit_error,
     plan_payload,
     preparation_payload,
     print_human,
     print_plan_summary,
     print_review_subjects,
-    propose_payload,
     publish_payload,
     recovery_payload,
 )
@@ -81,7 +95,7 @@ from .output import (
 type PromptFn = Callable[[str], str]
 
 _HEX_CHARS = frozenset("0123456789abcdef")
-_FALLBACK_VERSION = "0.6.1"
+_FALLBACK_VERSION = "0.7.0"
 
 _UNKNOWN_COMMAND = "unknown command {command!a}"
 _UNKNOWN_PROVIDER = "Provider is not configured in sources"
@@ -90,6 +104,7 @@ _REVISION_FOR_DIRECTORY = "--revision is only valid for Git Providers"
 _REVISION_REQUIRED_FOR_GIT = "Git Provider requires --revision <40-hex commit>"
 _CONFIRM_PREPARATION_REQUIRED = "non-interactive review requires --confirm <exact preparation_id>"
 _CONFIRM_PLAN_REQUIRED = "applying a saved Plan requires --confirm <exact plan_id>"
+_POLICY_CHANGED = "selected Library, Loadout or bindings changed since planning"
 _INVALID_TREE_HASH = "expected 64-character lowercase hex"
 _REVOCATION_REASON_REQUIRED = "revocation reason is required"
 _EXPOSE_REQUIRES_WRITE = "--expose requires --write-desired or --propose"
@@ -178,9 +193,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     chk = sub.add_parser(
-        "check", parents=[common], help="check upstream Git Providers for newer commits"
+        "check", parents=[common], help="compare selected Git Skills with upstream HEAD"
     )
     chk.add_argument("provider", nargs="?", default=None, help="specific Git Provider name")
+    chk.add_argument(
+        "--fetch",
+        action="store_true",
+        help="inspect uncached HEAD in a temporary mirror without starting soak",
+    )
 
     prep = sub.add_parser(
         "prepare", parents=[common], help="snapshot candidate Skills and save a Preparation ID"
@@ -206,12 +226,13 @@ def _build_parser() -> argparse.ArgumentParser:
     rev.add_argument(
         "--write-desired",
         action="store_true",
-        help="atomically write the canonical desired.json update (never publishes)",
+        help="atomically write the proposed desired.json update (never publishes)",
     )
     rev.add_argument(
         "--expose",
         default=None,
-        help="add approved Skills to loadout.shared or a named addition set",
+        metavar="shared|GROUP|loadout.shared|additions/GROUP",
+        help="use loadout.shared or additions/shared if a group is named shared",
     )
 
     revoke = sub.add_parser(
@@ -274,7 +295,7 @@ def _dispatch(
     if cmd == "status":
         return _cmd_status(paths)
     if cmd == "check":
-        return _cmd_check(paths, args.provider)
+        return _cmd_check(paths, args.provider, fetch=args.fetch)
     if cmd == "prepare":
         return _cmd_prepare(paths, args.provider, args.revision, tuple(args.path))
     if cmd == "review":
@@ -369,8 +390,13 @@ def _cmd_status(paths: ResolvedPaths) -> StatusPayload | LoadoutError:
         }
 
     latest = history.records[-1]
+    links = lower_bindings(latest.bindings, paths)
+    if isinstance(links, LoadoutError):
+        return links
+
     is_active = (
-        observed is not None
+        verify_links(links) is None
+        and observed is not None
         and observed.generation_id == latest.generation_id
         and (observed.publication_id is None or observed.publication_id == latest.publication_id)
     )
@@ -386,7 +412,9 @@ def _cmd_status(paths: ResolvedPaths) -> StatusPayload | LoadoutError:
     }
 
 
-def _cmd_check(paths: ResolvedPaths, provider_filter: str | None) -> CheckedPayload | LoadoutError:
+def _cmd_check(
+    paths: ResolvedPaths, provider_filter: str | None, *, fetch: bool
+) -> CheckedPayload | LoadoutError:
     config = _load_config(paths)
     if isinstance(config, LoadoutError):
         return config
@@ -414,34 +442,40 @@ def _cmd_check(paths: ResolvedPaths, provider_filter: str | None) -> CheckedPayl
                 targets.append((name, policy))
 
     now = datetime.now(UTC)
-    checked: list[CheckedProviderItem] = []
+    checked: CheckedPayload = {"kind": "checked", "providers": []}
     for name, policy in targets:
         upstream_head = resolve_remote_head(policy.repository, diagnostic_path=f"sources.{name}")
         if isinstance(upstream_head, LoadoutError):
             return upstream_head
 
-        pinned = sorted({entry.selection.revision for entry in policy.entries.values()})
+        inventory = inspect_upstream(
+            paths, policy, upstream_head, fetch=fetch, diagnostic_path=f"sources.{name}"
+        )
+        if isinstance(inventory, LoadoutError):
+            return inventory
+
         obs = ledger.get(policy.repository, upstream_head)
         rem_secs: int | None = None
         if obs is not None:
             rem = remaining_soak(
                 ledger, policy.repository, upstream_head, policy.minimum_soak, now=now
             )
-            if isinstance(rem, timedelta):
-                rem_secs = int(rem.total_seconds())
-        checked.append(
-            {
-                "provider": name,
-                "repository": policy.repository,
-                "pinned_revisions": pinned,
-                "upstream_head": upstream_head,
-                "update_available": upstream_head not in pinned,
-                "observed_at": None if obs is None else obs.first_observed_at,
-                "remaining_soak_seconds": rem_secs,
-            }
+            if isinstance(rem, LoadoutError):
+                return rem
+            rem_secs = int(rem.total_seconds())
+
+        checked["providers"].append(
+            checked_provider(
+                name,
+                policy.repository,
+                upstream_head,
+                compare_upstream(policy, inventory),
+                observed_at=None if obs is None else obs.first_observed_at,
+                remaining_soak_seconds=rem_secs,
+            )
         )
 
-    return {"kind": "checked", "providers": checked}
+    return checked
 
 
 def _cmd_prepare(
@@ -463,7 +497,69 @@ def _cmd_prepare(
         if isinstance(prep, LoadoutError):
             return prep
 
-    return preparation_payload(prep, paths=paths, desired=desired)
+        return _preview_preparation(guard, prep, desired)
+
+
+def _comparisons(
+    guard: LockGuard, prep: Preparation, selected: Sequence[PreparedSkill]
+) -> tuple[SkillComparison, ...] | LoadoutError:
+    paths = guard.paths
+    baseline = publication_baseline(paths)
+    if isinstance(baseline, LoadoutError):
+        return baseline
+
+    _, generation_id, _ = baseline
+    if generation_id is None:
+        return compare_skills(paths, prep, selected, installed={}, library=None)
+
+    directory = paths.generations_dir / generation_id
+    installed = verify_generation(directory)
+    if isinstance(installed, LoadoutError):
+        return installed
+    return compare_skills(
+        paths, prep, selected, installed=installed.subjects, library=directory / "library"
+    )
+
+
+def _preview_preparation(
+    guard: LockGuard, prep: Preparation, desired: DesiredPolicy, *, show_diff: bool = False
+) -> PreparedPayload | LoadoutError:
+    rows = _comparisons(guard, prep, prep.skills)
+    if isinstance(rows, LoadoutError):
+        return rows
+
+    remaining = None
+    if isinstance(prep.source, GitPreparationSource):
+        policy = desired.providers.get(prep.provider)
+        if isinstance(policy, GitPolicy):
+            ledger = load_observations(guard.paths.observations_path)
+            if isinstance(ledger, LoadoutError):
+                return ledger
+            duration = remaining_soak(
+                ledger, prep.source.repository, prep.source.revision, policy.minimum_soak
+            )
+            if isinstance(duration, LoadoutError):
+                return duration
+            remaining = int(duration.total_seconds())
+
+    return preparation_payload(prep, rows, remaining, show_diff=show_diff)
+
+
+def _proposal(
+    desired: DesiredPolicy,
+    locations: MachineBindings,
+    prep: Preparation,
+    chosen: Sequence[PreparedSkill],
+    expose: str | None,
+) -> ProposedPayload | LoadoutError:
+    proposed = propose_desired(desired, locations, [item.subject for item in chosen], expose=expose)
+    if isinstance(proposed, LoadoutError):
+        return proposed
+    return {
+        "kind": "proposed",
+        "preparation_id": prep.preparation_id,
+        "desired": desired_document(proposed),
+    }
 
 
 def _cmd_review(
@@ -498,24 +594,29 @@ def _review_saved_preparation(
     locations: MachineBindings,
     args: argparse.Namespace,
 ) -> CommandPayload | LoadoutError:
-    prep = load_preparation(guard.paths, args.target)
-    if isinstance(prep, LoadoutError):
-        return prep
+    if args.propose or not (args.approve or args.confirm or args.write_desired):
+        prep = load_preparation(guard.paths, args.target)
+        if isinstance(prep, LoadoutError):
+            return prep
 
-    if args.propose:
+        if not args.propose:
+            return _preview_preparation(guard, prep, desired, show_diff=True)
+
         selectors = args.approve or [f"./{skill.path}" for skill in prep.skills]
-        return propose_payload(desired, prep, selectors, expose=args.expose)
+        chosen = resolve_selection(prep, selectors)
+        if isinstance(chosen, LoadoutError):
+            return chosen
+        return _proposal(desired, locations, prep, chosen, args.expose)
 
-    if args.confirm != prep.preparation_id:
+    if args.confirm != args.target:
         return LoadoutError(ErrorCode.STALE_PLAN, "confirm", _CONFIRM_PREPARATION_REQUIRED)
 
-    selectors: list[str] = list(args.approve) if args.approve else []
     result = approve_preparation(
         guard,
         desired,
         locations,
-        prep.preparation_id,
-        selectors,
+        args.target,
+        args.approve or [],
         write_desired=args.write_desired,
         expose=args.expose,
     )
@@ -576,24 +677,23 @@ def _review_provider_interactive(
         if isinstance(prep, LoadoutError):
             return prep
 
-    if not prep.skills:
-        return {"kind": "empty", "preparation_id": prep.preparation_id, "skills": []}
+        if not prep.skills:
+            return {"kind": "empty", "preparation_id": prep.preparation_id, "skills": []}
 
-    selectors = (
-        list(args.approve)
-        if args.approve is not None
-        else [f"./{skill.path}" for skill in prep.skills]
-    )
-    chosen = resolve_selection(prep, selectors)
-    if isinstance(chosen, LoadoutError):
-        return chosen
+        selectors = args.approve or [f"./{skill.path}" for skill in prep.skills]
+        chosen = resolve_selection(prep, selectors)
+        if isinstance(chosen, LoadoutError):
+            return chosen
+
+        if args.propose:
+            return _proposal(desired, locations, prep, chosen, args.expose)
+
+        rows = _comparisons(guard, prep, chosen)
+        if isinstance(rows, LoadoutError):
+            return rows
 
     exact_selectors = [f"./{item.path}" for item in chosen]
-    if args.propose:
-        return propose_payload(desired, prep, exact_selectors, expose=args.expose)
-
-    review_stream = err if args.as_json else out
-    print_review_subjects(prep, chosen, desired, review_stream)
+    print_review_subjects(prep, rows, err if args.as_json else out)
     answer = prompt(f"Approve {len(chosen)} shown Skill(s)? [y/N] ").strip().lower()
     if answer not in ("y", "yes"):
         return {"kind": "declined", "preparation_id": prep.preparation_id}
@@ -674,11 +774,15 @@ def _cmd_plan(
         if isinstance(guard, LoadoutError):
             return guard
 
+        summary = summarise_plan(paths, plan)
+        if isinstance(summary, LoadoutError):
+            return summary
+
         saved = save_plan(guard, plan)
         if isinstance(saved, LoadoutError):
             return saved
 
-    return plan_payload(paths, plan)
+    return plan_payload(plan, summary)
 
 
 def _cmd_apply(
@@ -708,15 +812,7 @@ def _cmd_apply(
     if isinstance(plan, LoadoutError):
         return plan
 
-    if plan.is_noop:
-        return {"kind": "no_op", "generation_id": plan.target_generation_id}
-
-    print_plan_summary(paths, plan, err if as_json else out)
-    answer = prompt("Apply this Plan? [y/N] ").strip().lower()
-    if answer not in ("y", "yes"):
-        return {"kind": "declined", "plan_id": plan.plan_id}
-
-    return _execute_under_lock(paths, plan)
+    return _confirm_plan(paths, plan, err if as_json else out, prompt)
 
 
 def _cmd_rollback(
@@ -731,8 +827,22 @@ def _cmd_rollback(
     if isinstance(plan, LoadoutError):
         return plan
 
-    print_plan_summary(paths, plan, err if as_json else out)
-    answer = prompt("Apply this Rollback? [y/N] ").strip().lower()
+    return _confirm_plan(paths, plan, err if as_json else out, prompt)
+
+
+def _confirm_plan(
+    paths: ResolvedPaths, plan: Plan, out: TextIO, prompt: PromptFn
+) -> CommandPayload | LoadoutError:
+    if plan.is_noop:
+        return _execute_under_lock(paths, plan)
+
+    summary = summarise_plan(paths, plan)
+    if isinstance(summary, LoadoutError):
+        return summary
+
+    print_plan_summary(plan_payload(plan, summary), out)
+    action = "Rollback" if plan.intent == "rollback" else "Plan"
+    answer = prompt(f"Apply this {action}? [y/N] ").strip().lower()
     if answer not in ("y", "yes"):
         return {"kind": "declined", "plan_id": plan.plan_id}
 
@@ -744,9 +854,18 @@ def _execute_under_lock(paths: ResolvedPaths, plan: Plan) -> CommandPayload | Lo
         if isinstance(guard, LoadoutError):
             return guard
 
+        if plan.intent == "publish":
+            config = _load_config(paths)
+            if isinstance(config, LoadoutError):
+                return config
+            if not plan.matches_policy(*config):
+                return LoadoutError(ErrorCode.STALE_PLAN, str(paths.config_root), _POLICY_CHANGED)
+
         result = execute_plan(guard, plan)
         if isinstance(result, LoadoutError):
             return result
+        if result is None:
+            return {"kind": "no_op", "generation_id": plan.target_generation_id}
 
     return publish_payload(result)
 

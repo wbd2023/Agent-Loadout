@@ -14,6 +14,7 @@ from agent_loadout.core.errors import ErrorCode, LoadoutError
 from agent_loadout.core.model import (
     DesiredPolicy,
     DirectoryProvenance,
+    GitProvenance,
     MachineBindings,
     SkillSubject,
     TreeIdentity,
@@ -23,6 +24,8 @@ from agent_loadout.review.diff import diff_skill_trees
 from agent_loadout.review.preparations import (
     ApprovalResult,
     Preparation,
+    PreparedSkill,
+    SkillComparison,
     approve_preparation,
     load_preparation,
     prepare_directory,
@@ -111,6 +114,25 @@ class ReviewsTests(unittest.TestCase):
 
 
 class DiffAndPreparationTests(unittest.TestCase):
+    def test_provenance_compares_every_git_revision_digit_independently_of_content(self) -> None:
+        def subject(suffix: str, digest: str) -> SkillSubject:
+            return SkillSubject(
+                "alpha",
+                "upstream",
+                GitProvenance("https://example.org/repo", "a" * 39 + suffix, "alpha"),
+                TreeIdentity(3, digest * 64),
+            )
+
+        installed = subject("1", "b")
+        for suffix, digest, status in (
+            ("1", "b", "unchanged"),
+            ("2", "b", "relocated"),
+            ("1", "c", "changed"),
+            ("2", "c", "changed+relocated"),
+        ):
+            candidate = PreparedSkill("alpha", "key", subject(suffix, digest))
+            self.assertEqual(SkillComparison(candidate, installed, ()).status, status)
+
     def test_diff_detects_text_mode_and_binary_changes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -331,27 +353,29 @@ class DiffAndPreparationTests(unittest.TestCase):
             tree=TreeIdentity(3, "b" * 64),
         )
 
+        locations = MachineBindings(directory_roots={"local": "/srv/skills"}, harness_bindings={})
+
         # Exposing in shared promotes alpha out of additions.claude.
-        to_shared = propose_desired(desired, [alpha_sub], expose="shared")
+        to_shared = propose_desired(desired, locations, [alpha_sub], expose="shared")
         assert isinstance(to_shared, DesiredPolicy), to_shared
         self.assertEqual(to_shared.loadout.shared, ("alpha",))
         self.assertEqual(to_shared.loadout.additions["claude"], ())
 
         # Exposing to an already-configured addition set succeeds; unknown group refuses.
-        to_claude = propose_desired(desired, [alpha_sub], expose="claude")
+        to_claude = propose_desired(desired, locations, [alpha_sub], expose="claude")
         assert isinstance(to_claude, DesiredPolicy), to_claude
         self.assertEqual(to_claude.loadout.additions["claude"], ("alpha",))
 
-        unknown_group = propose_desired(desired, [alpha_sub], expose="omp")
+        unknown_group = propose_desired(desired, locations, [alpha_sub], expose="omp")
         assert isinstance(unknown_group, LoadoutError)
         self.assertEqual(unknown_group.code, ErrorCode.INVALID_POLICY)
 
         # Exposing into an addition set when already in shared refuses cleanly.
-        overlap = propose_desired(to_shared, [alpha_sub], expose="claude")
+        overlap = propose_desired(to_shared, locations, [alpha_sub], expose="claude")
         assert isinstance(overlap, LoadoutError)
         self.assertEqual(overlap.code, ErrorCode.INVALID_POLICY)
 
         # Exposing an archived Skill refuses cleanly.
-        archived_err = propose_desired(desired, [old_sub], expose="shared")
+        archived_err = propose_desired(desired, locations, [old_sub], expose="shared")
         assert isinstance(archived_err, LoadoutError)
         self.assertEqual(archived_err.code, ErrorCode.INVALID_POLICY)

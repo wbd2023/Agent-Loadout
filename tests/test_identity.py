@@ -11,6 +11,7 @@ from typing import cast
 from agent_loadout.core.config import (
     desired_id,
     encode_desired,
+    encode_desired_pretty,
     encode_locations,
     locations_id,
     parse_desired,
@@ -112,6 +113,22 @@ class CanonicalIdentityTests(unittest.TestCase):
         self.assertEqual(library["notes"]["archive_reason"], "retiré")
         self.assertNotIn(b"\n", encoded)
         self.assertEqual(parse_desired(encoded), policy)
+
+    def test_git_notes_roundtrip_without_altering_other_selections(self) -> None:
+        doc = desired_record()
+        library = cast(dict[str, dict[str, object]], doc["library"])
+        library["reviewer"].update(retain_reason="Awaiting review", renamed_to="author")
+        policy = parse_desired_record(doc)
+
+        self.assertNotEqual(desired_id(policy), desired_id(parse_desired_record(desired_record())))
+        for encode in (encode_desired, encode_desired_pretty):
+            encoded = encode(policy)
+            self.assertEqual(parse_desired(encoded), policy)
+            saved = json.loads(encoded)["library"]
+            self.assertEqual(saved["reviewer"]["retain_reason"], "Awaiting review")
+            self.assertEqual(saved["reviewer"]["renamed_to"], "author")
+            self.assertNotIn("retain_reason", saved["notes"])
+            self.assertNotIn("renamed_to", saved["notes"])
 
     def test_identity_ignores_key_order_whitespace_and_unicode_escape_spelling(self) -> None:
         record = desired_record()
@@ -268,3 +285,31 @@ class CanonicalIdentityTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             _ = encode_desired(invalid_policy)
+
+    def test_pretty_desired_encoding_uses_logical_human_key_order(self) -> None:
+        policy = parse_desired_record(desired_record())
+        pretty = encode_desired_pretty(policy)
+        self.assertTrue(pretty.endswith(b"\n"))
+        self.assertGreater(pretty.count(b"\n"), 10)
+
+        decoded = json.loads(pretty.decode("utf-8"))
+        self.assertEqual(list(decoded), ["schema_version", "sources", "loadout", "library"])
+        self.assertEqual(list(decoded["sources"]), ["local", "upstream"])
+        self.assertEqual(
+            list(decoded["sources"]["upstream"]),
+            ["kind", "repository", "skill_roots", "minimum_soak_seconds"],
+        )
+        self.assertEqual(list(decoded["library"]), ["notes", "reviewer"])
+        self.assertEqual(
+            list(decoded["library"]["reviewer"]),
+            ["provider", "path", "revision", "state", "former_names", "tree_sha256"],
+        )
+        self.assertEqual(
+            list(decoded["library"]["notes"]),
+            ["provider", "path", "state", "archive_reason", "tree_sha256"],
+        )
+
+        reparsed = parse_desired(pretty)
+        self.assertEqual(reparsed, policy)
+        assert isinstance(reparsed, DesiredPolicy)
+        self.assertEqual(desired_id(reparsed), desired_id(policy))

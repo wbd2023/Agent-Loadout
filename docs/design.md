@@ -29,9 +29,9 @@ desired.json + locations.json ---+-> plan -> apply -> immutable generations/<id>
   pairing in both `state_root/installation.json` and `data_root/installation.json` (checked by
   read-only commands as well).
 - Every state JSON file is written atomically (`temp -> fsync -> os.replace -> fsync parent`).
-- Every Generation is immutable, truly read-only (`0444`/`0555`, verified directly against the
-  approved tree-hash v3 identity), and content-addressed (`generations/<gen-id>/`); `current` swaps
-  atomically with one `os.replace` to a per-Publication symlink
+- Each Generation is immutable, read-only (write bits removed, read and execute bits preserved),
+  verified against the approved v3 identity and content-addressed (`generations/<gen-id>/`).
+  `current` swaps atomically with one `os.replace` to a per-Publication symlink
   (`publications/<pub-id> -> ../generations/<gen-id>`).
 - No Skill is published or restored without an exact matching approval in `reviews.json` and
   absence from sticky `revocations`.
@@ -69,9 +69,9 @@ $XDG_DATA_HOME/agent-loadout/        # installed immutable data (~/.local/share/
   .lock                              # data-side flock inode (paired with catalog.lock)
   installation.json                  # recorded (data_root, state_root) pairing (data side)
   .staging/                          # temporary Generation build area (cleaned on commit/prune)
-  generations/<gen-id>/              # read-only (0555 dirs, 0444/0555 files)
+  generations/<gen-id>/              # read-only Generation
     generation.json                  # canonical Library (tree-hash v3) & Loadout (0444)
-    library/<skill>/...              # read-only copied Skill trees (write bits stripped)
+    library/<skill>/...              # read-only copies; preserve original read and execute bits
     views/                           # read-only view directories (0555)
       shared/<skill> -> ../../library/<skill>
       additions/<group>/<skill> -> ../../../library/<skill>
@@ -96,19 +96,19 @@ $XDG_DATA_HOME/agent-loadout/        # installed immutable data (~/.local/share/
       "minimum_soak_seconds": 604800
     }
   },
-  "library": {
-    "deslopify-code": {
-      "provider": "william",
-      "path": "deslopify-code",
-      "tree_sha256": "<64-hex>",
-      "state": "available"
-    }
-  },
   "loadout": {
     "shared": ["deslopify-code"],
     "additions": {
       "claude": [],
       "omp": []
+    }
+  },
+  "library": {
+    "deslopify-code": {
+      "provider": "william",
+      "path": "deslopify-code",
+      "state": "available",
+      "tree_sha256": "<64-hex>"
     }
   }
 }
@@ -134,6 +134,10 @@ $XDG_DATA_HOME/agent-loadout/        # installed immutable data (~/.local/share/
   }
 }
 ```
+
+The four application directories must be disjoint. Human edits and `--write-desired` use the same
+schema 2 as before. The latter writes indented JSON; identity uses compact canonical bytes, so
+formatting cannot change a Plan. The CLI's version 1 JSON still uses `tree_sha256`.
 
 Every Harness binding is a pure `HarnessBinding(path, view)` targeting
 `<data_root>/current/views/{shared | additions/<group> | effective/<group>}`.
@@ -170,15 +174,20 @@ commands for async or agent-assisted handoffs:
 
 - `status`: Active generation, harness link health, pending soak timers, or any `in_progress`
   journal.
-- `check [provider]`: Query upstream Git `HEAD` over hardened HTTPS and compare against pinned
-  revisions without fetching or mutating state.
+- `check [provider] [--fetch]`: Compare desired Git Skills with the advertised `HEAD`. The default
+  never fetches objects. Use `--fetch` for a temporary inspection on a cache miss.
 - `prepare <provider> [--revision <sha>] [--path ...]`: Snapshot candidate Skill(s), compute diffs
   against the installed Generation, and save `<prep-id>`.
-- `review <provider> [--revision <sha>]`: Interactive prepare, print diff, prompt to approve (by
-  clean name or relative path), with optional `--write-desired` and `--expose <shared|group>`.
+- `review <provider> [--revision <sha>]`: Compare with the installed Generation and prompt before
+  approving. A change of Directory root, Provider, path, repository or full Git revision counts as
+  relocation, even with identical content. Pending edits to `desired.json` are not the baseline.
+- `review <prep-id>`: Verify and show the retained candidate diffs without granting approval.
 - `review <prep-id> --approve <name|path> ... --confirm <prep-id> [--write-desired]`
   `[--expose <shared|group>]`: Non-interactive approval of a saved Preparation; `--propose` prints
   updated `desired.json` read-only.
+  Both forms of Review allow `--expose` with `--write-desired` or `--propose`. If a group is
+  called `shared`, bare `shared` is ambiguous: use `loadout.shared` for all Harnesses or
+  `additions/shared` for that group. Archived Skills cannot be exposed.
 - `revoke <tree-sha256> --reason "..."`: Append sticky revocation to `reviews.json` (blocks future
   publish and rollback).
 - `plan` / `plan rollback [pub-id]`: Compute and save a content-addressed `<plan-id>` without
@@ -186,7 +195,8 @@ commands for async or agent-assisted handoffs:
 - `apply`: Interactive publish—compute Plan, print exact diff, prompt `y/N`, execute under the
   two-lock guard.
 - `apply --plan <id> --confirm <id>`: Non-interactive execution of an exact saved Plan (refuses
-  drift).
+  drift in the selected Library, Loadout, machine roots and bindings). A verified no-op creates
+  no new Publication. Saved Rollback remains offline and refuses a pruned Generation.
 - `rollback [pub-id]`: Interactive rollback to a retained Publication (defaults to immediate
   predecessor).
 - `recover [--confirm <attempt-id>] [--abandon-revoked]`: Idempotent resolution of an `in_progress`
@@ -197,6 +207,40 @@ commands for async or agent-assisted handoffs:
   names, view links, harness links, and current `reviews.json`.
 - `prune [--confirm]`: Explicitly delete unreferenced old Generations, Publication symlinks,
   Preparations, and leftover `.staging/` directories (re-verifying live retention under lock).
+
+## Checking upstream Skills
+
+`check` looks up each selected Git Provider's HEAD over HTTPS. It compares that exact commit
+against `desired.json`, not whatever is currently installed. With no cached copy, it reports
+`not_inspected`, never `removed`. `check --fetch` can download the missing commit into a temporary
+bare repository. Neither form writes to the persistent mirror, starts soak, creates a Preparation,
+grants approval or edits the Library. Only `prepare` starts the observation clock.
+
+A different commit may contain identical Skills. Each selected entry is checked under the
+Provider's `skill_roots`, including unexposed and archived selections:
+
+- Same path and declared name: `unchanged` or `changed` by canonical tree hash, including assets.
+- Same name at a unique different path: `moved`. A changed hash is reported independently.
+- Old name gone, new name at the same path: `renamed` describes a name change at that path,
+  not proof that the new occupant is a trusted successor.
+- Both name and path changed: after confirming the upstream announcement, set `renamed_to` to
+  the new name on the old Git entry. The candidate must exist and be unique and unclaimed.
+  This is a comparison hint, not an alias. `former_names` records history after adoption.
+- Conflicting candidates: `ambiguous`. With no match, `removed` means absent from these roots,
+  not deleted from the repository. Invalid or unsafe Skill data fails the check.
+
+Both `renamed_to` and `retain_reason` are optional Git-only fields. For example, a deliberate pin
+might include `"retain_reason": "Keep the current glossary convention"`. An older revision by
+itself proves no intent. Notes stay on an unchanged selection and clear when Review replaces it.
+When editing pins manually, remove obsolete notes too. These fields affect neither approval nor
+published identity. Older strict readers reject the new keys; upgrade before using them.
+
+In `--json`, `providers[].update_available` keeps its version 1 meaning: the set of desired pins
+differs from the singleton HEAD, including when the only difference is a deliberate hold.
+`skills[]` gives the status, selected path, revision and hash, `retain_reason`, `renamed_to`,
+the matched `upstream` candidate, `content_changed` (null without a match) and any `alternatives`.
+`unselected` lists unmatched upstream candidates, not necessarily new arrivals. It is null if
+HEAD was not inspected. Check the exact changes before approving any replacement.
 
 ## Lifecycle and crash recovery
 
