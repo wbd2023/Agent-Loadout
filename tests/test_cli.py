@@ -598,3 +598,84 @@ class CliWorkflowTests(unittest.TestCase):
         code, revoked, _ = self._run("revoke", alpha_sha, "--reason", "retired")
         self.assertEqual(code, 0, revoked)
         self.assertEqual(cast(dict[str, object], revoked["result"])["tree_sha256"], alpha_sha)
+
+    def test_attach_detach_json_and_live_propagation(self) -> None:
+        # 1. Configure addition group `golang`, approve alpha into it, and publish.
+        desired_obj = json.loads((self.cfg / "desired.json").read_bytes())
+        desired_obj["loadout"]["additions"]["golang"] = []
+        (self.cfg / "desired.json").write_bytes(json.dumps(desired_obj).encode("utf-8"))
+
+        code, approved, _ = self._run(
+            "review",
+            "local",
+            "--approve",
+            "alpha",
+            "--write-desired",
+            "--expose",
+            "additions/golang",
+        )
+        self.assertEqual(code, 0, approved)
+        code, applied, _ = self._run("apply", answer="y")
+        self.assertEqual(code, 0, applied)
+
+        # 2. Attach `golang` to a Git project via CLI `--json` and check envelope + discovery.
+        project = self.root / "go-proj"
+        project.mkdir()
+        subprocess.run(["git", "-C", str(project), "init", "-q"], check=True)
+
+        code, attached, _ = self._run("attach", "golang", str(project))
+        self.assertEqual(code, 0, attached)
+        self.assertEqual(attached["output_version"], 1)
+        self.assertEqual(attached["command"], "attach")
+        att_res = cast(dict[str, object], attached["result"])
+        self.assertEqual(att_res["kind"], "attached")
+        self.assertEqual(att_res["group"], "golang")
+        self.assertTrue(att_res["changed"])
+        self.assertTrue(att_res["git_exclude_updated"])
+        self.assertEqual(sorted(os.listdir(project / ".agents" / "skills")), ["alpha"])
+
+        # Global verify still passes cleanly without tracking project attachments.
+        code, verified, _ = self._run("verify")
+        self.assertEqual(code, 0, verified)
+
+        # 3. Publishing a new skill `beta` into `golang` and rolling back propagate live.
+        (self.source / "beta").mkdir(parents=True)
+        (self.source / "beta" / "SKILL.md").write_bytes(b"---\nname: beta\n---\nBeta\n")
+        code, approved_beta, _ = self._run(
+            "review",
+            "local",
+            "--approve",
+            "beta",
+            "--write-desired",
+            "--expose",
+            "additions/golang",
+        )
+        self.assertEqual(code, 0, approved_beta)
+        code, applied2, _ = self._run("apply", answer="y")
+        self.assertEqual(code, 0, applied2)
+        self.assertEqual(sorted(os.listdir(project / ".agents" / "skills")), ["alpha", "beta"])
+
+        code, rolled, _ = self._run("rollback", answer="y")
+        self.assertEqual(code, 0, rolled)
+        self.assertEqual(sorted(os.listdir(project / ".agents" / "skills")), ["alpha"])
+
+        # 4. Human-readable attach (already attached) and detach (`--json` + human).
+        out_human = io.StringIO()
+        code = main(
+            ["attach", "golang", str(project)],
+            env=self.env,
+            stdout=out_human,
+            stderr=io.StringIO(),
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Already attached golang ->", out_human.getvalue())
+
+        code, detached, _ = self._run("detach", str(project))
+        self.assertEqual(code, 0, detached)
+        self.assertEqual(detached["command"], "detach")
+        det_res = cast(dict[str, object], detached["result"])
+        self.assertEqual(det_res["kind"], "detached")
+        self.assertEqual(det_res["group"], "golang")
+        self.assertTrue(det_res["removed"])
+        self.assertTrue(det_res["git_exclude_updated"])
+        self.assertFalse((project / ".agents" / "skills").exists())

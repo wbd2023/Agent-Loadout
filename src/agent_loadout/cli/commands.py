@@ -7,6 +7,7 @@ import importlib.metadata
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TextIO, assert_never
 
 from ..core.config import desired_document, parse_desired, parse_locations
@@ -22,7 +23,14 @@ from ..core.model import (
 from ..core.paths import ResolvedPaths, resolve_paths
 from ..core.records import encode_canonical_json, format_utc
 from ..lifecycle.generations import verify_generation
-from ..lifecycle.harnesses import lower_bindings, verify_links
+from ..lifecycle.harnesses import (
+    AttachResult,
+    DetachResult,
+    attach_project_group,
+    detach_project_group,
+    lower_bindings,
+    verify_links,
+)
 from ..lifecycle.plans import (
     Plan,
     build_publish_plan,
@@ -70,8 +78,10 @@ from ..sources.git import inspect_upstream, resolve_remote_head
 from ..storage.filesystem import read_bytes_no_follow
 from ..storage.locks import LockGuard, check_installation_pairing, hold_locks
 from .output import (
+    AttachedPayload,
     CheckedPayload,
     CommandPayload,
+    DetachedPayload,
     PendingSoakItem,
     PreparedPayload,
     ProposedPayload,
@@ -281,6 +291,45 @@ def _build_parser() -> argparse.ArgumentParser:
     prune.add_argument("--keep", type=int, default=2, help="recent Publications to retain")
     prune.add_argument("--confirm", action="store_true", help="actually delete listed items")
 
+    attach = sub.add_parser(
+        "attach",
+        parents=[common],
+        help="attach an active Addition set symlink to a project directory",
+    )
+    attach.add_argument("group", help="published Addition set name")
+    attach.add_argument(
+        "project_dir", nargs="?", default=".", help="target project directory (default: '.')"
+    )
+    attach.add_argument(
+        "--target",
+        default=".agents/skills",
+        help="relative symlink path inside the project (default: '.agents/skills')",
+    )
+    attach.add_argument(
+        "--no-git-exclude",
+        action="store_true",
+        help="do not add the attached symlink path to .git/info/exclude",
+    )
+
+    detach = sub.add_parser(
+        "detach",
+        parents=[common],
+        help="detach an Addition set symlink from a project directory",
+    )
+    detach.add_argument(
+        "project_dir", nargs="?", default=".", help="target project directory (default: '.')"
+    )
+    detach.add_argument(
+        "--target",
+        default=".agents/skills",
+        help="relative symlink path inside the project (default: '.agents/skills')",
+    )
+    detach.add_argument(
+        "--no-git-exclude",
+        action="store_true",
+        help="do not remove the attached symlink path from .git/info/exclude",
+    )
+
     return parser
 
 
@@ -314,6 +363,21 @@ def _dispatch(
         return _cmd_verify(paths)
     if cmd == "prune":
         return _cmd_prune(paths, args.keep, args.confirm)
+    if cmd == "attach":
+        return _cmd_attach(
+            paths,
+            args.group,
+            Path(args.project_dir),
+            target_rel=args.target,
+            update_git_exclude=not args.no_git_exclude,
+        )
+    if cmd == "detach":
+        return _cmd_detach(
+            paths,
+            Path(args.project_dir),
+            target_rel=args.target,
+            update_git_exclude=not args.no_git_exclude,
+        )
 
     return LoadoutError(ErrorCode.INVALID_POLICY, "command", _UNKNOWN_COMMAND.format(command=cmd))
 
@@ -938,6 +1002,65 @@ def _cmd_prune(
         "removed_publications": [str(p) for p in result.removed_publications],
         "removed_preparations": [str(p) for p in result.removed_preparations],
         "removed_staging": [str(p) for p in result.removed_staging],
+    }
+
+
+def _cmd_attach(
+    paths: ResolvedPaths,
+    group: str,
+    project_dir: Path,
+    *,
+    target_rel: str,
+    update_git_exclude: bool,
+) -> AttachedPayload | LoadoutError:
+    result = attach_project_group(
+        paths,
+        group,
+        project_dir,
+        target_rel=target_rel,
+        update_git_exclude=update_git_exclude,
+    )
+    if isinstance(result, LoadoutError):
+        return result
+    assert isinstance(result, AttachResult)
+
+    exclude_path = None if result.git_exclude_path is None else str(result.git_exclude_path)
+    return {
+        "kind": "attached",
+        "group": result.group,
+        "path": str(result.path),
+        "target": result.target,
+        "changed": result.changed,
+        "git_exclude_path": exclude_path,
+        "git_exclude_updated": result.git_exclude_updated,
+    }
+
+
+def _cmd_detach(
+    paths: ResolvedPaths,
+    project_dir: Path,
+    *,
+    target_rel: str,
+    update_git_exclude: bool,
+) -> DetachedPayload | LoadoutError:
+    result = detach_project_group(
+        paths,
+        project_dir,
+        target_rel=target_rel,
+        update_git_exclude=update_git_exclude,
+    )
+    if isinstance(result, LoadoutError):
+        return result
+    assert isinstance(result, DetachResult)
+
+    exclude_path = None if result.git_exclude_path is None else str(result.git_exclude_path)
+    return {
+        "kind": "detached",
+        "group": result.group,
+        "path": str(result.path),
+        "removed": result.removed,
+        "git_exclude_path": exclude_path,
+        "git_exclude_updated": result.git_exclude_updated,
     }
 
 

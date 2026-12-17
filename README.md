@@ -60,6 +60,10 @@ agent-loadout review <prep-id> --approve <skill> --confirm <prep-id> \
   --write-desired [--expose shared]
 agent-loadout apply
 
+# Attach or detach an Addition set in a project directory
+agent-loadout attach <group> [project-dir] [--target .agents/skills]
+agent-loadout detach [project-dir] [--target .agents/skills]
+
 # Rollback, crash recovery, and cleanup
 agent-loadout rollback
 agent-loadout recover

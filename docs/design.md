@@ -207,6 +207,17 @@ commands for async or agent-assisted handoffs:
   names, view links, harness links, and current `reviews.json`.
 - `prune [--confirm]`: Explicitly delete unreferenced old Generations, Publication symlinks,
   Preparations, and leftover `.staging/` directories (re-verifying live retention under lock).
+- `attach <group> [project-dir] [--target .agents/skills] [--no-git-exclude]`: Attach a published
+  Addition set view (`current/views/additions/<group>`) to a project via an untracked symlink and
+  add it to `.git/info/exclude` when inside a Git repository. Refuses unmanaged occupants, foreign
+  symlinks, and switching groups without detaching first.
+- `detach [project-dir] [--target .agents/skills] [--no-git-exclude]`: Remove a project-local
+  Addition set symlink (and clean its `.git/info/exclude` entry in primary Git checkouts, leaving
+  shared bare-repo `info/exclude` intact across linked worktrees).
+
+Unlike global `HarnessBinding` entries in `locations.json`, project-local attachments created by
+`attach` are untracked by `verify` and `apply` so moving, deleting, or adding worktrees never breaks
+global verification, while still following `current` across `apply` and `rollback`.
 
 ## Checking upstream Skills
 

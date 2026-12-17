@@ -328,6 +328,33 @@ class DeclinedPayload(TypedDict):
     plan_id: NotRequired[str]
 
 
+class AttachedPayload(TypedDict):
+    """
+    Payload for `agent-loadout attach`.
+    """
+
+    kind: Literal["attached"]
+    group: str
+    path: str
+    target: str
+    changed: bool
+    git_exclude_path: str | None
+    git_exclude_updated: bool
+
+
+class DetachedPayload(TypedDict):
+    """
+    Payload for `agent-loadout detach`.
+    """
+
+    kind: Literal["detached"]
+    group: str | None
+    path: str
+    removed: bool
+    git_exclude_path: str | None
+    git_exclude_updated: bool
+
+
 type CommandPayload = (
     StatusPayload
     | CheckedPayload
@@ -344,6 +371,8 @@ type CommandPayload = (
     | PrunedPayload
     | NoOpPayload
     | DeclinedPayload
+    | AttachedPayload
+    | DetachedPayload
 )
 
 
@@ -652,6 +681,19 @@ def print_human(command: str, payload: CommandPayload, out: TextIO) -> None:
         )
     elif payload["kind"] == "empty":
         out.write(f"{command}: no candidate skills found\n")
+    elif payload["kind"] == "attached":
+        state = "Attached" if payload["changed"] else "Already attached"
+        out.write(f"{state} {payload['group']} -> {payload['path']}\n")
+        if payload["git_exclude_updated"] and payload["git_exclude_path"] is not None:
+            out.write(f"Updated git exclude: {payload['git_exclude_path']}\n")
+    elif payload["kind"] == "detached":
+        if payload["removed"]:
+            group = payload["group"] or "addition"
+            out.write(f"Detached {group} from {payload['path']}\n")
+            if payload["git_exclude_updated"] and payload["git_exclude_path"] is not None:
+                out.write(f"Updated git exclude: {payload['git_exclude_path']}\n")
+        else:
+            out.write(f"Nothing attached at {payload['path']}\n")
     else:
         _print_recovered(payload, out)
 
