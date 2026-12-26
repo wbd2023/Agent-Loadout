@@ -3,10 +3,12 @@
 Agent Loadout maintains a reviewed personal Library of agent Skills and publishes a cross-Harness
 Loadout through immutable generations and pure symlinks.
 
-See [`CONTEXT.md`](CONTEXT.md) for domain vocabulary, [`docs/design.md`](docs/design.md) for the
-storage layout, schemas, and CLI workflow,
-[`docs/python-function-naming.md`](docs/python-function-naming.md) for Python conventions, and
-[`architecture/`](architecture/) for the LikeC4 model.
+| Guide                                             | Purpose                               |
+| ------------------------------------------------- | ------------------------------------- |
+| [`CONTEXT.md`](CONTEXT.md)                        | Domain vocabulary and boundaries      |
+| [`docs/design.md`](docs/design.md)                | Storage layout, schemas, and CLI flow |
+| [Python naming](docs/python-function-naming.md)   | Python function naming conventions    |
+| [`architecture/`](architecture/)                  | LikeC4 architecture model (5 views)   |
 
 ## Highlights
 
@@ -26,15 +28,15 @@ storage layout, schemas, and CLI workflow,
 
 ```text
 src/agent_loadout/
-  cli/             # interactive & saved-ID CLI commands and JSON/terminal output
-  core/            # pure domain models, schema-2 codecs, tree-hash v3, XDG paths
-  storage/         # pinned O_NOFOLLOW traversal, atomic writes/swaps, two-lock flock
-  sources/         # untrusted Directory & hardened bare-mirror Git readers
-  review/          # soak observations, approvals/revocations, diffs, preparations
-  lifecycle/       # layout-4 generations, harnesses, publications, plans, publish, recovery
+  cli/         # Interactive and saved-ID CLI commands, JSON and terminal output
+  core/        # Pure domain models, schema-2 codecs, tree-hash v3, XDG paths
+  storage/     # Pinned O_NOFOLLOW traversal, atomic writes/swaps, two-lock flock
+  sources/     # Untrusted Directory and hardened bare-mirror Git readers
+  review/      # Soak observations, approvals/revocations, diffs, preparations
+  lifecycle/   # Layout-4 generations, harnesses, publications, plans, publish, recovery
 ```
 
-## Installation & usage
+## Installation
 
 Requires Python 3.14 (zero runtime dependencies):
 
@@ -44,40 +46,53 @@ agent-loadout status
 agent-loadout verify
 ```
 
-Day-to-day workflow:
+## Day-to-day workflow
+
+### Local skill edits
 
 ```sh
-# Local Directory Skill edit
 agent-loadout review william --approve <skill> --write-desired [--expose shared]
 agent-loadout apply
+```
 
-# Compare selected Git Skills with HEAD, then prepare and review an exact revision.
+### Upstream Git updates
+
+```sh
 agent-loadout check
-agent-loadout check <provider> --fetch  # Inspect an uncached HEAD without starting soak.
+agent-loadout check <provider> --fetch
 agent-loadout prepare <provider> --revision <40-hex-sha>
 agent-loadout review <prep-id>
-agent-loadout review <prep-id> --approve <skill> --confirm <prep-id> \
+agent-loadout review <prep-id> \
+  --approve <skill> \
+  --confirm <prep-id> \
   --write-desired [--expose shared]
 agent-loadout apply
+```
 
-# Attach or detach an Addition set in a project directory
+`check` separates revision drift from changed content, moves, renames, and removals, and uses
+`--fetch` to inspect an uncached HEAD without starting soak or saving the download. Set
+`retain_reason` on a Git Library entry to explain an intentional hold; see
+[Checking upstream Skills](docs/design.md#checking-upstream-skills) for rename evidence and
+version 1 JSON fields.
+
+`review <prep-id>` shows retained changes without approving them. To expose a Skill to just one
+group, use `--expose additions/<group>`. If a group is named `shared`, use `additions/shared` for
+that group or `loadout.shared` globally. Only `apply` publishes the updated policy.
+
+### Project-local groups
+
+```sh
 agent-loadout attach <group> [project-dir] [--target .agents/skills]
 agent-loadout detach [project-dir] [--target .agents/skills]
+```
 
-# Rollback, crash recovery, and cleanup
+### Rollback, recovery, and cleanup
+
+```sh
 agent-loadout rollback
 agent-loadout recover
 agent-loadout prune --confirm
 ```
-
-`check` separates revision drift from changed content, moves, renames and removals. It does not
-assume every older pin was kept deliberately. Set `retain_reason` on a Git Library entry to explain
-a hold. See [Checking upstream Skills](docs/design.md#checking-upstream-skills) for rename evidence
-and the version 1 JSON fields.
-
-`review <prep-id>` shows retained changes without approving them. To expose a Skill to just one
-group, use `--expose additions/<group>`. If a group is named `shared`, choose `additions/shared`
-for that group or `loadout.shared` for everyone. Only `apply` publishes the updated policy.
 
 ## Architecture & development
 
