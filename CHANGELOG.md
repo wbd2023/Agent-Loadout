@@ -2,8 +2,9 @@
 
 All notable changes to Agent Loadout are documented in this file.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-27
 
+- Added `agent-loadout attach` and `detach` for managing project-local Addition set symlinks.
 - `check` now compares individual Git Skills with cached HEAD, including moves, renames, removals
   and explicit retention reasons. Use `check --fetch` for an uncached revision without starting
   soak or saving the download.
@@ -15,6 +16,9 @@ All notable changes to Agent Loadout are documented in this file.
   owned links, avoid publishing no-ops, and keep Rollback offline even after pruning.
 - Fix revoked Recovery across binding retargets, empty first Publications, overlapping XDG roots,
   Git clock rollback checks, and upstream checks run from another repository.
+- Improved `README.md` layout, hardened CI permissions and concurrency, added Dependabot config
+  with 7-day cooldowns, and updated `pnpm` (`12.30.1`), `markdownlint-cli2` (`0.25.0`), and
+  `katex` (`0.19.1`).
 
 ## [0.6.1] - 2026-12-11
 
